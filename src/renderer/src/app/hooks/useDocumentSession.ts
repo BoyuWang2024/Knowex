@@ -1,0 +1,137 @@
+import { useState } from 'react'
+import type { DocumentRecord, NormalizedRect, OpenDocumentResult, RegionRecord, WorkspaceStatus } from '@shared/domain/models'
+import type { RegionDraft } from '../../features/annotations/RegionPanel'
+import type { ReaderTool } from '../../features/capture/CaptureOverlay'
+import type { MarkupRequest } from '../../features/reader/PdfReader'
+import { useI18n } from '../../i18n/I18nProvider'
+import type { AppNotice } from './useNotice'
+
+interface Options {
+  flash(kind: AppNotice['kind'], text: string): void
+  showError(error: unknown): void
+}
+
+export function useDocumentSession({ flash, showError }: Options) {
+  const { t } = useI18n()
+  const [workspace, setWorkspace] = useState<WorkspaceStatus>({ path: null, ready: false })
+  const [documents, setDocuments] = useState<DocumentRecord[]>([])
+  const [current, setCurrent] = useState<OpenDocumentResult | null>(null)
+  const [regions, setRegions] = useState<RegionRecord[]>([])
+  const [activeRegionId, setActiveRegionId] = useState<string>()
+  const [page, setPage] = useState(1)
+  const [totalPages, setTotalPages] = useState(1)
+  const [scale, setScale] = useState(1.15)
+  const [activeTool, setActiveTool] = useState<ReaderTool>('none')
+  const [busy, setBusy] = useState(false)
+
+  const refreshDocuments = async (): Promise<void> => setDocuments(await window.knowex.document.list())
+
+  const loadResult = async (result: OpenDocumentResult): Promise<void> => {
+    const hydratedRegions = await window.knowex.region.list(result.document.id)
+    setCurrent({ ...result, bytes: new Uint8Array(result.bytes) })
+    setRegions(hydratedRegions)
+    setActiveRegionId(undefined)
+    setPage(1)
+    setTotalPages(1)
+    setActiveTool('none')
+    await refreshDocuments()
+  }
+
+  const chooseWorkspace = async (): Promise<void> => {
+    try {
+      const status = await window.knowex.workspace.choose()
+      setWorkspace(status)
+      setDocuments(await window.knowex.document.list())
+      if (status.ready) flash('success', t('notice.workspaceReady'))
+    } catch (error) { showError(error) }
+  }
+
+  const openLocal = async (): Promise<void> => {
+    setBusy(true)
+    try {
+      const result = await window.knowex.document.open()
+      if (result) await loadResult(result)
+    } catch (error) { showError(error) } finally { setBusy(false) }
+  }
+
+  const openRecent = async (documentId: string): Promise<void> => {
+    setBusy(true)
+    try { await loadResult(await window.knowex.document.openRecent(documentId)) }
+    catch (error) { showError(error) }
+    finally { setBusy(false) }
+  }
+
+  const capture = async (pageNumber: number, rect: NormalizedRect, pngDataUrl: string): Promise<void> => {
+    if (!current) return
+    setBusy(true)
+    try {
+      const region = await window.knowex.region.create({ documentId: current.document.id, pageOrSlide: pageNumber, rect, zoomAtCapture: scale, pngDataUrl })
+      setRegions((value) => [...value, region])
+      setActiveRegionId(region.note.id)
+      setActiveTool('none')
+      flash('success', t('notice.captureSaved', { page: pageNumber }))
+    } catch (error) { showError(error) } finally { setBusy(false) }
+  }
+
+  const createMarkup = async (input: MarkupRequest): Promise<void> => {
+    if (!current) return
+    const lockedMarkup = activeTool === input.kind
+    setBusy(true)
+    try {
+      const region = await window.knowex.region.createMarkup({ ...input, documentId: current.document.id, pageOrSlide: input.page, zoomAtCapture: scale })
+      setRegions((value) => [...value, region])
+      setPage(input.page)
+      if (!lockedMarkup) setActiveRegionId(region.note.id)
+      if (input.kind === 'note') setActiveTool('none')
+      flash('success', input.kind === 'highlight' ? t('notice.highlightCreated') : input.kind === 'underline' ? t('notice.underlineCreated') : t('notice.noteCreated'))
+    } catch (error) { showError(error) } finally { setBusy(false) }
+  }
+
+  const saveRegion = async (region: RegionRecord, draft: RegionDraft): Promise<void> => {
+    setBusy(true)
+    try {
+      const updated = await window.knowex.region.update({
+        regionId: region.note.id,
+        title: draft.title,
+        annotation: draft.annotation,
+        tags: draft.tags.split(/[,，]/).map((tag) => tag.trim()).filter(Boolean),
+        color: draft.color,
+        conversation: draft.conversation
+      })
+      setRegions((value) => value.map((item) => item.note.id === updated.note.id ? updated : item))
+      setActiveRegionId(undefined)
+      flash('success', t('notice.noteSaved'))
+    } catch (error) { showError(error) } finally { setBusy(false) }
+  }
+
+  const deleteRegion = async (region: RegionRecord): Promise<void> => {
+    if (!window.confirm(t('notice.deleteConfirm'))) return
+    setBusy(true)
+    try {
+      await window.knowex.region.delete(region.note.id)
+      setRegions((value) => value.filter((item) => item.note.id !== region.note.id))
+      setActiveRegionId(undefined)
+      flash('success', t('notice.regionDeleted'))
+    } catch (error) { showError(error) } finally { setBusy(false) }
+  }
+
+  const selectRegion = (region: RegionRecord): void => {
+    setActiveRegionId(region.note.id)
+    setPage(region.asset.anchor.pageOrSlide)
+  }
+
+  const askAI = async (region: RegionRecord, question: string, history: RegionRecord['note']['conversation'], annotationContext: string): Promise<string> => {
+    try {
+      return await window.knowex.ai.ask({ regionId: region.note.id, question, annotationContext, history: history.map(({ role, content }) => ({ role, content })) })
+    } catch (error) {
+      showError(error)
+      throw error
+    }
+  }
+
+  return {
+    workspace, setWorkspace, documents, setDocuments, current, regions, activeRegionId, setActiveRegionId,
+    page, setPage, totalPages, setTotalPages, scale, setScale, activeTool, setActiveTool, busy, setBusy,
+    loadResult, chooseWorkspace, openLocal, openRecent, capture, createMarkup, saveRegion, deleteRegion, selectRegion, askAI
+  }
+}

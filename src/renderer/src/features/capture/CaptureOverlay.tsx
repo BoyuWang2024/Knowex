@@ -1,0 +1,121 @@
+import { Check, MapPin, RotateCcw, X } from 'lucide-react'
+import { useState, type PointerEvent as ReactPointerEvent, type RefObject } from 'react'
+import { denormalizeRect, rectFromPoints, type Point } from '@shared/domain/coordinates'
+import { annotationKind, type NormalizedRect, type RegionRecord } from '@shared/domain/models'
+import { useI18n } from '../../i18n/I18nProvider'
+
+export type ReaderTool = 'none' | 'capture' | 'highlight' | 'underline' | 'note'
+
+interface Props {
+  tool: ReaderTool
+  canvasRef: RefObject<HTMLCanvasElement | null>
+  regions: RegionRecord[]
+  onCancel(): void
+  onConfirm(rect: NormalizedRect, pngDataUrl: string): void
+  onCreateNote(rect: NormalizedRect): void
+  onRegionClick(regionId: string): void
+}
+
+export function CaptureOverlay({ tool, canvasRef, regions, onCancel, onConfirm, onCreateNote, onRegionClick }: Props): React.JSX.Element {
+  const { t } = useI18n()
+  const [start, setStart] = useState<Point | null>(null)
+  const [end, setEnd] = useState<Point | null>(null)
+
+  const localPoint = (event: ReactPointerEvent<HTMLDivElement>): Point => {
+    const box = event.currentTarget.getBoundingClientRect()
+    return {
+      x: Math.max(0, Math.min(box.width, event.clientX - box.left)),
+      y: Math.max(0, Math.min(box.height, event.clientY - box.top))
+    }
+  }
+
+  const selection = start && end
+    ? rectFromPoints(start, end, canvasRef.current?.clientWidth ?? 1, canvasRef.current?.clientHeight ?? 1)
+    : null
+
+  const confirm = (): void => {
+    const canvas = canvasRef.current
+    if (!selection || !canvas || selection.width < 0.005 || selection.height < 0.005) return
+    const output = document.createElement('canvas')
+    const sx = Math.round(selection.x * canvas.width)
+    const sy = Math.round(selection.y * canvas.height)
+    const sw = Math.max(1, Math.round(selection.width * canvas.width))
+    const sh = Math.max(1, Math.round(selection.height * canvas.height))
+    output.width = sw
+    output.height = sh
+    output.getContext('2d')?.drawImage(canvas, sx, sy, sw, sh, 0, 0, sw, sh)
+    onConfirm(selection, output.toDataURL('image/png'))
+    setStart(null)
+    setEnd(null)
+  }
+
+  const pixelSelection = selection && canvasRef.current
+    ? denormalizeRect(selection, canvasRef.current.clientWidth, canvasRef.current.clientHeight)
+    : null
+
+  return (
+    <>
+      <div className="annotation-markers" aria-label={t('capture.savedRegions')}>
+        {regions.flatMap((region) => {
+          const kind = annotationKind(region)
+          if (kind === 'zotero') return []
+          const rects = (kind === 'highlight' || kind === 'underline') && region.asset.rects?.length ? region.asset.rects : [region.asset.anchor.rect]
+          if (kind === 'note') {
+            const rect = region.asset.anchor.rect
+            return [<button
+              type="button"
+              key={region.note.id}
+              className={`page-note-marker color-${region.asset.color ?? 'yellow'}`}
+              style={{ left: `${rect.x * 100}%`, top: `${rect.y * 100}%` }}
+              onClick={() => onRegionClick(region.note.id)}
+              title={region.note.title || t('region.note')}
+            ><MapPin size={17} /></button>]
+          }
+          return rects.map((rect, index) => <button
+            type="button"
+            key={`${region.note.id}-${index}`}
+            className={`${kind === 'highlight' ? 'text-highlight-marker' : kind === 'underline' ? 'text-underline-marker' : 'region-marker'} color-${region.asset.color ?? 'yellow'}`}
+            style={{ left: `${rect.x * 100}%`, top: `${rect.y * 100}%`, width: `${rect.width * 100}%`, height: `${rect.height * 100}%` }}
+            onClick={() => onRegionClick(region.note.id)}
+            title={region.note.title || region.asset.id}
+          />)
+        })}
+      </div>
+
+      {tool === 'note' && <div
+        className="note-insert-overlay"
+        onClick={(event) => {
+          const box = event.currentTarget.getBoundingClientRect()
+          const width = 0.028
+          const height = 0.028
+          const x = Math.max(0, Math.min(1 - width, (event.clientX - box.left) / box.width - width / 2))
+          const y = Math.max(0, Math.min(1 - height, (event.clientY - box.top) / box.height - height / 2))
+          onCreateNote({ x, y, width, height })
+        }}
+      ><div className="capture-hint">{t('capture.noteHint')}</div></div>}
+
+      {tool === 'capture' && <div
+        className="capture-overlay"
+        onPointerDown={(event) => {
+          event.currentTarget.setPointerCapture(event.pointerId)
+          const point = localPoint(event)
+          setStart(point)
+          setEnd(point)
+        }}
+        onPointerMove={(event) => {
+          if (start && event.currentTarget.hasPointerCapture(event.pointerId)) setEnd(localPoint(event))
+        }}
+        onPointerUp={(event) => event.currentTarget.releasePointerCapture(event.pointerId)}
+      >
+        <div className="capture-hint">{t('capture.hint')}</div>
+        {pixelSelection && <div className="capture-selection" style={{ left: pixelSelection.x, top: pixelSelection.y, width: pixelSelection.width, height: pixelSelection.height }}>
+          <div className="capture-actions" onPointerDown={(event) => event.stopPropagation()}>
+            <button type="button" className="icon-button" title={t('capture.retry')} onClick={() => { setStart(null); setEnd(null) }}><RotateCcw size={15} /></button>
+            <button type="button" className="icon-button" title={t('common.cancel')} onClick={onCancel}><X size={15} /></button>
+            <button type="button" className="icon-button primary" title={t('capture.save')} onClick={confirm}><Check size={15} /></button>
+          </div>
+        </div>}
+      </div>}
+    </>
+  )
+}
