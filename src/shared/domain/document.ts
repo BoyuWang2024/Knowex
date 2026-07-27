@@ -14,6 +14,7 @@ export interface DocumentRecord {
   zoteroItemKey?: string
   zoteroParentItemKey?: string
   zoteroExportNoteKey?: string
+  collectionPath?: string[]
   openedAt: string
 }
 

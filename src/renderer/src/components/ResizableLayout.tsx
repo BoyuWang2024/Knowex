@@ -1,3 +1,4 @@
+import { ChevronLeft, ChevronRight, PanelLeftOpen, PanelRightOpen } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 
 interface Props {
@@ -6,9 +7,11 @@ interface Props {
   right: ReactNode
   leftOpen: boolean
   rightOpen: boolean
+  onToggleLeft(): void
+  onToggleRight(): void
 }
 
-export function ResizableLayout({ left, center, right, leftOpen, rightOpen }: Props): React.JSX.Element {
+export function ResizableLayout({ left, center, right, leftOpen, rightOpen, onToggleLeft, onToggleRight }: Props): React.JSX.Element {
   const container = useRef<HTMLDivElement>(null)
   const [leftWidth, setLeftWidth] = useState(260)
   const [rightWidth, setRightWidth] = useState(350)
@@ -35,9 +38,11 @@ export function ResizableLayout({ left, center, right, leftOpen, rightOpen }: Pr
   return (
     <div ref={container} className={`resizable-layout ${dragging ? 'is-resizing' : ''}`}>
       {leftOpen && <aside className="layout-panel layout-left" style={{ width: leftWidth }}>{left}</aside>}
-      {leftOpen && <div className="resize-handle" onPointerDown={() => setDragging('left')} aria-hidden="true" />}
+      {leftOpen && <div className="resize-handle left" onPointerDown={() => setDragging('left')}><button type="button" className="panel-edge-toggle" title="隐藏文献面板" onPointerDown={(event) => event.stopPropagation()} onClick={onToggleLeft}><ChevronLeft size={13} /></button></div>}
+      {!leftOpen && <button type="button" className="panel-reopen left" title="显示文献面板" onClick={onToggleLeft}><PanelLeftOpen size={15} /></button>}
       <main className="layout-center">{center}</main>
-      {rightOpen && <div className="resize-handle" onPointerDown={() => setDragging('right')} aria-hidden="true" />}
+      {!rightOpen && <button type="button" className="panel-reopen right" title="显示批注面板" onClick={onToggleRight}><PanelRightOpen size={15} /></button>}
+      {rightOpen && <div className="resize-handle right" onPointerDown={() => setDragging('right')}><button type="button" className="panel-edge-toggle" title="隐藏批注面板" onPointerDown={(event) => event.stopPropagation()} onClick={onToggleRight}><ChevronRight size={13} /></button></div>}
       {rightOpen && <aside className="layout-panel layout-right" style={{ width: rightWidth }}>{right}</aside>}
     </div>
   )

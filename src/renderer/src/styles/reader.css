@@ -15,21 +15,24 @@
 .pages-container { display: flex; min-width: min-content; flex-direction: column; align-items: center; margin: 0 auto; }
 .mode-continuous .pages-container { gap: 18px; padding-bottom: 40vh; }
 .page-stage { position: relative; flex: 0 0 auto; min-width: 200px; min-height: 260px; box-shadow: 0 8px 24px rgba(37, 40, 37, .18); background: #fff; }
-.pdf-canvas { position: absolute; inset: 0; display: block; background: #fff; }
+.pdf-canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; background: #fff; }
 .page-number-badge { position: absolute; right: 8px; bottom: 6px; z-index: 5; padding: 2px 5px; border-radius: 4px; color: #777; background: rgba(255,255,255,.82); font-size: 9px; pointer-events: none; }
 .mode-single .page-number-badge { display: none; }
 .annotation-markers, .capture-overlay, .note-insert-overlay { position: absolute; inset: 0; }
 .annotation-markers { z-index: 3; pointer-events: none; }
+.annotation-markers.markup-tool-active .text-highlight-marker, .annotation-markers.markup-tool-active .text-underline-marker { pointer-events: none; }
+.text-highlight-marker, .text-underline-marker { pointer-events: none; }
 .region-marker { position: absolute; padding: 0; border: 1.5px solid rgba(201, 111, 58, .75); background: rgba(201, 111, 58, .06); pointer-events: auto; cursor: pointer; }
 .region-marker:hover { border-width: 2px; background: rgba(201, 111, 58, .13); }
-.text-highlight-marker { position: absolute; padding: 0; border: 0; border-radius: 2px; background: rgba(255, 221, 45, .34); mix-blend-mode: multiply; pointer-events: none; }
-.text-highlight-marker.color-red { background: rgba(255, 94, 94, .28); }
-.text-highlight-marker.color-green { background: rgba(84, 201, 120, .28); }
-.text-highlight-marker.color-blue { background: rgba(75, 160, 255, .27); }
-.text-highlight-marker.color-purple { background: rgba(166, 104, 255, .25); }
-.text-highlight-marker.color-magenta { background: rgba(220, 82, 221, .27); }
-.text-highlight-marker.color-orange { background: rgba(255, 153, 55, .3); }
-.text-highlight-marker.color-gray { background: rgba(130, 134, 137, .29); }
+.text-highlight-marker { position: absolute; padding: 0; border: 0; border-radius: 2px; background: rgba(255, 221, 45, var(--highlight-alpha, .28)); pointer-events: none; }
+.text-highlight-marker.color-red { background: rgba(255, 94, 94, var(--highlight-alpha, .28)); }
+.text-highlight-marker.color-green { background: rgba(84, 201, 120, var(--highlight-alpha, .28)); }
+.text-highlight-marker.color-blue { background: rgba(75, 160, 255, var(--highlight-alpha, .28)); }
+.text-highlight-marker.color-purple { background: rgba(166, 104, 255, var(--highlight-alpha, .28)); }
+.text-highlight-marker.color-magenta { background: rgba(220, 82, 221, var(--highlight-alpha, .28)); }
+.text-highlight-marker.color-orange { background: rgba(255, 153, 55, var(--highlight-alpha, .28)); }
+.text-highlight-marker.color-gray { background: rgba(130, 134, 137, var(--highlight-alpha, .28)); }
+.markup-selection-box { position: absolute; z-index: 5; border: 2px dashed rgba(42, 91, 71, .92); border-radius: 3px; box-shadow: 0 0 0 2px rgba(255,255,255,.72); pointer-events: none; }
 .text-underline-marker { position: absolute; padding: 0; border: 0; border-bottom: 2px solid #d7b100; background: transparent; pointer-events: none; }
 .text-underline-marker.color-red { border-color: #e45252; }
 .text-underline-marker.color-green { border-color: #39a95b; }
@@ -53,11 +56,12 @@
 .capture-actions { position: absolute; right: -2px; bottom: -43px; display: flex; gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); box-shadow: 0 6px 16px rgba(0, 0, 0, .14); }
 .capture-actions .icon-button { width: 28px; height: 28px; }
 
-.textLayer { position: absolute; inset: 0; z-index: 2; overflow: clip; color: transparent; line-height: 1; text-align: initial; transform-origin: 0 0; -webkit-text-size-adjust: none; text-size-adjust: none; }
+.textLayer { position: absolute; inset: 0; z-index: 2; overflow: clip; color: transparent; color-scheme: only light; line-height: 1; letter-spacing: normal; word-spacing: normal; text-align: initial; transform-origin: 0 0; -webkit-text-size-adjust: none; text-size-adjust: none; forced-color-adjust: none; caret-color: CanvasText; }
 .textLayer :is(span, br) { position: absolute; color: transparent; white-space: pre; cursor: text; transform-origin: 0 0; user-select: text; }
 .textLayer { --min-font-size: 1; --scale-round-x: 1px; --scale-round-y: 1px; --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size)); --min-font-size-inv: calc(1 / var(--min-font-size)); direction: ltr; }
 .textLayer > :not(.markedContent), .textLayer .markedContent span:not(.markedContent) { z-index: 1; --font-height: 0; --scale-x: 1; --rotate: 0deg; font-size: calc(var(--text-scale-factor) * var(--font-height)); transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv)); }
 .textLayer .markedContent { display: contents; }
+.textLayer span[role="img"] { cursor: default; user-select: none; }
 .textLayer ::selection { color: transparent; background: rgba(70, 126, 221, .3); }
 .textLayer span.search-match { border-radius: 2px; background: rgba(255, 186, 25, .55); box-shadow: 0 0 0 1px rgba(190, 125, 0, .22); }
 .textLayer .endOfContent { position: absolute; inset: 100% 0 0; display: block; user-select: none; }
@@ -143,4 +147,3 @@
 .theme-dark .reader-scroll { background-color: #202321; background-image: radial-gradient(#353936 .65px, transparent .65px); }
 .theme-dark .page-stage { background: #252826; box-shadow: 0 8px 24px rgba(0,0,0,.42); }
 .theme-dark .page-number-badge { color: #ddd; background: rgba(30,33,31,.82); }
-

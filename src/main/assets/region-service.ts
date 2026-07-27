@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { CreateMarkupInput, CreateRegionInput, UpdateRegionInput } from '../../shared/contracts/ipc'
-import type { RegionRecord } from '../../shared/domain/models'
+import type { RegionRecord, TrashedRegionRecord } from '../../shared/domain/models'
 import { MarkdownNoteService } from '../notes/markdown-note-service'
 import { WorkspaceRepository } from '../storage/workspace-repository'
 import { LocalAssetStore } from './local-asset-store'
@@ -111,9 +111,30 @@ export class RegionService {
   }
 
   async delete(regionId: string): Promise<void> {
-    const region = await this.repository.deleteRegion(regionId)
-    await this.assets.delete(region.asset)
+    const entry = await this.repository.trashRegion(regionId)
+    await this.syncDocument(entry.region.asset.anchor.documentId)
+  }
+
+  async listTrash(documentId?: string): Promise<TrashedRegionRecord[]> {
+    await this.purgeExpired()
+    return Promise.all((await this.repository.listTrash(documentId)).map(async (entry) => ({ ...entry, region: await this.withPreview(entry.region) })))
+  }
+
+  async restore(regionId: string): Promise<RegionRecord> {
+    const region = await this.repository.restoreRegion(regionId)
     await this.syncDocument(region.asset.anchor.documentId)
+    return this.withPreview(region)
+  }
+
+  async purge(regionId: string): Promise<void> {
+    const region = await this.repository.purgeRegion(regionId)
+    await this.assets.delete(region.asset)
+  }
+
+  async purgeExpired(): Promise<number> {
+    const regions = await this.repository.purgeExpiredTrash()
+    await Promise.all(regions.map((region) => this.assets.delete(region.asset)))
+    return regions.length
   }
 
   async list(documentId: string): Promise<RegionRecord[]> {

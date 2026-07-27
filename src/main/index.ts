@@ -4,7 +4,12 @@ import { registerIpcHandlers } from './ipc/register-handlers'
 import { installApplicationMenu } from './menu/application-menu'
 import { ConfigStore } from './storage/config-store'
 import { IPC_CHANNELS } from '../shared/contracts/channels'
-import type { AppLanguage } from '../shared/domain/models'
+import type { AppLanguage, AppSettingsPublic } from '../shared/domain/models'
+import { CaptureShortcut } from './shortcuts/capture-shortcut'
+import { ClipboardImageWatcher } from './clipboard/clipboard-image-watcher'
+
+let cleanupBeforeQuit: (() => Promise<void>) | undefined
+let quitAfterCleanup = false
 
 function createWindow(): BrowserWindow {
   const smokeTest = process.env.KNOWEX_SMOKE_TEST === '1'
@@ -47,13 +52,21 @@ function createWindow(): BrowserWindow {
           item.click()
           const canvas = await waitFor('.page-stage canvas[width]', 20000)
           const text = await waitFor('.textLayer span', 20000)
+          let singleClickSafe = false
           if (text) {
+            const box = text.getBoundingClientRect()
+            text.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 1, button: 0, clientX: box.left + 2, clientY: box.top + 2 }))
+            text.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 1, button: 0, clientX: box.left + 2, clientY: box.top + 2 }))
+            await new Promise((resolve) => setTimeout(resolve, 100))
+            singleClickSafe = !document.querySelector('.selection-toolbar')
+            text.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 1, button: 0, clientX: box.left + 2, clientY: box.top + 2 }))
             const range = document.createRange()
             range.selectNodeContents(text)
             const selection = window.getSelection()
             selection?.removeAllRanges()
             selection?.addRange(range)
-            text.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }))
+            text.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerId: 1, button: 0, clientX: box.right, clientY: box.bottom }))
+            text.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 1, button: 0, clientX: box.right, clientY: box.bottom }))
           }
           const selectionToolbar = await waitFor('.selection-toolbar', 3000)
           document.querySelector('.reader-shell')?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 500, clientY: 350 }))
@@ -69,7 +82,7 @@ function createWindow(): BrowserWindow {
           reader?.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, ctrlKey: true, deltaY: -100, clientX: 500, clientY: 400 }))
           await new Promise((resolve) => setTimeout(resolve, 700))
           const after = document.querySelector('.zoom-value')?.textContent
-          return { ok: Boolean(canvas && text && selectionToolbar && contextMenu && secondaryView && document.querySelector('.reader-navigator') && document.querySelectorAll('.page-stage').length > 1 && before !== after), stage: 'reader', before, after }
+          return { ok: Boolean(canvas && text && singleClickSafe && selectionToolbar && contextMenu && secondaryView && document.querySelector('.reader-navigator') && document.querySelectorAll('.page-stage').length > 1 && before !== after), stage: 'reader', before, after }
         })()
       ` : "window.knowex ? Promise.all([window.knowex.workspace.get(), window.knowex.zotero.check()]).then(([workspace, zotero]) => ({ ok: Boolean(document.querySelector('.app-shell') && typeof workspace.ready === 'boolean' && typeof zotero.state === 'string'), stage: 'shell' })) : { ok: false, stage: 'bridge' }"
       void window.webContents.executeJavaScript(expression)
@@ -105,6 +118,8 @@ app.whenReady().then(async () => {
   const config = new ConfigStore()
   let language = await config.getLanguage()
   let mainWindow: BrowserWindow | null = null
+  const captureShortcut = new CaptureShortcut(() => mainWindow)
+  const clipboardImages = new ClipboardImageWatcher(() => mainWindow)
 
   const applyLanguage = async (nextLanguage: AppLanguage): Promise<void> => {
     language = nextLanguage
@@ -124,8 +139,21 @@ app.whenReady().then(async () => {
     return window
   }
 
-  registerIpcHandlers({ config, onLanguageChanged: applyLanguage })
+  const applyAppSettings = async (settings: AppSettingsPublic): Promise<void> => {
+    captureShortcut.apply(settings.captureShortcut)
+  }
+
+  const services = registerIpcHandlers({ config, onLanguageChanged: applyLanguage, onAppSettingsChanged: applyAppSettings })
+  await services.maintenance.start()
   openWindow()
+  clipboardImages.start()
+  const appSettings = await config.getAppSettings()
+  try { captureShortcut.apply(appSettings.captureShortcut) } catch (error) { console.warn(error) }
+  cleanupBeforeQuit = async () => {
+    captureShortcut.dispose()
+    clipboardImages.dispose()
+    await services.maintenance.dispose()
+  }
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) openWindow()
   })
@@ -133,4 +161,13 @@ app.whenReady().then(async () => {
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()
+})
+
+app.on('before-quit', (event) => {
+  if (quitAfterCleanup || !cleanupBeforeQuit) return
+  event.preventDefault()
+  void cleanupBeforeQuit().finally(() => {
+    quitAfterCleanup = true
+    app.quit()
+  })
 })

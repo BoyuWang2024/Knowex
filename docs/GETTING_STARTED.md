@@ -27,6 +27,8 @@ Before a Zotero PDF opens, Knowex asks:
 
 Export requires a Zotero user ID and a dedicated Web API key with write access. Configure these under **Settings → Zotero write-back**. Nothing is written unless you select Export and confirm. You can later use the cloud-upload button in the top bar to export new Knowex annotations.
 
+Knowex remembers the first Open and Sync choice as the default, so the dialog does not interrupt every open. Zotero files are grouped under the same nested collections used in Zotero. Right-click a file in that tree to change synchronization for only that file.
+
 ## 4. Record evidence
 
 - Select PDF text to create a highlight or underline.
@@ -34,7 +36,11 @@ Export requires a Zotero user ID and a dedicated Web API key with write access. 
 - Choose **Page Note** to place a note at any page position.
 - Open any annotation in the right sidebar to add a title, comment, tags, or ask AI about its evidence.
 
-All record types are saved in the workspace and rendered into the document's Markdown file.
+Screenshot annotations display their image as an attachment above the chat input. It stays attached across multiple questions until you remove it, and can be attached again without creating another screenshot.
+
+All record types are saved in the workspace and rendered into the document's Markdown file. Moving to another annotation or closing the editor saves the current draft automatically. Deleted annotations can be restored from Trash for 30 days.
+
+Under **Settings → Capture and sync**, you can choose a global shortcut for Knowex's page-region tool and decide whether temporary capture files are cleared when the app exits. The shortcut activates Knowex; it does not replace the Windows screenshot function.
 
 ## 5. Search
 

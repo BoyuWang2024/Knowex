@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { RegionAsset } from '../../shared/domain/models'
 import { WorkspaceRepository } from '../storage/workspace-repository'
@@ -21,8 +21,16 @@ export class LocalAssetStore {
     const id = `R-${date.replaceAll('-', '')}-${randomUUID().slice(0, 8)}`
     const relativePath = `assets/regions/${date}/${id}.png`
     const absolutePath = join(workspacePath, ...relativePath.split('/'))
+    const temporaryPath = join(workspacePath, '.knowex', 'tmp', `${id}.png`)
     await mkdir(resolve(absolutePath, '..'), { recursive: true })
-    await writeFile(absolutePath, bytes, { flag: 'wx' })
+    await mkdir(resolve(temporaryPath, '..'), { recursive: true })
+    try {
+      await writeFile(temporaryPath, bytes, { flag: 'wx' })
+      await rename(temporaryPath, absolutePath)
+    } catch (error) {
+      await rm(temporaryPath, { force: true }).catch(() => undefined)
+      throw error
+    }
 
     return {
       id,
@@ -51,6 +59,13 @@ export class LocalAssetStore {
   async delete(asset: RegionAsset): Promise<void> {
     if (!asset.relativePath || (asset.kind && asset.kind !== 'snapshot')) return
     await rm(await this.safeAbsolutePath(asset.relativePath), { force: true })
+  }
+
+  async cleanupTemp(): Promise<void> {
+    const workspacePath = await this.repository.ensureWorkspace()
+    const temporaryDirectory = join(workspacePath, '.knowex', 'tmp')
+    await rm(temporaryDirectory, { recursive: true, force: true })
+    await mkdir(temporaryDirectory, { recursive: true })
   }
 
   private async safeAbsolutePath(relativePath: string): Promise<string> {

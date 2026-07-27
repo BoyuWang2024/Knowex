@@ -67,6 +67,7 @@ export class DocumentService {
     bytes: Uint8Array
     zoteroItemKey: string
     zoteroParentItemKey?: string
+    collectionPath?: string[]
   }): Promise<OpenDocumentResult> {
     const workspacePath = await this.repository.ensureWorkspace()
     const id = stableDocumentId(options.identity)
@@ -84,6 +85,7 @@ export class DocumentService {
       zoteroItemKey: options.zoteroItemKey,
       zoteroParentItemKey: options.zoteroParentItemKey,
       zoteroExportNoteKey: existing?.zoteroExportNoteKey,
+      collectionPath: options.collectionPath ?? existing?.collectionPath,
       openedAt: new Date().toISOString()
     }
     await this.repository.upsertDocument(document)

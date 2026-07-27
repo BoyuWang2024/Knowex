@@ -3,6 +3,8 @@ import * as pdfjs from 'pdfjs-dist'
 import type { AnnotationColor, AnnotationKind, NormalizedRect, RegionRecord } from '@shared/domain/models'
 import { CaptureOverlay, type ReaderTool } from '../capture/CaptureOverlay'
 import { SelectionToolbar } from './SelectionToolbar'
+import { regionsAtPoint } from './highlight-overlap'
+import { selectionRects } from './selection-geometry'
 
 interface TextSelection {
   text: string
@@ -19,6 +21,7 @@ interface Props {
   tool: ReaderTool
   lockedColor: AnnotationColor
   regions: RegionRecord[]
+  activeRegionId?: string
   scrollRoot: RefObject<HTMLDivElement | null>
   lazy: boolean
   onCapture(page: number, rect: NormalizedRect, pngDataUrl: string): void
@@ -26,6 +29,7 @@ interface Props {
   onCreateNote(page: number, rect: NormalizedRect, color: AnnotationColor): void
   onCancelTool(): void
   onRegionClick(regionId: string): void
+  onClearRegionSelection(): void
   onElement(page: number, element: HTMLDivElement | null): void
   onRenderingChange(page: number, rendering: boolean): void
   onTextContent?(page: number, text: string): void
@@ -36,6 +40,8 @@ export function PdfPageView(props: Props): React.JSX.Element {
   const stageRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const textLayerRef = useRef<HTMLDivElement>(null)
+  const selectionOrigin = useRef<{ x: number; y: number; pointerId: number; moved: boolean } | undefined>(undefined)
+  const pagePointerOrigin = useRef<{ x: number; y: number } | undefined>(undefined)
   const [pdfPage, setPdfPage] = useState<pdfjs.PDFPageProxy | null>(null)
   const [visible, setVisible] = useState(!props.lazy)
   const [selectionDraft, setSelectionDraft] = useState<TextSelection | null>(null)
@@ -71,19 +77,18 @@ export function PdfPageView(props: Props): React.JSX.Element {
     let cancelled = false
     const ratio = window.devicePixelRatio || 1
     const canvas = canvasRef.current
-    const context = canvas.getContext('2d')
+    const stagingCanvas = document.createElement('canvas')
+    const context = stagingCanvas.getContext('2d')
     if (!context) return
 
-    canvas.width = Math.floor(viewport.width * ratio)
-    canvas.height = Math.floor(viewport.height * ratio)
-    canvas.style.width = `${Math.floor(viewport.width)}px`
-    canvas.style.height = `${Math.floor(viewport.height)}px`
-    const textContainer = textLayerRef.current
-    textContainer.replaceChildren()
+    stagingCanvas.width = Math.floor(viewport.width * ratio)
+    stagingCanvas.height = Math.floor(viewport.height * ratio)
+    const textContainer = document.createElement('div')
+    textContainer.className = 'textLayer'
     textContainer.style.setProperty('--total-scale-factor', String(viewport.scale))
 
     const renderTask = pdfPage.render({
-      canvas,
+      canvas: stagingCanvas,
       canvasContext: context,
       viewport,
       transform: ratio === 1 ? undefined : [ratio, 0, 0, ratio, 0, 0]
@@ -98,9 +103,17 @@ export function PdfPageView(props: Props): React.JSX.Element {
     props.onRenderingChange(props.pageNumber, true)
     void Promise.all([renderTask.promise, textLayer.render()])
       .then(() => {
-        applySearchHighlights(textContainer, props.searchTerms)
+        if (cancelled || !canvasRef.current || !textLayerRef.current) return
+        const displayCanvas = canvasRef.current
+        displayCanvas.width = stagingCanvas.width
+        displayCanvas.height = stagingCanvas.height
+        displayCanvas.getContext('2d')?.drawImage(stagingCanvas, 0, 0)
+        const visibleText = textLayerRef.current
+        visibleText.replaceChildren(...textContainer.childNodes)
+        visibleText.style.setProperty('--total-scale-factor', String(viewport.scale))
+        applySearchHighlights(visibleText, props.searchTerms)
         if (!cancelled && props.onTextContent) {
-          const text = Array.from(textContainer.querySelectorAll('span')).map((span) => span.textContent ?? '').join(' ').replace(/\s+/g, ' ').trim()
+          const text = Array.from(visibleText.querySelectorAll('span')).map((span) => span.textContent ?? '').join(' ').replace(/\s+/g, ' ').trim()
           props.onTextContent(props.pageNumber, text)
         }
       })
@@ -122,7 +135,14 @@ export function PdfPageView(props: Props): React.JSX.Element {
     if (textLayerRef.current) applySearchHighlights(textLayerRef.current, props.searchTerms)
   }, [props.searchTerms])
 
-  const readSelection = (): void => {
+  const readSelection = (event: React.PointerEvent<HTMLDivElement>): void => {
+    const origin = selectionOrigin.current
+    selectionOrigin.current = undefined
+    if (!origin || origin.pointerId !== event.pointerId || !origin.moved) {
+      window.getSelection()?.removeAllRanges()
+      setSelectionDraft(null)
+      return
+    }
     if (!stageRef.current || !textLayerRef.current) return
     const selection = window.getSelection()
     if (!selection || selection.isCollapsed || !selection.anchorNode || !selection.focusNode) return
@@ -131,16 +151,9 @@ export function PdfPageView(props: Props): React.JSX.Element {
     if (!text) return
 
     const stage = stageRef.current.getBoundingClientRect()
-    const rects = Array.from({ length: selection.rangeCount }, (_, index) => selection.getRangeAt(index))
+    const rects = selectionRects(Array.from({ length: selection.rangeCount }, (_, index) => selection.getRangeAt(index))
       .flatMap((range) => Array.from(range.getClientRects()))
-      .filter((rect) => rect.width > 0 && rect.height > 0)
-      .map((rect): NormalizedRect => ({
-        x: Math.max(0, Math.min(1, (rect.left - stage.left) / stage.width)),
-        y: Math.max(0, Math.min(1, (rect.top - stage.top) / stage.height)),
-        width: Math.max(0.001, Math.min(1, rect.width / stage.width)),
-        height: Math.max(0.001, Math.min(1, rect.height / stage.height))
-      }))
-      .filter((rect) => rect.x < 1 && rect.y < 1)
+      .map((rect) => ({ left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom, width: rect.width, height: rect.height })), stage)
     if (!rects.length) return
 
     const left = Math.min(...rects.map((rect) => rect.x))
@@ -175,13 +188,51 @@ export function PdfPageView(props: Props): React.JSX.Element {
       className={`page-stage ${props.tool === 'highlight' || props.tool === 'underline' ? 'highlight-tool-active' : ''}`}
       data-page-number={props.pageNumber}
       style={{ width, height }}
+      onPointerDownCapture={(event) => {
+        if (event.button === 0) pagePointerOrigin.current = { x: event.clientX, y: event.clientY }
+      }}
+      onPointerMoveCapture={(event) => {
+        const origin = pagePointerOrigin.current
+        if (origin && Math.hypot(event.clientX - origin.x, event.clientY - origin.y) >= 2) pagePointerOrigin.current = undefined
+      }}
+      onClick={(event) => {
+        if (pagePointerOrigin.current) {
+          pagePointerOrigin.current = undefined
+          if (window.getSelection()?.isCollapsed !== false) {
+            const box = stageRef.current?.getBoundingClientRect()
+            if (box) {
+              const candidates = regionsAtPoint((event.clientX - box.left) / box.width, (event.clientY - box.top) / box.height, props.regions)
+              if (candidates.length) {
+                const activeIndex = candidates.findIndex((region) => region.note.id === props.activeRegionId)
+                props.onRegionClick(candidates[(activeIndex + 1) % candidates.length].note.id)
+              }
+            }
+          }
+        }
+      }}
     >
       <canvas ref={canvasRef} className="pdf-canvas" />
-      <div ref={textLayerRef} className="textLayer" onPointerUp={readSelection} />
+      <div
+        ref={textLayerRef}
+        className="textLayer"
+        onPointerDown={(event) => {
+          if (event.button !== 0) return
+          props.onClearRegionSelection()
+          setSelectionDraft(null)
+          selectionOrigin.current = { x: event.clientX, y: event.clientY, pointerId: event.pointerId, moved: false }
+        }}
+        onPointerMove={(event) => {
+          const origin = selectionOrigin.current
+          if (origin && origin.pointerId === event.pointerId && Math.hypot(event.clientX - origin.x, event.clientY - origin.y) >= 2) origin.moved = true
+        }}
+        onPointerUp={readSelection}
+        onPointerCancel={() => { selectionOrigin.current = undefined }}
+      />
       <CaptureOverlay
         tool={props.tool}
         canvasRef={canvasRef}
         regions={props.regions}
+        activeRegionId={props.activeRegionId}
         onCancel={props.onCancelTool}
         onConfirm={(rect, data) => props.onCapture(props.pageNumber, rect, data)}
         onCreateNote={(rect) => props.onCreateNote(props.pageNumber, rect, 'yellow')}

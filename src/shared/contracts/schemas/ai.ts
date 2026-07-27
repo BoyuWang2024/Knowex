@@ -14,6 +14,8 @@ export const askAIInputSchema = z.object({
   regionId: z.string().min(1),
   question: z.string().min(1).max(20_000),
   annotationContext: z.string().max(20_000).optional(),
+  includeRegionImage: z.boolean().optional(),
+  imageDataUrls: z.array(z.string().regex(/^data:image\/png;base64,[A-Za-z0-9+/=]+$/).max(24_000_000)).max(10).optional(),
   history: z.array(z.object({
     role: z.enum(['user', 'assistant']),
     content: z.string().min(1).max(100_000)

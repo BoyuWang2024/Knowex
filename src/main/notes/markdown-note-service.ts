@@ -1,5 +1,5 @@
-import { readFile, rename, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
+import { dirname, join, relative } from 'node:path'
 import { annotationKind, type DocumentRecord, type RegionRecord } from '../../shared/domain/models'
 import { WorkspaceRepository } from '../storage/workspace-repository'
 
@@ -11,8 +11,11 @@ export class MarkdownNoteService {
 
   async sync(document: DocumentRecord, regions: RegionRecord[]): Promise<void> {
     const workspacePath = await this.repository.ensureWorkspace()
-    const notePath = join(workspacePath, 'notes', `${document.id}.md`)
-    const managed = renderManagedRegions(regions)
+    const notePath = documentNotePath(workspacePath, document)
+    await mkdir(dirname(notePath), { recursive: true })
+    const legacyPath = join(workspacePath, 'notes', `${document.id}.md`)
+    if (legacyPath !== notePath) await migrateLegacyNote(legacyPath, notePath)
+    const managed = renderManagedRegions(regions, (assetPath) => relative(dirname(notePath), join(workspacePath, ...assetPath.split('/'))).replaceAll('\\', '/'))
     let next: string
 
     try {
@@ -29,7 +32,7 @@ export class MarkdownNoteService {
   }
 }
 
-export function renderManagedRegions(regions: RegionRecord[]): string {
+export function renderManagedRegions(regions: RegionRecord[], assetHref: (relativePath: string) => string = (path) => `../${path}`): string {
   if (regions.length === 0) return '_尚未保存批注。_\n'
   return `${regions.map((region) => {
     const { asset, note } = region
@@ -42,7 +45,7 @@ export function renderManagedRegions(regions: RegionRecord[]): string {
       `#### ${message.role === 'user' ? '提问' : 'AI 回答'}\n\n${message.content.trim()}\n`
     ).join('\n')
     const evidence = kind === 'snapshot' && asset.relativePath
-      ? `![${escapeAlt(heading)}](../${asset.relativePath})\n\n`
+      ? `![${escapeAlt(heading)}](${assetHref(asset.relativePath)})\n\n`
       : kind === 'highlight' || kind === 'underline'
         ? `> ${(asset.selectedText || '（未保存文字内容）').replaceAll('\n', '\n> ')}\n\n`
         : kind === 'zotero' && asset.selectedText
@@ -61,9 +64,31 @@ export function renderManagedRegions(regions: RegionRecord[]): string {
   }).join('\n---\n\n')}\n`
 }
 
+export function documentNotePath(workspacePath: string, document: DocumentRecord): string {
+  if (document.source !== 'zotero') return join(workspacePath, 'notes', `${document.id}.md`)
+  const hierarchy = document.collectionPath?.length ? document.collectionPath : ['Unfiled']
+  return join(workspacePath, 'notes', 'Zotero', ...hierarchy.map(safePathSegment), `${document.id}.md`)
+}
+
+function safePathSegment(value: string): string {
+  const safe = value.replace(/[<>:"/\\|?*\x00-\x1F]/g, '_').replace(/[. ]+$/g, '').trim()
+  return safe || 'Untitled'
+}
+
+async function migrateLegacyNote(legacyPath: string, nextPath: string): Promise<void> {
+  try {
+    await readFile(nextPath)
+    return
+  } catch (error) {
+    if (!isMissingFile(error)) throw error
+  }
+  try { await rename(legacyPath, nextPath) } catch (error) { if (!isMissingFile(error)) throw error }
+}
+
 function renderFrontmatter(document: DocumentRecord): string {
   const zotero = document.zoteroItemKey ? `zotero_item_key: "${escapeYaml(document.zoteroItemKey)}"\n` : ''
-  return `---\nknowex_document_id: "${escapeYaml(document.id)}"\nsource: "${document.source}"\nsource_name: "${escapeYaml(document.sourceName)}"\n${zotero}---\n`
+  const collection = document.collectionPath?.length ? `collection_path: "${escapeYaml(document.collectionPath.join(' / '))}"\n` : ''
+  return `---\nknowex_document_id: "${escapeYaml(document.id)}"\nsource: "${document.source}"\nsource_name: "${escapeYaml(document.sourceName)}"\n${zotero}${collection}---\n`
 }
 
 function replaceManagedBlock(existing: string, managed: string): string {

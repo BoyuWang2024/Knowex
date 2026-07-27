@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import type { DocumentRecord, NormalizedRect, OpenDocumentResult, RegionRecord, WorkspaceStatus } from '@shared/domain/models'
-import type { RegionDraft } from '../../features/annotations/RegionPanel'
+import type { DocumentRecord, NormalizedRect, OpenDocumentResult, RegionRecord, TrashedRegionRecord, WorkspaceStatus } from '@shared/domain/models'
+import type { RegionDraft, SaveRegionOptions } from '../../features/annotations/RegionPanel'
 import type { ReaderTool } from '../../features/capture/CaptureOverlay'
 import type { MarkupRequest } from '../../features/reader/PdfReader'
 import { useI18n } from '../../i18n/I18nProvider'
@@ -17,6 +17,7 @@ export function useDocumentSession({ flash, showError }: Options) {
   const [documents, setDocuments] = useState<DocumentRecord[]>([])
   const [current, setCurrent] = useState<OpenDocumentResult | null>(null)
   const [regions, setRegions] = useState<RegionRecord[]>([])
+  const [trash, setTrash] = useState<TrashedRegionRecord[]>([])
   const [activeRegionId, setActiveRegionId] = useState<string>()
   const [page, setPage] = useState(1)
   const [totalPages, setTotalPages] = useState(1)
@@ -26,10 +27,21 @@ export function useDocumentSession({ flash, showError }: Options) {
 
   const refreshDocuments = async (): Promise<void> => setDocuments(await window.knowex.document.list())
 
+  const refreshRegions = async (): Promise<void> => {
+    if (!current) return
+    const [active, deleted] = await Promise.all([window.knowex.region.list(current.document.id), window.knowex.region.listTrash(current.document.id)])
+    setRegions(active)
+    setTrash(deleted)
+  }
+
   const loadResult = async (result: OpenDocumentResult): Promise<void> => {
-    const hydratedRegions = await window.knowex.region.list(result.document.id)
+    const [hydratedRegions, trashedRegions] = await Promise.all([
+      window.knowex.region.list(result.document.id),
+      window.knowex.region.listTrash(result.document.id)
+    ])
     setCurrent({ ...result, bytes: new Uint8Array(result.bytes) })
     setRegions(hydratedRegions)
+    setTrash(trashedRegions)
     setActiveRegionId(undefined)
     setPage(1)
     setTotalPages(1)
@@ -81,14 +93,14 @@ export function useDocumentSession({ flash, showError }: Options) {
       const region = await window.knowex.region.createMarkup({ ...input, documentId: current.document.id, pageOrSlide: input.page, zoomAtCapture: scale })
       setRegions((value) => [...value, region])
       setPage(input.page)
-      if (!lockedMarkup) setActiveRegionId(region.note.id)
+      if (input.kind === 'note' && !lockedMarkup) setActiveRegionId(region.note.id)
       if (input.kind === 'note') setActiveTool('none')
       flash('success', input.kind === 'highlight' ? t('notice.highlightCreated') : input.kind === 'underline' ? t('notice.underlineCreated') : t('notice.noteCreated'))
     } catch (error) { showError(error) } finally { setBusy(false) }
   }
 
-  const saveRegion = async (region: RegionRecord, draft: RegionDraft): Promise<void> => {
-    setBusy(true)
+  const saveRegion = async (region: RegionRecord, draft: RegionDraft, options: SaveRegionOptions = {}): Promise<void> => {
+    if (!options.silent) setBusy(true)
     try {
       const updated = await window.knowex.region.update({
         regionId: region.note.id,
@@ -99,19 +111,37 @@ export function useDocumentSession({ flash, showError }: Options) {
         conversation: draft.conversation
       })
       setRegions((value) => value.map((item) => item.note.id === updated.note.id ? updated : item))
-      setActiveRegionId(undefined)
-      flash('success', t('notice.noteSaved'))
-    } catch (error) { showError(error) } finally { setBusy(false) }
+      if (options.closeEditor !== false) setActiveRegionId(undefined)
+      if (!options.silent) flash('success', t('notice.noteSaved'))
+    } catch (error) { showError(error) } finally { if (!options.silent) setBusy(false) }
   }
 
   const deleteRegion = async (region: RegionRecord): Promise<void> => {
-    if (!window.confirm(t('notice.deleteConfirm'))) return
     setBusy(true)
     try {
       await window.knowex.region.delete(region.note.id)
       setRegions((value) => value.filter((item) => item.note.id !== region.note.id))
+      if (current) setTrash(await window.knowex.region.listTrash(current.document.id))
       setActiveRegionId(undefined)
       flash('success', t('notice.regionDeleted'))
+    } catch (error) { showError(error) } finally { setBusy(false) }
+  }
+
+  const restoreRegion = async (entry: TrashedRegionRecord): Promise<void> => {
+    setBusy(true)
+    try {
+      const restored = await window.knowex.region.restore(entry.region.note.id)
+      setTrash((value) => value.filter((item) => item.region.note.id !== restored.note.id))
+      setRegions((value) => [...value, restored].sort((a, b) => a.asset.createdAt.localeCompare(b.asset.createdAt)))
+      setActiveRegionId(restored.note.id)
+    } catch (error) { showError(error) } finally { setBusy(false) }
+  }
+
+  const purgeRegion = async (entry: TrashedRegionRecord): Promise<void> => {
+    setBusy(true)
+    try {
+      await window.knowex.region.purge(entry.region.note.id)
+      setTrash((value) => value.filter((item) => item.region.note.id !== entry.region.note.id))
     } catch (error) { showError(error) } finally { setBusy(false) }
   }
 
@@ -120,9 +150,9 @@ export function useDocumentSession({ flash, showError }: Options) {
     setPage(region.asset.anchor.pageOrSlide)
   }
 
-  const askAI = async (region: RegionRecord, question: string, history: RegionRecord['note']['conversation'], annotationContext: string): Promise<string> => {
+  const askAI = async (region: RegionRecord, question: string, history: RegionRecord['note']['conversation'], annotationContext: string, includeRegionImage: boolean, imageDataUrls: string[]): Promise<string> => {
     try {
-      return await window.knowex.ai.ask({ regionId: region.note.id, question, annotationContext, history: history.map(({ role, content }) => ({ role, content })) })
+      return await window.knowex.ai.ask({ regionId: region.note.id, question, annotationContext, includeRegionImage, imageDataUrls, history: history.map(({ role, content }) => ({ role, content })) })
     } catch (error) {
       showError(error)
       throw error
@@ -130,8 +160,8 @@ export function useDocumentSession({ flash, showError }: Options) {
   }
 
   return {
-    workspace, setWorkspace, documents, setDocuments, current, regions, activeRegionId, setActiveRegionId,
+    workspace, setWorkspace, documents, setDocuments, current, regions, trash, activeRegionId, setActiveRegionId,
     page, setPage, totalPages, setTotalPages, scale, setScale, activeTool, setActiveTool, busy, setBusy,
-    loadResult, chooseWorkspace, openLocal, openRecent, capture, createMarkup, saveRegion, deleteRegion, selectRegion, askAI
+    loadResult, refreshRegions, chooseWorkspace, openLocal, openRecent, capture, createMarkup, saveRegion, deleteRegion, restoreRegion, purgeRegion, selectRegion, askAI
   }
 }

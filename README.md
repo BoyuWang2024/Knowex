@@ -8,16 +8,19 @@ The project deliberately does **not** replace Zotero, upload full documents, run
 
 ## Current MVP
 
-- PDF.js-based PDF reading with paged/continuous reading, pinch zoom, fit-to-width, fit-to-height, split view, and page themes;
+- PDF.js-based PDF reading with paged/continuous reading, debounced pinch zoom, fit-to-width, fit-to-height, split view, and page themes;
 - PPT/PPTX import through a local LibreOffice conversion to PDF;
 - drag-to-select capture over the rendered page, with confirm/cancel;
 - paged and continuous reading modes, fit-to-width, and Ctrl/trackpad-pinch zoom;
 - Zotero-style selection popup, eight-color highlights and underlines, locked annotation modes, screenshots, and positioned page notes;
 - reader navigation with thumbnails, annotations, document outline, full-document text search, and read-aloud;
 - local PNG assets, annotations, tags, and Markdown notes;
+- automatic draft saving when changing annotations, plus a 30-day annotation Trash;
+- configurable global capture shortcut and isolated capture staging directory;
 - current-region visual Q&A through the OpenAI Responses API;
-- read-only Zotero Local API attachment picker;
+- read-only Zotero Local API attachment picker with background metadata refresh while Knowex is running;
 - parent-metadata-aware Zotero attachment titles, optional Zotero note/annotation import, and confirmed Web API export to a child note;
+- Zotero collections shown as their original collapsible hierarchy and projected into matching Obsidian-style nested Markdown folders;
 - first-run onboarding and a reusable **Help → Getting Started** guide;
 - resizable three-column desktop layout.
 
@@ -53,6 +56,9 @@ Before the first capture, choose a workspace folder from **Workspace**. Knowex c
 Workspace/
   assets/regions/YYYY-MM-DD/*.png
   notes/*.md
+  notes/Zotero/<collection path>/*.md
+  .knowex/tmp/
+  .knowex/imports/*.pdf
   .knowex/index.json
 ```
 
@@ -62,10 +68,12 @@ Workspace/
 2. Choose **Open file** and select a PDF, PPT, or PPTX. For Zotero, choose **Zotero** and then an attachment.
 3. Navigate to a page and choose **Select region**. Drag over the page, then confirm.
 4. Select PDF text to open the color popup, choose highlight or underline, and then choose a color. Use the toolbar highlight/underline buttons for repeated locked-mode annotation, or enable **Page note** and click anywhere on a page.
-5. Add a title, annotation, color, and comma-separated tags; choose **Save and Finish**.
+5. Add a title, annotation, color, and comma-separated tags. Changing annotations or closing the editor saves the draft automatically; **Save and Finish** remains available for an explicit save.
 6. Optionally configure the AI provider in **Settings**, ask a question about a screenshot or text annotation, and save the answer into Markdown.
 
-Use **Tools → Local File Paths** to view the workspace, Markdown directory, and current document note path, or reveal them in Explorer.
+Use **Tools → Local File Paths** to view the workspace, Markdown directory, capture temporary directory, Trash index, and current document note path, or reveal them in Explorer.
+
+Deleted annotations enter **Trash** in the annotation sidebar. They can be restored for 30 days; permanent deletion and the 30-day cleanup remove any associated screenshot file. Configure the global in-document capture shortcut and exit-time temporary-file cleanup under **Settings → Capture and sync**. The shortcut brings Knowex to the foreground and starts its page-region tool; it does not replace the Windows screenshot shortcut.
 
 For zooming, use `Ctrl + mouse wheel` or a touchpad pinch gesture over the reader. A normal wheel/trackpad scroll remains reserved for continuous reading.
 
@@ -80,7 +88,11 @@ The reader context menu provides copy, read-aloud-from-here, zoom, fit, split-vi
 
 Knowex first checks `http://localhost:23119/api/` and explains whether Zotero is stopped, local access is disabled, or the connection is ready. A `403 Forbidden` response means step 3 has not been enabled. The integration is read-only and never accesses `zotero.sqlite` directly.
 
+When automatic Zotero refresh is enabled, Knowex checks the Local API every 20 seconds while the app is visible. Newly saved Zotero PDFs appear in the left library with their collection hierarchy; opening an item copies the PDF into the Knowex workspace and creates its Markdown note under `notes/Zotero/<collection path>/`. This refresh observes the same local library updated by Zotero Connector; it does not modify or inject code into the Connector extension.
+
 When opening a Zotero attachment, Knowex asks whether to import existing Zotero notes/annotations and whether to export existing Knowex annotations. Import uses the read-only Local API. Export is a separate, explicit write action through the Zotero Web API and requires a user ID plus a dedicated API key with personal-library write access in **Settings → Zotero write-back**. Knowex exports to one child note and updates that note on later exports.
+
+The Open and Sync dialog appears for the first choice only. That choice becomes the default for later Zotero files. Right-click an item in the Zotero collection tree to override the synchronization behavior for that one file.
 
 See [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md) for the concise first-use guide.
 

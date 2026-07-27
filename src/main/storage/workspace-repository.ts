@@ -1,12 +1,13 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { DocumentRecord, RegionRecord, WorkspaceIndex } from '../../shared/domain/models'
+import type { DocumentRecord, RegionRecord, TrashedRegionRecord, WorkspaceIndex } from '../../shared/domain/models'
 import { ConfigStore } from './config-store'
 
 const EMPTY_INDEX = (): WorkspaceIndex => ({
   version: 1,
   documents: [],
   regions: [],
+  trash: [],
   updatedAt: new Date().toISOString()
 })
 
@@ -19,6 +20,7 @@ export class WorkspaceRepository {
     const workspacePath = await this.requirePath()
     await Promise.all([
       mkdir(join(workspacePath, '.knowex', 'imports'), { recursive: true }),
+      mkdir(join(workspacePath, '.knowex', 'tmp'), { recursive: true }),
       mkdir(join(workspacePath, 'assets', 'regions'), { recursive: true }),
       mkdir(join(workspacePath, 'notes'), { recursive: true })
     ])
@@ -39,7 +41,7 @@ export class WorkspaceRepository {
       if (parsed.version !== 1 || !Array.isArray(parsed.documents) || !Array.isArray(parsed.regions)) {
         throw new Error('Unsupported workspace index format.')
       }
-      return parsed
+      return { ...parsed, trash: Array.isArray(parsed.trash) ? parsed.trash : [] }
     } catch (error) {
       throw new Error('The Knowex workspace index is damaged or unreadable.', { cause: error })
     }
@@ -102,6 +104,61 @@ export class WorkspaceRepository {
       index.regions = index.regions.filter((item) => item.note.id !== regionId)
     })
     return deleted as RegionRecord
+  }
+
+  async trashRegion(regionId: string): Promise<TrashedRegionRecord> {
+    let deleted: TrashedRegionRecord | undefined
+    await this.mutate((index) => {
+      const region = index.regions.find((item) => item.note.id === regionId)
+      if (!region) throw new Error('The selected region no longer exists.')
+      const deletedAt = new Date()
+      deleted = { region, deletedAt: deletedAt.toISOString(), purgeAfter: new Date(deletedAt.getTime() + 30 * 24 * 60 * 60 * 1000).toISOString() }
+      index.regions = index.regions.filter((item) => item.note.id !== regionId)
+      index.trash = [...(index.trash ?? []), deleted]
+    })
+    return deleted as TrashedRegionRecord
+  }
+
+  async listTrash(documentId?: string): Promise<TrashedRegionRecord[]> {
+    return ((await this.readIndex()).trash ?? [])
+      .filter((entry) => !documentId || entry.region.asset.anchor.documentId === documentId)
+      .sort((a, b) => b.deletedAt.localeCompare(a.deletedAt))
+  }
+
+  async restoreRegion(regionId: string): Promise<RegionRecord> {
+    let restored: RegionRecord | undefined
+    await this.mutate((index) => {
+      const entry = (index.trash ?? []).find((item) => item.region.note.id === regionId)
+      if (!entry) throw new Error('The selected annotation is no longer in the trash.')
+      restored = entry.region
+      index.trash = (index.trash ?? []).filter((item) => item.region.note.id !== regionId)
+      if (!index.regions.some((item) => item.note.id === regionId)) index.regions.push(entry.region)
+    })
+    return restored as RegionRecord
+  }
+
+  async purgeRegion(regionId: string): Promise<RegionRecord> {
+    let purged: RegionRecord | undefined
+    await this.mutate((index) => {
+      const entry = (index.trash ?? []).find((item) => item.region.note.id === regionId)
+      if (!entry) throw new Error('The selected annotation is no longer in the trash.')
+      purged = entry.region
+      index.trash = (index.trash ?? []).filter((item) => item.region.note.id !== regionId)
+    })
+    return purged as RegionRecord
+  }
+
+  async purgeExpiredTrash(now = new Date()): Promise<RegionRecord[]> {
+    const purged: RegionRecord[] = []
+    await this.mutate((index) => {
+      const keep: TrashedRegionRecord[] = []
+      for (const entry of index.trash ?? []) {
+        if (new Date(entry.purgeAfter).getTime() <= now.getTime()) purged.push(entry.region)
+        else keep.push(entry)
+      }
+      index.trash = keep
+    })
+    return purged
   }
 
   private async mutate(operation: (index: WorkspaceIndex) => void): Promise<void> {

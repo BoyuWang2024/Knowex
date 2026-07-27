@@ -32,10 +32,11 @@ export class OpenAIResponsesProvider implements VisionChatProvider {
     const kind = annotationKind(region)
     const history = input.history.length ? `Earlier conversation:\n${input.history.map((message) => `${message.role}: ${message.content}`).join('\n\n')}\n\n` : ''
     const transcript = kind === 'snapshot'
-      ? `${history}Current question: ${input.question}`
+      ? `${history}Reader note: ${input.annotationContext || region.note.annotation || '(none)'}\n\nCurrent question: ${input.question}`
       : `${history}Evidence from the document annotation:\nSelected text: ${region.asset.selectedText || '(none)'}\nReader note: ${input.annotationContext || region.note.annotation || '(none)'}\nPage: ${region.asset.anchor.pageOrSlide}\n\nCurrent question: ${input.question}`
     const content: Array<Record<string, string>> = [{ type: 'input_text', text: transcript }]
-    if (kind === 'snapshot') content.push({ type: 'input_image', image_url: await this.assets.readDataUrl(region.asset), detail: 'high' })
+    if (kind === 'snapshot' && input.includeRegionImage !== false) content.push({ type: 'input_image', image_url: await this.assets.readDataUrl(region.asset), detail: 'high' })
+    for (const imageUrl of input.imageDataUrls ?? []) content.push({ type: 'input_image', image_url: imageUrl, detail: 'high' })
 
     let response: Response
     try {

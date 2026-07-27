@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { z } from 'zod'
 import { IPC_CHANNELS } from '../../shared/contracts/channels'
 import type { AppServices } from '../app-services'
+import { documentNotePath } from '../notes/markdown-note-service'
 
 export function registerWorkspaceHandlers({ config, repository }: AppServices): void {
   ipcMain.handle(IPC_CHANNELS.workspaceGet, async () => {
@@ -29,10 +30,13 @@ export function registerWorkspaceHandlers({ config, repository }: AppServices): 
   ipcMain.handle(IPC_CHANNELS.workspacePaths, async (_, documentId: unknown) => {
     const workspacePath = await config.getWorkspacePath()
     const parsedDocumentId = documentId == null ? undefined : z.string().min(1).parse(documentId)
+    const document = parsedDocumentId ? await repository.getDocument(parsedDocumentId).catch(() => undefined) : undefined
     return {
       workspacePath,
       notesDirectory: workspacePath ? join(workspacePath, 'notes') : null,
-      documentNotePath: workspacePath && parsedDocumentId ? join(workspacePath, 'notes', `${parsedDocumentId}.md`) : null
+      temporaryDirectory: workspacePath ? join(workspacePath, '.knowex', 'tmp') : null,
+      recycleBinIndexPath: workspacePath ? join(workspacePath, '.knowex', 'index.json') : null,
+      documentNotePath: workspacePath && document ? documentNotePath(workspacePath, document) : null
     }
   })
 
@@ -45,7 +49,8 @@ export function registerWorkspaceHandlers({ config, repository }: AppServices): 
   ipcMain.handle(IPC_CHANNELS.workspaceRevealNote, async (_, documentId: unknown) => {
     const id = z.string().min(1).parse(documentId)
     const workspacePath = await repository.ensureWorkspace()
-    const notePath = join(workspacePath, 'notes', `${id}.md`)
+    const document = await repository.getDocument(id)
+    const notePath = documentNotePath(workspacePath, document)
     try {
       await access(notePath)
       shell.showItemInFolder(notePath)

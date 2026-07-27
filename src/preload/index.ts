@@ -20,17 +20,26 @@ const api: KnowexApi = {
     createMarkup: (input) => ipcRenderer.invoke(IPC_CHANNELS.regionCreateMarkup, input),
     update: (input) => ipcRenderer.invoke(IPC_CHANNELS.regionUpdate, input),
     delete: (regionId) => ipcRenderer.invoke(IPC_CHANNELS.regionDelete, regionId),
-    list: (documentId) => ipcRenderer.invoke(IPC_CHANNELS.regionList, documentId)
+    list: (documentId) => ipcRenderer.invoke(IPC_CHANNELS.regionList, documentId),
+    listTrash: (documentId) => ipcRenderer.invoke(IPC_CHANNELS.regionTrashList, documentId),
+    restore: (regionId) => ipcRenderer.invoke(IPC_CHANNELS.regionRestore, regionId),
+    purge: (regionId) => ipcRenderer.invoke(IPC_CHANNELS.regionPurge, regionId)
   },
   ai: {
     getSettings: () => ipcRenderer.invoke(IPC_CHANNELS.aiGetSettings),
     saveSettings: (input) => ipcRenderer.invoke(IPC_CHANNELS.aiSaveSettings, input),
     ask: (input) => ipcRenderer.invoke(IPC_CHANNELS.aiAsk, input)
   },
+  preferences: {
+    get: () => ipcRenderer.invoke(IPC_CHANNELS.preferencesGet),
+    save: (input) => ipcRenderer.invoke(IPC_CHANNELS.preferencesSave, input)
+  },
   zotero: {
     check: () => ipcRenderer.invoke(IPC_CHANNELS.zoteroCheck),
     list: () => ipcRenderer.invoke(IPC_CHANNELS.zoteroList),
     open: (attachmentKey, options) => ipcRenderer.invoke(IPC_CHANNELS.zoteroOpen, attachmentKey, options),
+    getSyncPreference: (attachmentKey) => ipcRenderer.invoke(IPC_CHANNELS.zoteroSyncPreferenceGet, attachmentKey),
+    saveSyncPreference: (input) => ipcRenderer.invoke(IPC_CHANNELS.zoteroSyncPreferenceSave, input),
     getSettings: () => ipcRenderer.invoke(IPC_CHANNELS.zoteroGetSettings),
     saveSettings: (input) => ipcRenderer.invoke(IPC_CHANNELS.zoteroSaveSettings, input),
     export: (documentId) => ipcRenderer.invoke(IPC_CHANNELS.zoteroExport, documentId)
@@ -46,6 +55,13 @@ const api: KnowexApi = {
       const handler = (_event: Electron.IpcRendererEvent, language: Parameters<typeof listener>[0]): void => listener(language)
       ipcRenderer.on(IPC_CHANNELS.languageChanged, handler)
       return () => ipcRenderer.removeListener(IPC_CHANNELS.languageChanged, handler)
+    }
+  },
+  clipboard: {
+    onImage: (listener) => {
+      const handler = (_event: Electron.IpcRendererEvent, dataUrl: string): void => listener(dataUrl)
+      ipcRenderer.on(IPC_CHANNELS.clipboardImage, handler)
+      return () => ipcRenderer.removeListener(IPC_CHANNELS.clipboardImage, handler)
     }
   },
   menu: {

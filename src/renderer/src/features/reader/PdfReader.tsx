@@ -29,6 +29,7 @@ interface Props {
   scale: number
   tool: ReaderTool
   regions: RegionRecord[]
+  activeRegionId?: string
   onPageChange(page: number): void
   onScaleChange(scale: number): void
   onToolChange(tool: ReaderTool): void
@@ -36,12 +37,14 @@ interface Props {
   onCapture(page: number, rect: NormalizedRect, pngDataUrl: string): void
   onCreateMarkup(input: MarkupRequest): void
   onRegionClick(regionId: string): void
+  onClearRegionSelection(): void
+  onDeleteRegion(regionId: string): void
 }
 
 interface ContextState { x: number; y: number; text: string }
 
 export function PdfReader(props: Props): React.JSX.Element {
-  const { t, language } = useI18n()
+  const { t } = useI18n()
   const secondaryScrollRef = useRef<HTMLDivElement>(null)
   const [document, setDocument] = useState<pdfjs.PDFDocumentProxy | null>(null)
   const [renderingPages, setRenderingPages] = useState<Set<number>>(() => new Set())
@@ -52,7 +55,6 @@ export function PdfReader(props: Props): React.JSX.Element {
   const [split, setSplit] = useState<SplitMode>('none')
   const [secondaryPage, setSecondaryPage] = useState(1)
   const [context, setContext] = useState<ContextState | null>(null)
-  const [pageTexts, setPageTexts] = useState<Record<number, string>>({})
   const [searchMatches, setSearchMatches] = useState<Record<number, string[]>>({})
   const viewport = useReaderViewport({ document, page: props.page, scale: props.scale, mode, onPageChange: props.onPageChange, onScaleChange: props.onScaleChange })
 
@@ -67,7 +69,6 @@ export function PdfReader(props: Props): React.JSX.Element {
     })
     return () => {
       cancelled = true
-      window.speechSynthesis.cancel()
       void task.destroy()
       setDocument(null)
     }
@@ -79,16 +80,19 @@ export function PdfReader(props: Props): React.JSX.Element {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.ctrlKey || event.metaKey || event.altKey || event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return
+      const target = event.target
+      const typing = target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || (target instanceof HTMLElement && target.isContentEditable)
+      if (event.ctrlKey || event.metaKey || event.altKey || typing) return
       if (event.key.toLocaleLowerCase() === 'h') props.onToolChange(props.tool === 'highlight' ? 'none' : 'highlight')
       if (event.key.toLocaleLowerCase() === 'u') props.onToolChange(props.tool === 'underline' ? 'none' : 'underline')
-      if (event.key === 'Escape') { props.onToolChange('none'); window.speechSynthesis.cancel(); setContext(null) }
+      if (event.key === 'Escape') { props.onToolChange('none'); setContext(null) }
+      if (event.key === 'Delete' && props.activeRegionId) { event.preventDefault(); props.onDeleteRegion(props.activeRegionId) }
       if (event.key === 'PageDown') viewport.goToPage(props.page + 1)
       if (event.key === 'PageUp') viewport.goToPage(props.page - 1)
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [props.page, props.tool, props.onToolChange, document])
+  }, [props.page, props.tool, props.activeRegionId, props.onToolChange, props.onDeleteRegion, document])
 
   const updateRendering = useCallback((pageNumber: number, rendering: boolean): void => {
     setRenderingPages((value) => {
@@ -97,25 +101,6 @@ export function PdfReader(props: Props): React.JSX.Element {
       return next
     })
   }, [])
-
-  const speak = (text: string): void => {
-    const value = text.trim()
-    if (!value) return
-    window.speechSynthesis.cancel()
-    const utterance = new SpeechSynthesisUtterance(value)
-    utterance.lang = language
-    window.speechSynthesis.speak(utterance)
-  }
-
-  const speakPage = async (): Promise<void> => {
-    if (!document) return
-    let text = pageTexts[props.page]
-    if (!text) {
-      const content = await (await document.getPage(props.page)).getTextContent()
-      text = content.items.map((item) => 'str' in item ? item.str : '').join(' ')
-    }
-    speak(text)
-  }
 
   const toggleSplit = (next: Exclude<SplitMode, 'none'>): void => {
     setSplit((value) => value === next ? 'none' : next)
@@ -133,18 +118,18 @@ export function PdfReader(props: Props): React.JSX.Element {
       setContext({ x: Math.max(8, Math.min(event.clientX, window.innerWidth - 235)), y: Math.max(8, Math.min(event.clientY, window.innerHeight - 420)), text })
     }}>
       <ReaderToolbar
-        navigatorOpen={navigatorOpen} scale={props.scale} fitMode={viewport.fitMode} theme={theme} tool={props.tool} lockedColor={lockedColor}
+        navigatorOpen={navigatorOpen} scale={viewport.visualScale} fitMode={viewport.fitMode} theme={theme} tool={props.tool} lockedColor={lockedColor}
         mode={mode} split={split} page={props.page} totalPages={document?.numPages ?? 1} rendering={renderingPages.size > 0}
         onToggleNavigator={() => setNavigatorOpen((value) => !value)} onScaleChange={viewport.setManualScale}
         onFitWidth={() => { viewport.setFitMode('width'); void viewport.fitWidth() }} onThemeChange={setTheme} onToolChange={props.onToolChange}
-        onColorChange={setLockedColor} onModeChange={setMode} onSplit={toggleSplit} onPageChange={viewport.goToPage} onReadAloud={() => void speakPage()}
+        onColorChange={setLockedColor} onModeChange={setMode} onSplit={toggleSplit} onPageChange={viewport.goToPage}
       />
 
       <div className={`reader-body ${navigatorOpen ? 'with-navigator' : ''}`}>
         {document && navigatorOpen && <ReaderNavigator document={document} activePage={props.page} regions={props.regions} onPageChange={viewport.goToPage} onRegionClick={props.onRegionClick} onSearchMatches={setSearchMatches} />}
         <div className={`reader-workspace split-${split}`}>
           <div ref={viewport.scrollRef} className={`reader-scroll mode-${mode}`} onScroll={viewport.reportVisiblePage}>
-            <div className="pages-container">
+            <div className="pages-container" style={{ zoom: viewport.visualScale / props.scale }}>
               {document && pageNumbers.map((pageNumber) => <PdfPageView
                 key={pageNumber}
                 document={document}
@@ -153,6 +138,7 @@ export function PdfReader(props: Props): React.JSX.Element {
                 tool={props.tool}
                 lockedColor={lockedColor}
                 regions={regionsFor(pageNumber)}
+                activeRegionId={props.activeRegionId}
                 scrollRoot={viewport.scrollRef}
                 lazy={mode === 'continuous'}
                 onCapture={props.onCapture}
@@ -160,9 +146,9 @@ export function PdfReader(props: Props): React.JSX.Element {
                 onCreateNote={(page, rect, color) => props.onCreateMarkup({ kind: 'note', page, rect, color })}
                 onCancelTool={() => props.onToolChange('none')}
                 onRegionClick={props.onRegionClick}
+                onClearRegionSelection={props.onClearRegionSelection}
                 onElement={viewport.registerPage}
                 onRenderingChange={updateRendering}
-                onTextContent={(page, text) => setPageTexts((value) => value[page] === text ? value : { ...value, [page]: text })}
                 searchTerms={searchMatches[pageNumber] ?? []}
               />)}
             </div>
@@ -175,13 +161,14 @@ export function PdfReader(props: Props): React.JSX.Element {
               <button type="button" title={t('common.close')} onClick={() => setSplit('none')}><X size={14} /></button>
             </div>
             <div ref={secondaryScrollRef} className="reader-scroll secondary-scroll">
-              <div className="pages-container"><PdfPageView
+              <div className="pages-container" style={{ zoom: viewport.visualScale / props.scale }}><PdfPageView
                 document={document}
                 pageNumber={secondaryPage}
                 scale={props.scale}
                 tool={props.tool}
                 lockedColor={lockedColor}
                 regions={regionsFor(secondaryPage)}
+                activeRegionId={props.activeRegionId}
                 scrollRoot={secondaryScrollRef}
                 lazy={false}
                 onCapture={props.onCapture}
@@ -189,6 +176,7 @@ export function PdfReader(props: Props): React.JSX.Element {
                 onCreateNote={(page, rect, color) => props.onCreateMarkup({ kind: 'note', page, rect, color })}
                 onCancelTool={() => props.onToolChange('none')}
                 onRegionClick={props.onRegionClick}
+                onClearRegionSelection={props.onClearRegionSelection}
                 onElement={() => undefined}
                 onRenderingChange={updateRendering}
                 searchTerms={searchMatches[secondaryPage] ?? []}
@@ -206,7 +194,6 @@ export function PdfReader(props: Props): React.JSX.Element {
         canPrevious={props.page > 1}
         canNext={props.page < (document?.numPages ?? 1)}
         onCopy={() => void navigator.clipboard.writeText(context.text)}
-        onRead={() => speak(context.text)}
         onZoomIn={() => viewport.setManualScale(props.scale + 0.12)}
         onZoomOut={() => viewport.setManualScale(props.scale - 0.12)}
         onActualSize={() => viewport.setManualScale(1)}

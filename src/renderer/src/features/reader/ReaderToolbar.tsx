@@ -1,4 +1,4 @@
-import { Baseline, ChevronLeft, ChevronRight, Columns2, Headphones, Highlighter, Maximize2, Minus, PanelLeftClose, PanelLeftOpen, Plus, Rows2, Rows3, Square, StickyNote, Underline } from 'lucide-react'
+import { Baseline, ChevronLeft, ChevronRight, Columns2, Highlighter, Maximize2, Minus, PanelLeftClose, PanelLeftOpen, Plus, Rows2, Rows3, Square, StickyNote, Underline } from 'lucide-react'
 import { useState } from 'react'
 import type { AnnotationColor, ReadingMode } from '@shared/domain/models'
 import type { ReaderTool } from '../capture/CaptureOverlay'
@@ -27,7 +27,6 @@ interface Props {
   onModeChange(mode: ReadingMode): void
   onSplit(mode: Exclude<SplitMode, 'none'>): void
   onPageChange(page: number): void
-  onReadAloud(): void
 }
 
 const annotationColors: AnnotationColor[] = ['yellow', 'red', 'green', 'blue', 'purple', 'magenta', 'orange', 'gray']
@@ -49,7 +48,6 @@ export function ReaderToolbar(props: Props): React.JSX.Element {
         <button type="button" className={`icon-button ${appearanceOpen ? 'active' : ''}`} title={t('reader.appearance')} onClick={() => setAppearanceOpen((value) => !value)}><Baseline size={17} /></button>
         {appearanceOpen && <div className="appearance-popover"><strong>{t('reader.theme')}</strong>{(['light', 'sepia', 'dark'] as ReaderTheme[]).map((value) => <button type="button" key={value} className={`${value} ${props.theme === value ? 'active' : ''}`} onClick={() => { props.onThemeChange(value); setAppearanceOpen(false) }}>{t(`reader.theme.${value}` as 'reader.theme.light')}</button>)}</div>}
       </div>
-      <button type="button" className="icon-button" title={t('reader.readAloud')} onClick={props.onReadAloud}><Headphones size={17} /></button>
       <span className="control-divider" />
       <button type="button" className={`icon-button ${props.tool === 'highlight' ? 'active annotation-tool' : ''}`} title={t('reader.lockedHighlight')} onClick={() => props.onToolChange(props.tool === 'highlight' ? 'none' : 'highlight')}><Highlighter size={16} /></button>
       <button type="button" className={`icon-button ${props.tool === 'underline' ? 'active annotation-tool' : ''}`} title={t('reader.lockedUnderline')} onClick={() => props.onToolChange(props.tool === 'underline' ? 'none' : 'underline')}><Underline size={16} /></button>

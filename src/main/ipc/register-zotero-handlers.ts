@@ -1,6 +1,6 @@
 import { ipcMain } from 'electron'
 import { z } from 'zod'
-import { saveZoteroSettingsInputSchema, zoteroOpenOptionsSchema } from '../../shared/contracts/ipc'
+import { saveZoteroSettingsInputSchema, saveZoteroSyncPreferenceInputSchema, zoteroOpenOptionsSchema } from '../../shared/contracts/ipc'
 import { IPC_CHANNELS } from '../../shared/contracts/channels'
 import type { AppServices } from '../app-services'
 
@@ -20,6 +20,8 @@ export function registerZoteroHandlers({ config, regions, zotero, zoteroWeb }: A
     if (parsedOptions.exportKnowex) exportedCount = await zoteroWeb.exportDocument(result.document.id)
     return { result, importedCount, exportedCount }
   })
+  ipcMain.handle(IPC_CHANNELS.zoteroSyncPreferenceGet, (_, key: unknown) => config.getZoteroSyncPreference(z.string().regex(/^[A-Z0-9]{8}$/i).parse(key)))
+  ipcMain.handle(IPC_CHANNELS.zoteroSyncPreferenceSave, (_, input: unknown) => config.saveZoteroSyncPreference(saveZoteroSyncPreferenceInputSchema.parse(input)))
   ipcMain.handle(IPC_CHANNELS.zoteroGetSettings, () => config.getZoteroSettings())
   ipcMain.handle(IPC_CHANNELS.zoteroSaveSettings, (_, input: unknown) => config.saveZoteroSettings(saveZoteroSettingsInputSchema.parse(input)))
   ipcMain.handle(IPC_CHANNELS.zoteroExport, (_, documentId: unknown) => zoteroWeb.exportDocument(z.string().min(1).parse(documentId)))

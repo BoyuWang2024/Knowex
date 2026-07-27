@@ -54,6 +54,12 @@ export interface RegionRecord {
   note: RegionNote
 }
 
+export interface TrashedRegionRecord {
+  region: RegionRecord
+  deletedAt: string
+  purgeAfter: string
+}
+
 export function annotationKind(region: RegionRecord): AnnotationKind {
   return region.asset.kind ?? 'snapshot'
 }

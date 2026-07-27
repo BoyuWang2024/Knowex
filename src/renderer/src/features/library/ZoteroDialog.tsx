@@ -1,6 +1,7 @@
 import { BookOpen, CheckCircle2, CircleAlert, Power, RefreshCw, Settings2, X } from 'lucide-react'
 import type { ZoteroAttachment, ZoteroConnectionStatus } from '@shared/domain/models'
 import { useI18n } from '../../i18n/I18nProvider'
+import { ZoteroCollectionTree } from './ZoteroCollectionTree'
 
 interface Props {
   open: boolean
@@ -11,6 +12,7 @@ interface Props {
   onClose(): void
   onRefresh(): void
   onOpen(attachment: ZoteroAttachment): void
+  onConfigure(attachment: ZoteroAttachment): void
 }
 
 export function ZoteroDialog(props: Props): React.JSX.Element | null {
@@ -51,7 +53,7 @@ export function ZoteroDialog(props: Props): React.JSX.Element | null {
           <div className="zotero-list">
             {props.loading && <p className="empty-copy">{t('zotero.loadingAttachments')}</p>}
             {!props.loading && props.attachments.length === 0 && <div className="zotero-empty"><BookOpen size={22} /><strong>{t('zotero.emptyTitle')}</strong><p>{t('zotero.emptyBody')}</p></div>}
-            {props.attachments.map((attachment) => <button type="button" key={attachment.key} onClick={() => props.onOpen(attachment)}><BookOpen size={17} /><span><strong>{attachment.title}</strong><small>{[attachment.creators, attachment.year, attachment.filename, attachment.key].filter(Boolean).join(' · ')}</small></span></button>)}
+            {props.attachments.length > 0 && <ZoteroCollectionTree attachments={props.attachments} detailed onOpen={props.onOpen} onConfigure={props.onConfigure} />}
           </div>
         )}
         <div className="dialog-actions"><button type="button" className="button primary" disabled={props.loading} onClick={props.onRefresh}><RefreshCw size={15} />{props.status?.state === 'ready' ? t('zotero.refresh') : t('zotero.retry')}</button><button type="button" className="button" onClick={props.onClose}>{t('common.close')}</button></div>

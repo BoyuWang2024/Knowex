@@ -22,6 +22,16 @@ export interface ZoteroItem {
     annotationColor?: string
     annotationPageLabel?: string
     annotationPosition?: string
+    collections?: string[]
+  }
+}
+
+export interface ZoteroCollection {
+  key?: string
+  data?: {
+    key?: string
+    name?: string
+    parentCollection?: string | false
   }
 }
 

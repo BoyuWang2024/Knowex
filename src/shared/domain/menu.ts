@@ -11,4 +11,5 @@ export type MenuCommand =
   | 'highlight-text'
   | 'add-page-note'
   | 'show-storage-paths'
+  | 'show-trash'
   | 'show-onboarding'

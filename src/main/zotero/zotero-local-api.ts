@@ -5,6 +5,8 @@ import { DocumentService } from '../document/document-service'
 import { annotationPage, annotationTypeName, creatorSummary, fileStem, stripHtml, zoteroColor } from './zotero-mappers'
 import { ZOTERO_API, ZoteroLocalClient } from './zotero-local-client'
 import type { ZoteroImportedRecord, ZoteroItem } from './zotero-types'
+import type { ZoteroCollection } from './zotero-types'
+import { collectionPaths } from './zotero-collections'
 export type { ZoteroImportedRecord } from './zotero-types'
 
 export class ZoteroLocalApi {
@@ -35,6 +37,7 @@ export class ZoteroLocalApi {
     })
     const parentKeys = [...new Set(attachmentItems.map((item) => item.data?.parentItem).filter((key): key is string => Boolean(key)))]
     const parents = new Map<string, ZoteroItem>()
+    const collections = await this.client.getItems(`${ZOTERO_API}/users/0/collections`).catch(() => []) as ZoteroCollection[]
     for (let index = 0; index < parentKeys.length; index += 50) {
       const keys = parentKeys.slice(index, index + 50)
       const batch = await this.client.getItems(`${ZOTERO_API}/users/0/items?itemKey=${encodeURIComponent(keys.join(','))}`)
@@ -57,7 +60,8 @@ export class ZoteroLocalApi {
         filename,
         contentType: data.contentType || '',
         creators: creatorSummary(parent?.creators),
-        year: parent?.date?.match(/\b\d{4}\b/)?.[0]
+        year: parent?.date?.match(/\b\d{4}\b/)?.[0],
+        collectionPaths: collectionPaths(parent?.collections ?? data.collections ?? [], collections)
       }
     }).filter((item) => item.key).sort((a, b) => a.title.localeCompare(b.title))
   }
@@ -74,13 +78,15 @@ export class ZoteroLocalApi {
     try { bytes = new Uint8Array(await readFile(fileURLToPath(attachmentUrl))) }
     catch (error) { throw new Error('Zotero 条目存在，但本地 PDF 文件已移动、丢失或无权读取。请先在 Zotero 中确认附件能正常打开。', { cause: error }) }
     const filename = itemData.filename || `${key}.pdf`
+    const collections = await this.client.getItems(`${ZOTERO_API}/users/0/collections`).catch(() => []) as ZoteroCollection[]
     return this.documents.importBytes({
       identity: `zotero:user:0:${key}`,
       title: parent?.data?.title || fileStem(filename) || itemData.title || key,
       filename,
       bytes,
       zoteroItemKey: key,
-      zoteroParentItemKey: itemData.parentItem || undefined
+      zoteroParentItemKey: itemData.parentItem || undefined,
+      collectionPath: collectionPaths(parent?.data?.collections ?? itemData.collections ?? [], collections)[0]
     })
   }
 

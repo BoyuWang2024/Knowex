@@ -1,8 +1,9 @@
 import { Check, MapPin, RotateCcw, X } from 'lucide-react'
-import { useState, type PointerEvent as ReactPointerEvent, type RefObject } from 'react'
+import { useState, type CSSProperties, type MouseEvent, type PointerEvent as ReactPointerEvent, type RefObject } from 'react'
 import { denormalizeRect, rectFromPoints, type Point } from '@shared/domain/coordinates'
 import { annotationKind, type NormalizedRect, type RegionRecord } from '@shared/domain/models'
 import { useI18n } from '../../i18n/I18nProvider'
+import { highlightAlpha, regionsAtPoint } from '../reader/highlight-overlap'
 
 export type ReaderTool = 'none' | 'capture' | 'highlight' | 'underline' | 'note'
 
@@ -10,13 +11,14 @@ interface Props {
   tool: ReaderTool
   canvasRef: RefObject<HTMLCanvasElement | null>
   regions: RegionRecord[]
+  activeRegionId?: string
   onCancel(): void
   onConfirm(rect: NormalizedRect, pngDataUrl: string): void
   onCreateNote(rect: NormalizedRect): void
   onRegionClick(regionId: string): void
 }
 
-export function CaptureOverlay({ tool, canvasRef, regions, onCancel, onConfirm, onCreateNote, onRegionClick }: Props): React.JSX.Element {
+export function CaptureOverlay({ tool, canvasRef, regions, activeRegionId, onCancel, onConfirm, onCreateNote, onRegionClick }: Props): React.JSX.Element {
   const { t } = useI18n()
   const [start, setStart] = useState<Point | null>(null)
   const [end, setEnd] = useState<Point | null>(null)
@@ -53,13 +55,26 @@ export function CaptureOverlay({ tool, canvasRef, regions, onCancel, onConfirm, 
     ? denormalizeRect(selection, canvasRef.current.clientWidth, canvasRef.current.clientHeight)
     : null
 
+  const selectMarker = (event: MouseEvent<HTMLButtonElement>, fallbackId: string): void => {
+    event.stopPropagation()
+    const layer = event.currentTarget.parentElement
+    if (!layer) return onRegionClick(fallbackId)
+    const box = layer.getBoundingClientRect()
+    const candidates = regionsAtPoint((event.clientX - box.left) / box.width, (event.clientY - box.top) / box.height, regions)
+    if (candidates.length < 2) return onRegionClick(fallbackId)
+    const activeIndex = candidates.findIndex((region) => region.note.id === activeRegionId)
+    onRegionClick(candidates[(activeIndex + 1) % candidates.length].note.id)
+  }
+
   return (
     <>
-      <div className="annotation-markers" aria-label={t('capture.savedRegions')}>
+      <div className={`annotation-markers ${tool === 'highlight' || tool === 'underline' ? 'markup-tool-active' : ''}`} aria-label={t('capture.savedRegions')}>
         {regions.flatMap((region) => {
           const kind = annotationKind(region)
           if (kind === 'zotero') return []
-          const rects = (kind === 'highlight' || kind === 'underline') && region.asset.rects?.length ? region.asset.rects : [region.asset.anchor.rect]
+          const rects = (kind === 'highlight' || kind === 'underline') && region.asset.rects?.length
+              ? region.asset.rects
+              : [region.asset.anchor.rect]
           if (kind === 'note') {
             const rect = region.asset.anchor.rect
             return [<button
@@ -67,18 +82,27 @@ export function CaptureOverlay({ tool, canvasRef, regions, onCancel, onConfirm, 
               key={region.note.id}
               className={`page-note-marker color-${region.asset.color ?? 'yellow'}`}
               style={{ left: `${rect.x * 100}%`, top: `${rect.y * 100}%` }}
-              onClick={() => onRegionClick(region.note.id)}
+              onClick={(event) => selectMarker(event, region.note.id)}
               title={region.note.title || t('region.note')}
             ><MapPin size={17} /></button>]
           }
-          return rects.map((rect, index) => <button
-            type="button"
+          const markers = rects.map((rect, index) => {
+            const style = {
+              left: `${rect.x * 100}%`, top: `${rect.y * 100}%`, width: `${rect.width * 100}%`, height: `${rect.height * 100}%`,
+              '--highlight-alpha': kind === 'highlight' ? highlightAlpha(rect, regions) : undefined
+            } as CSSProperties
+            return <span
             key={`${region.note.id}-${index}`}
             className={`${kind === 'highlight' ? 'text-highlight-marker' : kind === 'underline' ? 'text-underline-marker' : 'region-marker'} color-${region.asset.color ?? 'yellow'}`}
-            style={{ left: `${rect.x * 100}%`, top: `${rect.y * 100}%`, width: `${rect.width * 100}%`, height: `${rect.height * 100}%` }}
-            onClick={() => onRegionClick(region.note.id)}
+            style={style}
             title={region.note.title || region.asset.id}
-          />)
+          />
+          })
+          if ((kind === 'highlight' || kind === 'underline') && region.note.id === activeRegionId) {
+            const rect = region.asset.anchor.rect
+            markers.push(<span key={`${region.note.id}-selection`} className="markup-selection-box" style={{ left: `${rect.x * 100}%`, top: `${rect.y * 100}%`, width: `${rect.width * 100}%`, height: `${rect.height * 100}%` }} />)
+          }
+          return markers
         })}
       </div>
 

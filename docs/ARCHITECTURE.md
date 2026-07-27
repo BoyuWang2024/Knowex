@@ -32,7 +32,8 @@ src/
     ipc/                  one handler registrar per domain
     menu/                 native menu and renderer commands
     notes/                Markdown projection
-    storage/              configuration and atomic workspace repository
+    shortcuts/            global accelerator lifecycle
+    storage/              configuration, atomic repository, and lifecycle maintenance
     zotero/               local transport, field mapping, import, and Web API export
   preload/                narrow context-isolated bridge
   renderer/src/
@@ -60,8 +61,10 @@ src/
 
 - `App.tsx` composes the screen. Document commands live in `useDocumentSession`; Zotero dialog state lives in `useZoteroIntegration`; notices live in `useNotice`.
 - `PdfReader.tsx` coordinates reader modules. Scaling and visible-page tracking live in `useReaderViewport`; toolbar UI lives in `ReaderToolbar`; page rendering lives in `PdfPageView`.
+- Trackpad zoom changes a lightweight visual scale during the gesture. The committed PDF scale changes once after the input settles; `PdfPageView` renders into staging canvas/text layers before replacing the visible result.
 - Main-process objects are created once by `createAppServices`. IPC registrars validate inputs and delegate; they do not implement storage or conversion algorithms.
 - `ZoteroLocalClient` owns HTTP details, `zotero-mappers` owns pure data conversion, and `ZoteroLocalApi` owns the import use case.
+- Zotero sync defaults and per-item overrides belong to `ConfigStore`; collection-tree projection remains a pure renderer mapping over Local API metadata.
 - Annotation chat is shared by screenshot and text annotations and therefore belongs to `features/chat`, not inside a specific editor implementation.
 
 ## Change rules
@@ -74,6 +77,7 @@ src/
 6. Zotero Local API access is GET-only. Web API writes require encrypted credentials and an explicit user action.
 7. A module should have one reason to change. When a component starts owning unrelated state, extract a feature component or application hook before adding another path.
 8. Prefer pure mapping and validation functions. Add focused tests around external formats and persisted data.
+9. Temporary capture files are staging data only. The workspace index owns Trash metadata; screenshot assets remain at their portable path until restoration expires or permanent deletion is confirmed.
 
 ## Workspace contract
 
@@ -81,11 +85,13 @@ src/
 Workspace/
   assets/regions/YYYY-MM-DD/<asset-id>.png
   notes/<document-id>.md
+  notes/Zotero/<collection path>/<document-id>.md
   .knowex/index.json
+  .knowex/tmp/
   .knowex/imports/*.pdf
 ```
 
-The JSON index is a rebuildable local index. Markdown and PNG files are the portable record. Highlights and underlines retain selected text and normalized rectangles; positioned notes retain a normalized point. Knowex does not modify the source PDF.
+The JSON index is a rebuildable local index and contains the 30-day annotation Trash. Markdown and PNG files are the portable record. Highlights and underlines retain selected text and normalized rectangles; positioned notes retain a normalized point. Capture bytes are staged atomically through `.knowex/tmp` and can be cleared on exit. Knowex does not modify the source PDF.
 
 ## Product boundary
 

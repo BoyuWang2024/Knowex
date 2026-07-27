@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { renderManagedRegions } from './markdown-note-service'
+import { sep } from 'node:path'
+import { documentNotePath, renderManagedRegions } from './markdown-note-service'
 
 describe('Markdown note renderer', () => {
   it('keeps portable relative image links and anchors', () => {
@@ -55,5 +56,11 @@ describe('Markdown note renderer', () => {
     expect(markdown).toContain('类型：文字下划线')
     expect(markdown).toContain('> No regularization of any kind was employed.')
     expect(markdown).toContain('颜色：orange')
+  })
+
+  it('places Zotero notes under their collection hierarchy', () => {
+    expect(documentNotePath('C:\\Workspace', {
+      id: 'doc-1', title: 'Paper', kind: 'pdf', source: 'zotero', sourceName: 'paper.pdf', collectionPath: ['Research', 'Vision:2026'], openedAt: ''
+    })).toContain(`notes${sep}Zotero${sep}Research${sep}Vision_2026${sep}doc-1.md`)
   })
 })

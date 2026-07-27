@@ -9,11 +9,23 @@ export interface ZoteroAttachment {
   contentType: string
   creators?: string
   year?: string
+  collectionPaths?: string[][]
 }
 
 export interface ZoteroOpenOptions {
   importAnnotations: boolean
   exportKnowex: boolean
+}
+
+export interface ZoteroSyncPreference {
+  configured: boolean
+  options: ZoteroOpenOptions
+}
+
+export interface SaveZoteroSyncPreferenceInput {
+  attachmentKey: string
+  options: ZoteroOpenOptions
+  scope: 'default' | 'item'
 }
 
 export interface ZoteroOpenResult {

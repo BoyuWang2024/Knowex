@@ -12,7 +12,13 @@ interface Props {
 
 export function StoragePathsDialog({ open, documentId, onClose, onError }: Props): React.JSX.Element | null {
   const { t } = useI18n()
-  const [paths, setPaths] = useState<WorkspacePaths>({ workspacePath: null, notesDirectory: null, documentNotePath: null })
+  const [paths, setPaths] = useState<WorkspacePaths>({
+    workspacePath: null,
+    notesDirectory: null,
+    temporaryDirectory: null,
+    recycleBinIndexPath: null,
+    documentNotePath: null
+  })
 
   useEffect(() => {
     if (!open) return
@@ -32,6 +38,8 @@ export function StoragePathsDialog({ open, documentId, onClose, onError }: Props
         {!paths.workspacePath ? <p className="empty-copy">{t('paths.empty')}</p> : <div className="path-list">
           <PathRow label={t('paths.workspace')} value={paths.workspacePath} onCopy={() => void copy(paths.workspacePath)} />
           <PathRow label={t('paths.notes')} value={paths.notesDirectory} onCopy={() => void copy(paths.notesDirectory)} />
+          <PathRow label={t('paths.temporary')} value={paths.temporaryDirectory} onCopy={() => void copy(paths.temporaryDirectory)} />
+          <PathRow label={t('paths.recycleBin')} value={paths.recycleBinIndexPath} onCopy={() => void copy(paths.recycleBinIndexPath)} />
           <PathRow label={t('paths.currentNote')} value={paths.documentNotePath ?? t('paths.noDocument')} onCopy={() => void copy(paths.documentNotePath)} />
         </div>}
         <div className="dialog-actions">

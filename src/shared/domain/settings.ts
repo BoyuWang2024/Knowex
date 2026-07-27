@@ -13,4 +13,13 @@ export interface ZoteroWebSettingsPublic {
 
 export interface OnboardingStatus {
   completed: boolean
+  version: number
+  isUpdate: boolean
+}
+
+export interface AppSettingsPublic {
+  captureShortcut: string
+  cleanupTempOnExit: boolean
+  zoteroAutoSync: boolean
+  confirmAnnotationDelete: boolean
 }

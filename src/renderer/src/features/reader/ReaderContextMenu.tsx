@@ -1,4 +1,4 @@
-import { Check, Copy, Minus, PanelLeft, PanelTop, Plus, ScanLine, Volume2 } from 'lucide-react'
+import { Check, Copy, Minus, PanelLeft, PanelTop, Plus, ScanLine } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import { useI18n } from '../../i18n/I18nProvider'
 
@@ -12,7 +12,6 @@ interface Props {
   canPrevious: boolean
   canNext: boolean
   onCopy(): void
-  onRead(): void
   onZoomIn(): void
   onZoomOut(): void
   onActualSize(): void
@@ -42,7 +41,6 @@ export function ReaderContextMenu(props: Props): React.JSX.Element {
   return (
     <div ref={ref} className="reader-context-menu" style={{ left: props.x, top: props.y }} role="menu">
       <button type="button" disabled={!props.hasSelection} onClick={action(props.onCopy)}><Copy size={15} />{t('reader.copy')}</button>
-      <button type="button" disabled={!props.hasSelection} onClick={action(props.onRead)}><Volume2 size={15} />{t('reader.readFromHere')}</button>
       <span className="context-separator" />
       <button type="button" onClick={action(props.onZoomIn)}><Plus size={15} />{t('reader.zoomIn')}</button>
       <button type="button" onClick={action(props.onZoomOut)}><Minus size={15} />{t('reader.zoomOut')}</button>
