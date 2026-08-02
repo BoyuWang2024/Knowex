@@ -27,8 +27,20 @@ const api: KnowexApi = {
   },
   ai: {
     getSettings: () => ipcRenderer.invoke(IPC_CHANNELS.aiGetSettings),
+    listConnections: () => ipcRenderer.invoke(IPC_CHANNELS.aiGetSettings).then((settings) => settings.connections),
+    getProviderPresets: () => ipcRenderer.invoke(IPC_CHANNELS.aiGetProviderPresets),
     saveSettings: (input) => ipcRenderer.invoke(IPC_CHANNELS.aiSaveSettings, input),
-    ask: (input) => ipcRenderer.invoke(IPC_CHANNELS.aiAsk, input)
+    saveConnection: (input) => ipcRenderer.invoke(IPC_CHANNELS.aiSaveConnection, input),
+    setActiveConnection: (connectionId) => ipcRenderer.invoke(IPC_CHANNELS.aiSetActiveConnection, { connectionId }),
+    deleteConnection: (connectionId) => ipcRenderer.invoke(IPC_CHANNELS.aiDeleteConnection, { connectionId }),
+    testConnection: (input) => ipcRenderer.invoke(IPC_CHANNELS.aiTestConnection, input),
+    discoverModels: (input) => ipcRenderer.invoke(IPC_CHANNELS.aiDiscoverModels, input),
+    verifyTextCapability: (input) => ipcRenderer.invoke(IPC_CHANNELS.aiVerifyTextCapability, input),
+    verifyImageCapability: (input) => ipcRenderer.invoke(IPC_CHANNELS.aiVerifyImageCapability, input),
+    detectLocalTools: (input) => ipcRenderer.invoke(IPC_CHANNELS.aiDetectLocalTools, input),
+    testLocalTool: (input) => ipcRenderer.invoke(IPC_CHANNELS.aiTestLocalTool, input),
+    ask: (input) => ipcRenderer.invoke(IPC_CHANNELS.aiAsk, input),
+    cancel: (requestId) => ipcRenderer.invoke(IPC_CHANNELS.aiCancel, { requestId })
   },
   preferences: {
     get: () => ipcRenderer.invoke(IPC_CHANNELS.preferencesGet),

@@ -30,10 +30,11 @@ interface Props {
   onRestore(entry: TrashedRegionRecord): Promise<void>
   onPurge(entry: TrashedRegionRecord): Promise<void>
   onRemoveTransientImage(id: string): void
-  onAsk(region: RegionRecord, question: string, history: ChatMessage[], annotationContext: string, includeRegionImage: boolean, imageDataUrls: string[]): Promise<string>
+  onAsk(region: RegionRecord, question: string, history: ChatMessage[], annotationContext: string, includeRegionImage: boolean, imageDataUrls: string[], requestId: string): Promise<string>
+  onCancelAsk(requestId: string): Promise<void>
 }
 
-export function RegionPanel({ regions, trash, transientImages, activeRegionId, busy, onSelect, onCloseEditor, onSave, onDelete, onRestore, onPurge, onRemoveTransientImage, onAsk }: Props): React.JSX.Element {
+export function RegionPanel({ regions, trash, transientImages, activeRegionId, busy, onSelect, onCloseEditor, onSave, onDelete, onRestore, onPurge, onRemoveTransientImage, onAsk, onCancelAsk }: Props): React.JSX.Element {
   const { t } = useI18n()
   const active = useMemo(() => regions.find((region) => region.note.id === activeRegionId), [regions, activeRegionId])
   const [draft, setDraft] = useState<RegionDraft>({ title: '', annotation: '', tags: '', color: 'yellow', conversation: [] })
@@ -126,7 +127,7 @@ export function RegionPanel({ regions, trash, transientImages, activeRegionId, b
           <label className="field"><span>{t('region.annotation')}</span><textarea rows={4} value={draft.annotation} placeholder={t('region.annotationPlaceholder')} onChange={(event) => updateDraft((value) => ({ ...value, annotation: event.target.value }))} /></label>
           <label className="field"><span>{t('region.tags')}</span><input value={draft.tags} placeholder="experiment, method" onChange={(event) => updateDraft((value) => ({ ...value, tags: event.target.value }))} /></label>
           {activeKind !== 'snapshot' && <div className="field"><span>{t('region.color')}</span><div className="annotation-colors">{(['yellow', 'red', 'green', 'blue', 'purple', 'magenta', 'orange', 'gray'] as AnnotationColor[]).map((color) => <button type="button" key={color} className={`color-${color} ${draft.color === color ? 'active' : ''}`} aria-label={color} onClick={() => updateDraft((value) => ({ ...value, color }))} />)}</div></div>}
-          <AnnotationChat region={active} annotationContext={draft.annotation} conversation={draft.conversation} transientImages={transientImages} onRemoveTransientImage={onRemoveTransientImage} onConversationChange={(conversation) => updateDraft((value) => ({ ...value, conversation }))} onAsk={onAsk} />
+          <AnnotationChat region={active} annotationContext={draft.annotation} conversation={draft.conversation} transientImages={transientImages} onRemoveTransientImage={onRemoveTransientImage} onConversationChange={(conversation) => updateDraft((value) => ({ ...value, conversation }))} onAsk={onAsk} onCancelAsk={onCancelAsk} />
           <div className="editor-actions">
             <button type="button" className="button danger-ghost" disabled={busy} onClick={() => { if (editRef.current) editRef.current.saved = serializeDraft(draft); void onDelete(active) }}><Trash2 size={15} />{t('common.delete')}</button>
             <button type="button" className="button primary" disabled={busy} onClick={() => { if (editRef.current) editRef.current.saved = serializeDraft(draft); void onSave(active, draft) }}><Save size={15} />{t('region.save')}</button>

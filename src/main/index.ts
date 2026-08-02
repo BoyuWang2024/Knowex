@@ -1,5 +1,6 @@
 import { app, BrowserWindow, shell } from 'electron'
 import { join } from 'node:path'
+import { tmpdir } from 'node:os'
 import { registerIpcHandlers } from './ipc/register-handlers'
 import { installApplicationMenu } from './menu/application-menu'
 import { ConfigStore } from './storage/config-store'
@@ -7,12 +8,22 @@ import { IPC_CHANNELS } from '../shared/contracts/channels'
 import type { AppLanguage, AppSettingsPublic } from '../shared/domain/models'
 import { CaptureShortcut } from './shortcuts/capture-shortcut'
 import { ClipboardImageWatcher } from './clipboard/clipboard-image-watcher'
+import { isTrustedRendererUrl } from './ipc/trusted-ipc-sender'
 
 let cleanupBeforeQuit: (() => Promise<void>) | undefined
 let quitAfterCleanup = false
+const smokeTest = process.env.KNOWEX_SMOKE_TEST === '1'
+
+if (smokeTest) {
+  app.disableHardwareAcceleration()
+  app.commandLine.appendSwitch('disable-gpu')
+  app.commandLine.appendSwitch('disable-gpu-compositing')
+  app.commandLine.appendSwitch('disable-gpu-sandbox')
+  app.commandLine.appendSwitch('in-process-gpu')
+  app.setPath('userData', join(tmpdir(), `knowex-smoke-${process.pid}`))
+}
 
 function createWindow(): BrowserWindow {
-  const smokeTest = process.env.KNOWEX_SMOKE_TEST === '1'
   const readerSmokeTest = process.env.KNOWEX_READER_SMOKE_TEST === '1'
   const window = new BrowserWindow({
     width: 1500,
@@ -97,12 +108,16 @@ function createWindow(): BrowserWindow {
     })
   }
   window.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith('https://')) void shell.openExternal(url)
+    try {
+      const parsed = new URL(url)
+      if (parsed.protocol === 'https:') void shell.openExternal(parsed.toString())
+    } catch {
+      // Ignore malformed renderer navigation targets.
+    }
     return { action: 'deny' }
   })
   window.webContents.on('will-navigate', (event, url) => {
-    const allowed = process.env.ELECTRON_RENDERER_URL
-    if (!allowed || !url.startsWith(allowed)) event.preventDefault()
+    if (!isTrustedRendererUrl(url)) event.preventDefault()
   })
 
   if (process.env.ELECTRON_RENDERER_URL) {

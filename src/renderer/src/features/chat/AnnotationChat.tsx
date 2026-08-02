@@ -1,5 +1,5 @@
-import { Bot, Image as ImageIcon, Paperclip, Send, X } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { Bot, Image as ImageIcon, Paperclip, Send, Square, X } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 import { annotationKind, type ChatMessage, type RegionRecord } from '@shared/domain/models'
 import { useI18n } from '../../i18n/I18nProvider'
 
@@ -10,7 +10,8 @@ interface Props {
   onConversationChange(conversation: ChatMessage[]): void
   transientImages: TransientChatImage[]
   onRemoveTransientImage(id: string): void
-  onAsk(region: RegionRecord, question: string, history: ChatMessage[], annotationContext: string, includeRegionImage: boolean, imageDataUrls: string[]): Promise<string>
+  onAsk(region: RegionRecord, question: string, history: ChatMessage[], annotationContext: string, includeRegionImage: boolean, imageDataUrls: string[], requestId: string): Promise<string>
+  onCancelAsk(requestId: string): Promise<void>
 }
 
 export interface TransientChatImage {
@@ -18,10 +19,11 @@ export interface TransientChatImage {
   dataUrl: string
 }
 
-export function AnnotationChat({ region, annotationContext, conversation, transientImages, onRemoveTransientImage, onConversationChange, onAsk }: Props): React.JSX.Element {
+export function AnnotationChat({ region, annotationContext, conversation, transientImages, onRemoveTransientImage, onConversationChange, onAsk, onCancelAsk }: Props): React.JSX.Element {
   const { t } = useI18n()
   const [question, setQuestion] = useState('')
   const [asking, setAsking] = useState(false)
+  const activeRequestId = useRef<string | undefined>(undefined)
   const isSnapshot = annotationKind(region) === 'snapshot'
   const [imageAttached, setImageAttached] = useState(isSnapshot)
 
@@ -33,18 +35,27 @@ export function AnnotationChat({ region, annotationContext, conversation, transi
   const ask = async (): Promise<void> => {
     if (!question.trim() || asking) return
     const prompt = question.trim()
+    const requestId = crypto.randomUUID()
+    activeRequestId.current = requestId
     const user: ChatMessage = { id: crypto.randomUUID(), role: 'user', content: prompt, createdAt: new Date().toISOString() }
     onConversationChange([...conversation, user])
     setQuestion('')
     setAsking(true)
     try {
-      const answer = await onAsk(region, prompt, conversation, annotationContext, imageAttached, transientImages.map((image) => image.dataUrl))
+      const answer = await onAsk(region, prompt, conversation, annotationContext, imageAttached, transientImages.map((image) => image.dataUrl), requestId)
       onConversationChange([...conversation, user, { id: crypto.randomUUID(), role: 'assistant', content: answer, createdAt: new Date().toISOString() }])
     } catch {
       onConversationChange(conversation)
     } finally {
       setAsking(false)
+      activeRequestId.current = undefined
     }
+  }
+
+  const cancel = async (): Promise<void> => {
+    const requestId = activeRequestId.current
+    if (!requestId) return
+    await onCancelAsk(requestId)
   }
 
   return (
@@ -62,7 +73,9 @@ export function AnnotationChat({ region, annotationContext, conversation, transi
       {isSnapshot && !imageAttached && <button type="button" className="chat-attach-button" disabled={asking} onClick={() => setImageAttached(true)}><Paperclip size={14} />{t('region.chatAttach')}</button>}
       <div className="chat-input">
         <textarea rows={2} value={question} placeholder={t('region.questionPlaceholder')} onChange={(event) => setQuestion(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void ask() } }} />
-        <button type="button" className="icon-button primary" disabled={!question.trim() || asking} onClick={() => void ask()}><Send size={16} /></button>
+        {asking
+          ? <button type="button" className="icon-button" onClick={() => void cancel()}><Square size={15} /></button>
+          : <button type="button" className="icon-button primary" disabled={!question.trim()} onClick={() => void ask()}><Send size={16} /></button>}
       </div>
     </div>
   )

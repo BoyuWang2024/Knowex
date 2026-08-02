@@ -1,8 +1,9 @@
 import { app, safeStorage } from 'electron'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import type { AISettingsPublic, AppLanguage, AppSettingsPublic, SaveZoteroSyncPreferenceInput, ZoteroOpenOptions, ZoteroSyncPreference, ZoteroWebSettingsPublic } from '../../shared/domain/models'
-import type { SaveAISettingsInput, SaveAppSettingsInput, SaveZoteroSettingsInput } from '../../shared/contracts/ipc'
+import type { AICapabilities, AIConnectionTestPublic, AIProvider, AISettingsPublic, AITransport, AppLanguage, AppSettingsPublic, CapabilityVerificationPublic, LocalToolStatus, SaveZoteroSyncPreferenceInput, ZoteroOpenOptions, ZoteroSyncPreference, ZoteroWebSettingsPublic } from '../../shared/domain/models'
+import type { SaveAppSettingsInput, SaveZoteroSettingsInput } from '../../shared/contracts/ipc'
+import type { CredentialDestinationFingerprint } from '../ai/credential-destination'
 
 interface AppConfig {
   workspacePath?: string
@@ -10,11 +11,7 @@ interface AppConfig {
   onboardingCompleted?: boolean
   onboardingVersion?: number
   app?: AppSettingsPublic
-  ai: {
-    baseUrl: string
-    model: string
-    encryptedApiKey?: string
-  }
+  ai: StoredAIConfigV2
   zotero: {
     userId: string
     encryptedApiKey?: string
@@ -23,9 +20,49 @@ interface AppConfig {
   }
 }
 
-const DEFAULT_AI = {
+export interface StoredAIConnection {
+  id: string
+  name: string
+  provider: AIProvider
+  transport: AITransport
+  baseUrl?: string
+  endpointMode?: 'base-url' | 'full-endpoint'
+  providerRegion?: string
+  modelDiscovery?: 'openai-models' | 'anthropic-models' | 'custom-models-endpoint' | 'unsupported'
+  modelListEndpoint?: string
+  model?: string
+  secretRevision?: number
+  executablePath?: string
+  localToolVersion?: string
+  localToolStatus?: LocalToolStatus
+  capabilities: AICapabilities
+  lastTest?: AIConnectionTestPublic
+  verification?: CapabilityVerificationPublic
+  verificationFingerprint?: string
+  timeoutMs: number
+  createdAt: string
+  updatedAt: string
+}
+
+export interface StoredAIConfigV2 {
+  version: 2
+  activeConnectionId?: string
+  connections: StoredAIConnection[]
+  encryptedSecrets: Record<string, string>
+  credentialFingerprints?: Record<string, CredentialDestinationFingerprint>
+}
+
+const LEGACY_OPENAI_CONNECTION_ID = 'legacy-openai'
+
+const DEFAULT_AI_SETTINGS = {
   baseUrl: 'https://api.openai.com/v1/responses',
   model: 'gpt-5.4-mini'
+}
+
+const OPENAI_RESPONSES_CAPABILITIES: AICapabilities = {
+  text: true,
+  vision: true,
+  streaming: false
 }
 
 const DEFAULT_APP: AppSettingsPublic = {
@@ -88,44 +125,18 @@ export class ConfigStore {
   }
 
   async getAISettings(): Promise<AISettingsPublic> {
-    const config = await this.read()
-    return {
-      configured: Boolean(config.ai.encryptedApiKey),
-      baseUrl: config.ai.baseUrl,
-      model: config.ai.model
-    }
+    return aiConfigToPublic(await this.getAIConfig())
   }
 
-  async saveAISettings(input: SaveAISettingsInput): Promise<AISettingsPublic> {
+  async getAIConfig(): Promise<StoredAIConfigV2> {
+    return cloneAIConfig((await this.read()).ai)
+  }
+
+  async saveAIConfig(ai: StoredAIConfigV2): Promise<StoredAIConfigV2> {
     const config = await this.read()
-    config.ai.baseUrl = input.baseUrl.replace(/\/$/, '')
-    config.ai.model = input.model
-
-    if (input.apiKey?.trim()) {
-      if (!safeStorage.isEncryptionAvailable()) {
-        throw new Error('The operating system credential encryption service is unavailable.')
-      }
-      config.ai.encryptedApiKey = safeStorage.encryptString(input.apiKey.trim()).toString('base64')
-    }
-
+    config.ai = cloneAIConfig(ai)
     await this.write(config)
-    return this.getAISettings()
-  }
-
-  async getAICredentials(): Promise<{ apiKey: string; baseUrl: string; model: string }> {
-    const config = await this.read()
-    if (!config.ai.encryptedApiKey) {
-      throw new Error('Configure an AI API key in Settings before asking a question.')
-    }
-    if (!safeStorage.isEncryptionAvailable()) {
-      throw new Error('The operating system credential encryption service is unavailable.')
-    }
-
-    return {
-      apiKey: safeStorage.decryptString(Buffer.from(config.ai.encryptedApiKey, 'base64')),
-      baseUrl: config.ai.baseUrl,
-      model: config.ai.model
-    }
+    return this.getAIConfig()
   }
 
   async getZoteroSettings(): Promise<ZoteroWebSettingsPublic> {
@@ -172,16 +183,14 @@ export class ConfigStore {
     try {
       const raw = await readFile(this.configPath, 'utf8')
       const value = JSON.parse(raw) as Partial<AppConfig>
-      return {
+      const ai = normalizeAIConfig(value.ai)
+      const config: AppConfig = {
         workspacePath: value.workspacePath,
         language: value.language === 'en-US' ? 'en-US' : 'zh-CN',
         onboardingCompleted: Boolean(value.onboardingCompleted),
         onboardingVersion: typeof value.onboardingVersion === 'number' ? value.onboardingVersion : undefined,
         app: { ...DEFAULT_APP, ...value.app },
-        ai: {
-          ...DEFAULT_AI,
-          ...value.ai
-        },
+        ai: ai.config,
         zotero: {
           userId: value.zotero?.userId ?? '',
           encryptedApiKey: value.zotero?.encryptedApiKey,
@@ -189,9 +198,11 @@ export class ConfigStore {
           syncItems: value.zotero?.syncItems
         }
       }
+      if (ai.migrated) await this.write(config)
+      return config
     } catch (error) {
       if (isMissingFile(error)) {
-        return { language: 'zh-CN', app: { ...DEFAULT_APP }, ai: { ...DEFAULT_AI }, zotero: { userId: '' } }
+        return { language: 'zh-CN', app: { ...DEFAULT_APP }, ai: createDefaultAIConfig(), zotero: { userId: '' } }
       }
       throw new Error('Knowex settings could not be read.', { cause: error })
     }
@@ -207,4 +218,149 @@ export class ConfigStore {
 
 function isMissingFile(error: unknown): boolean {
   return error instanceof Error && 'code' in error && error.code === 'ENOENT'
+}
+
+function createDefaultAIConfig(): StoredAIConfigV2 {
+  const now = new Date().toISOString()
+  return {
+    version: 2,
+    activeConnectionId: LEGACY_OPENAI_CONNECTION_ID,
+    connections: [{
+      id: LEGACY_OPENAI_CONNECTION_ID,
+      name: 'OpenAI',
+      provider: 'openai',
+      transport: 'openai-responses',
+      baseUrl: DEFAULT_AI_SETTINGS.baseUrl,
+      model: DEFAULT_AI_SETTINGS.model,
+      capabilities: { ...OPENAI_RESPONSES_CAPABILITIES },
+      timeoutMs: 90_000,
+      createdAt: now,
+      updatedAt: now
+    }],
+    encryptedSecrets: {},
+    credentialFingerprints: {}
+  }
+}
+
+function normalizeAIConfig(value: unknown): { config: StoredAIConfigV2; migrated: boolean } {
+  if (isStoredAIConfigV2(value)) {
+    const connections = value.connections.map((connection) => ({
+      ...connection,
+      capabilities: { ...connection.capabilities },
+      lastTest: connection.lastTest ? { ...connection.lastTest } : undefined,
+      verification: connection.verification ? cloneVerification(connection.verification) : undefined
+    }))
+    const activeConnectionId = connections.some((connection) => connection.id === value.activeConnectionId)
+      ? value.activeConnectionId
+      : connections[0]?.id
+    return {
+      config: {
+        version: 2,
+        activeConnectionId,
+        connections,
+        encryptedSecrets: { ...value.encryptedSecrets },
+        credentialFingerprints: cloneCredentialFingerprints(value.credentialFingerprints)
+      },
+      migrated: false
+    }
+  }
+
+  const legacy: { baseUrl: string; model: string; encryptedApiKey?: string } = isLegacyAIConfig(value) ? value : DEFAULT_AI_SETTINGS
+  const now = new Date().toISOString()
+  return {
+    config: {
+      version: 2,
+      activeConnectionId: LEGACY_OPENAI_CONNECTION_ID,
+      connections: [{
+        id: LEGACY_OPENAI_CONNECTION_ID,
+        name: 'OpenAI',
+        provider: 'openai',
+        transport: 'openai-responses',
+        baseUrl: legacy.baseUrl || DEFAULT_AI_SETTINGS.baseUrl,
+        model: legacy.model || DEFAULT_AI_SETTINGS.model,
+        capabilities: { ...OPENAI_RESPONSES_CAPABILITIES },
+        timeoutMs: 90_000,
+        createdAt: now,
+        updatedAt: now
+      }],
+      encryptedSecrets: legacy.encryptedApiKey ? { [LEGACY_OPENAI_CONNECTION_ID]: legacy.encryptedApiKey } : {},
+      credentialFingerprints: {}
+    },
+    migrated: true
+  }
+}
+
+function isLegacyAIConfig(value: unknown): value is { baseUrl: string; model: string; encryptedApiKey?: string } {
+  return Boolean(value && typeof value === 'object' && 'baseUrl' in value && 'model' in value)
+}
+
+function isStoredAIConfigV2(value: unknown): value is StoredAIConfigV2 {
+  if (!value || typeof value !== 'object') return false
+  const candidate = value as Partial<StoredAIConfigV2>
+  return candidate.version === 2 && Array.isArray(candidate.connections) && isRecordOfStrings(candidate.encryptedSecrets)
+}
+
+function isRecordOfStrings(value: unknown): value is Record<string, string> {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value) && Object.values(value).every((item) => typeof item === 'string'))
+}
+
+function cloneAIConfig(ai: StoredAIConfigV2): StoredAIConfigV2 {
+  return {
+    version: 2,
+    activeConnectionId: ai.activeConnectionId,
+    connections: ai.connections.map((connection) => ({
+      ...connection,
+      capabilities: { ...connection.capabilities },
+      lastTest: connection.lastTest ? { ...connection.lastTest } : undefined,
+      verification: connection.verification ? cloneVerification(connection.verification) : undefined
+    })),
+    encryptedSecrets: { ...ai.encryptedSecrets },
+    credentialFingerprints: cloneCredentialFingerprints(ai.credentialFingerprints)
+  }
+}
+
+function aiConfigToPublic(ai: StoredAIConfigV2): AISettingsPublic {
+  return {
+    activeConnectionId: ai.activeConnectionId,
+    connections: ai.connections.map((connection) => ({
+      id: connection.id,
+      name: connection.name,
+      provider: connection.provider,
+      transport: connection.transport,
+      baseUrl: connection.baseUrl,
+      endpointMode: connection.endpointMode,
+      providerRegion: connection.providerRegion,
+      modelDiscovery: connection.modelDiscovery,
+      modelListEndpoint: connection.modelListEndpoint,
+      model: connection.model,
+      executablePath: connection.executablePath,
+      localToolVersion: connection.localToolVersion,
+      localToolStatus: connection.localToolStatus,
+      configured: isLocalTransport(connection.transport) ? Boolean(connection.executablePath) : Boolean(ai.encryptedSecrets[connection.id]),
+      hasSecret: isLocalTransport(connection.transport) ? false : Boolean(ai.encryptedSecrets[connection.id]),
+      active: connection.id === ai.activeConnectionId,
+      capabilities: { ...connection.capabilities },
+      lastTest: connection.lastTest ? { ...connection.lastTest } : undefined,
+      verification: connection.verification ? cloneVerification(connection.verification) : undefined
+    }))
+  }
+}
+
+function cloneVerification(verification: CapabilityVerificationPublic): CapabilityVerificationPublic {
+  return {
+    text: { ...verification.text },
+    image: { ...verification.image }
+  }
+}
+
+function isLocalTransport(transport: AITransport): boolean {
+  return transport === 'codex-cli' || transport === 'claude-code-cli'
+}
+
+function cloneCredentialFingerprints(value: StoredAIConfigV2['credentialFingerprints']): Record<string, CredentialDestinationFingerprint> {
+  const result: Record<string, CredentialDestinationFingerprint> = {}
+  for (const [id, fingerprint] of Object.entries(value ?? {})) {
+    result[id] = { ...fingerprint }
+  }
+  return result
 }

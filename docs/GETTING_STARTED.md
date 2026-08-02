@@ -47,3 +47,10 @@ Under **Settings → Capture and sync**, you can choose a global shortcut for Kn
 Open the reader navigation sidebar and choose Search. Exact matches and small spelling variations are supported. Result excerpts and matching PDF text are highlighted. Clearing the query removes search highlights.
 
 The in-app guide appears on first launch and can be reopened from **Help → Getting Started**.
+# Optional AI security notes
+
+Configure AI under Settings only if you want annotation-grounded questions. "Configured" does not mean the provider is usable; run the text test for basic calls and the image test separately for screenshots. Model list loading and capability tests may create small provider API requests, but they do not save the connection automatically.
+
+Text requests send the selected annotation text, note, page number, current question, and current annotation chat history. Screenshot requests also send the current screenshot and explicitly attached PNG images. Knowex does not automatically send the whole PDF, other workspace files, the Zotero database, or API keys to the renderer.
+
+If you change the endpoint address or protocol, re-enter the API key. Custom or relay endpoints can receive the API key and annotation content, so confirm the address before saving.
