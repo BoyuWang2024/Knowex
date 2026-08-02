@@ -6,7 +6,7 @@ AI is optional. "Configured" only means Knowex has enough local settings to try 
 
 - Configured: the connection has a saved encrypted key or a local executable path.
 - Text test passed: the selected endpoint and model answered a short synthetic text request.
-- Image test passed: the selected model separately answered Knowex's built-in non-private red-circle PNG test.
+- Image test passed: the selected model separately answered Knowex's built-in non-private black-dot PNG test.
 - Model discovery: reads the model list only. It no longer runs background text probes against candidate models.
 - Tests and model discovery may create a small provider API request, but tests do not save the connection automatically.
 - If the provider, transport, auth scheme, request origin, or model-list origin changes, Knowex requires the API key to be entered again.

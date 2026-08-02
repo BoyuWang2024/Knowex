@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { createVisionTestImage, getVisionTestImageDataUrl, isVisionTestPngDataUrl, parseVisionTestAnswer } from './vision-capability-test'
 
 describe('vision capability test helpers', () => {
-  it('generates a deterministic small PNG data URL without reading external files', () => {
+  it('returns a deterministic PNG data URL for the built-in black-dot test asset', () => {
     const image = createVisionTestImage()
 
     expect(image.mimeType).toBe('image/png')
@@ -12,16 +12,16 @@ describe('vision capability test helpers', () => {
   })
 
   it.each([
-    ['English JSON', '{"color":"red","shape":"circle"}', 'verified'],
-    ['Chinese JSON', '{"color":"红色","shape":"圆形"}', 'verified'],
-    ['Markdown JSON', '```json\n{"color":"red","shape":"circle"}\n```', 'verified'],
-    ['Mixed case JSON', '{"color":" Red ","shape":" Circular "}', 'verified'],
-    ['Extra explanation after JSON', '{"color":"red","shape":"circle"}\nThe image is simple.', 'verified'],
-    ['English fallback text', 'It is a red circle.', 'verified'],
-    ['Chinese fallback text', '这是一个红色的圆形。', 'verified'],
-    ['Wrong color', '{"color":"blue","shape":"circle"}', 'wrong-answer'],
-    ['Wrong shape', '{"color":"red","shape":"square"}', 'wrong-answer'],
-    ['Only one property', 'red', 'wrong-answer'],
+    ['English JSON', '{"black_dots":3,"left_side_dots":2,"center_dot":1}', 'verified'],
+    ['Chinese JSON strings', '{"black_dots":"三个","left_side_dots":"两个","center_dot":"一个"}', 'verified'],
+    ['Markdown JSON', '```json\n{"blackDots":3,"leftSideDots":2,"centerDot":1}\n```', 'verified'],
+    ['Alternative JSON names', '{"total_black_dots":3,"left_dots":2,"middle_dot":1}', 'verified'],
+    ['Extra explanation after JSON', '{"total":3,"left":2,"middle":1}\nThe image is simple.', 'verified'],
+    ['English fallback text', 'There are three black dots: two on the left and one in the center.', 'verified'],
+    ['Chinese fallback text', '图中有三个黑点，左边两个，中间一个。', 'verified'],
+    ['Wrong total', '{"black_dots":2,"left_side_dots":2,"center_dot":1}', 'wrong-answer'],
+    ['Wrong left count', '{"black_dots":3,"left_side_dots":1,"center_dot":1}', 'wrong-answer'],
+    ['Only one property', 'three black dots', 'wrong-answer'],
     ['Empty answer', '', 'response-parse-error']
   ])('parses %s image answers', (_name, answer, status) => {
     expect(parseVisionTestAnswer(answer).status).toBe(status)

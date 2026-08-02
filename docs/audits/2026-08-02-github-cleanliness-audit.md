@@ -6,7 +6,7 @@ Date: 2026-08-02
 
 The repository source set is suitable for GitHub upload after the intended source and documentation changes are staged. No tracked large files, real API keys, local environment files, installer binaries, dependency directories, or build outputs were found in Git-tracked content.
 
-The working directory itself is about 1.17 GiB because `node_modules/` and `release/` are present locally. They are ignored and must remain outside the GitHub source repository. The existing `0.5.2` installer in `release/` is stale for a `0.6.0` release and should not be uploaded as the release asset.
+The working directory itself is about 1.17 GiB because `node_modules/` and `release/` are present locally. They are ignored and must remain outside the GitHub source repository. The existing `0.5.2` installer in `release/` is stale for a `0.6.1` release and should not be uploaded as the release asset.
 
 ## 2. Git Status
 
@@ -42,7 +42,7 @@ Disposition:
 
 - `node_modules/electron/dist/electron.exe`: dependency artifact; keep ignored
 - `release/win-unpacked/*`: generated unpacked app; keep ignored or delete locally after confirmation
-- `release/Knowex Setup 0.5.2.exe`: stale local release artifact for this `0.6.0` release; do not commit to source and rebuild the installer from the committed `v0.6.0` source before publishing
+- `release/Knowex Setup 0.5.2.exe`: stale local release artifact for this `0.6.1` release; do not commit to source and rebuild the installer from the committed `v0.6.1` source before publishing
 
 ## 5. Tracked File Audit
 

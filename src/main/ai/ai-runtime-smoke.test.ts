@@ -116,7 +116,7 @@ async function mockAIHTTPServer(): Promise<{ url: string; close(): Promise<void>
     if (request.method !== 'POST') return json(response, 404, { error: { message: 'not found' } })
     collectJson(request).then((body) => {
       const prompt = JSON.stringify(body)
-      if (prompt.includes('shape') && prompt.includes('circle') && prompt.includes('color') && prompt.includes('red')) return respondText(request.url ?? '', response, '{"color":"red","shape":"circle"}')
+      if (prompt.includes('black_dots') && prompt.includes('left_side_dots') && prompt.includes('center_dot')) return respondText(request.url ?? '', response, '{"black_dots":3,"left_side_dots":2,"center_dot":1}')
       return respondText(request.url ?? '', response, 'ASK_OK')
     }).catch((error: unknown) => json(response, 500, { error: { message: error instanceof Error ? error.message : 'server error' } }))
   })

@@ -335,10 +335,10 @@ describe('AIConnectionService', () => {
     expect(connector.ask).not.toHaveBeenCalled()
   })
 
-  it('verifies image capability with the built-in red circle asset', async () => {
+  it('verifies image capability with the built-in black-dot asset', async () => {
     const { config, credentials } = makeConfig()
     const registry = new ProviderRegistry()
-    const connector = { transport: 'openai-chat-completions', ask: vi.fn().mockResolvedValue({ text: 'red circle' }) } satisfies AIConnector
+    const connector = { transport: 'openai-chat-completions', ask: vi.fn().mockResolvedValue({ text: '{"black_dots":3,"left_side_dots":2,"center_dot":1}' }) } satisfies AIConnector
     registry.register(connector)
     const service = new AIConnectionService(config, credentials, registry)
 

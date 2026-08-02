@@ -31,7 +31,7 @@ The working tree contains untracked files that appear intentional and should be 
 - `docs/audits/2026-07-31-ai-security-audit.md`
 - `docs/audits/Knowex_AI连接管理页面_UX专项检查报告.md`
 - `docs/audits/Knowex_云端AI_API接入可用性专项审计报告.md`
-- `resources/ai-test/knowex-vision-test-red-circle.png`
+- `resources/ai-test/knowex-vision-test-black-dots.png`
 - New AI connection, endpoint policy, model discovery, runtime smoke, credential, process runner, IPC trust, and renderer AI settings tests/source files under `src/`
 
 These are not generated artifacts. If they are part of the intended release state, they should be staged and committed together with the related changes.
