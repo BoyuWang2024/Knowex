@@ -150,18 +150,23 @@ export function useDocumentSession({ flash, showError }: Options) {
     setPage(region.asset.anchor.pageOrSlide)
   }
 
-  const askAI = async (region: RegionRecord, question: string, history: RegionRecord['note']['conversation'], annotationContext: string, includeRegionImage: boolean, imageDataUrls: string[]): Promise<string> => {
+  const askAI = async (region: RegionRecord, question: string, history: RegionRecord['note']['conversation'], annotationContext: string, includeRegionImage: boolean, imageDataUrls: string[], requestId: string): Promise<string> => {
     try {
-      return await window.knowex.ai.ask({ regionId: region.note.id, question, annotationContext, includeRegionImage, imageDataUrls, history: history.map(({ role, content }) => ({ role, content })) })
+      return await window.knowex.ai.ask({ requestId, regionId: region.note.id, question, annotationContext, includeRegionImage, imageDataUrls, history: history.map(({ role, content }) => ({ role, content })) })
     } catch (error) {
       showError(error)
       throw error
     }
   }
 
+  const cancelAI = async (requestId: string): Promise<void> => {
+    try { await window.knowex.ai.cancel(requestId) }
+    catch (error) { showError(error) }
+  }
+
   return {
     workspace, setWorkspace, documents, setDocuments, current, regions, trash, activeRegionId, setActiveRegionId,
     page, setPage, totalPages, setTotalPages, scale, setScale, activeTool, setActiveTool, busy, setBusy,
-    loadResult, refreshRegions, chooseWorkspace, openLocal, openRecent, capture, createMarkup, saveRegion, deleteRegion, restoreRegion, purgeRegion, selectRegion, askAI
+    loadResult, refreshRegions, chooseWorkspace, openLocal, openRecent, capture, createMarkup, saveRegion, deleteRegion, restoreRegion, purgeRegion, selectRegion, askAI, cancelAI
   }
 }

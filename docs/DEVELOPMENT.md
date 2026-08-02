@@ -47,3 +47,13 @@ npm run build
 - `build` 验证生产环境打包入口。
 
 需要验证完整桌面启动时，再运行 `npm run dev` 并手动完成一次目标操作。
+# AI/API security checks
+
+AI tests must use mocks or local fake servers. Do not use real API keys or paid provider requests in automated tests. Before release, also run:
+
+```powershell
+git diff --check
+git ls-files out release node_modules dist coverage *.zip *.exe *.blockmap *.asar builder-debug.yml .env .env.* config.json *.log *.dmp
+```
+
+The second command should print no tracked source files. Keep installers and build outputs in GitHub Releases or CI artifacts.

@@ -96,7 +96,7 @@ The Open and Sync dialog appears for the first choice only. That choice becomes 
 
 See [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md) for the concise first-use guide.
 
-API keys are encrypted with Electron `safeStorage` when the operating system supports it. Only the region explicitly submitted by the user is sent to the configured model endpoint.
+API keys are encrypted with Electron `safeStorage` when the operating system supports it. Only the annotation evidence explicitly submitted by the user is sent to the configured model endpoint. Model discovery only reads model lists; text and image capability tests are separate user actions and may create small provider API requests. See [docs/AI_CONNECTIONS.md](docs/AI_CONNECTIONS.md) for endpoint, key-rotation, custom relay, and CLI rules.
 
 ## Build
 

@@ -1,6 +1,6 @@
 import { BookOpen, Bot, CheckCircle2, CloudUpload, FolderOpen, Library, PanelRight, Scan, Settings, TriangleAlert } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import type { AISettingsPublic, AppSettingsPublic, RegionRecord, ZoteroWebSettingsPublic } from '@shared/domain/models'
+import type { AIProviderPresetPublic, AISettingsPublic, AppSettingsPublic, RegionRecord, ZoteroWebSettingsPublic } from '@shared/domain/models'
 import { ResizableLayout } from '../components/ResizableLayout'
 import { RegionPanel } from '../features/annotations/RegionPanel'
 import { DeleteAnnotationDialog } from '../features/annotations/DeleteAnnotationDialog'
@@ -18,7 +18,8 @@ import { useDocumentSession } from './hooks/useDocumentSession'
 import { useNotice } from './hooks/useNotice'
 import { useZoteroIntegration } from './hooks/useZoteroIntegration'
 
-const DEFAULT_AI: AISettingsPublic = { configured: false, baseUrl: 'https://api.openai.com/v1/responses', model: 'gpt-5.4-mini' }
+const DEFAULT_AI: AISettingsPublic = { connections: [] }
+const DEFAULT_PROVIDER_PRESETS: AIProviderPresetPublic[] = []
 const DEFAULT_ZOTERO_WEB: ZoteroWebSettingsPublic = { configured: false, userId: '' }
 const DEFAULT_APP_SETTINGS: AppSettingsPublic = { captureShortcut: 'CommandOrControl+Alt+K', cleanupTempOnExit: true, zoteroAutoSync: true, confirmAnnotationDelete: true }
 
@@ -35,23 +36,27 @@ export function App(): React.JSX.Element {
   const [transientImages, setTransientImages] = useState<TransientChatImage[]>([])
   const [deleteCandidate, setDeleteCandidate] = useState<RegionRecord>()
   const [aiSettings, setAISettings] = useState(DEFAULT_AI)
+  const [providerPresets, setProviderPresets] = useState(DEFAULT_PROVIDER_PRESETS)
   const [zoteroWebSettings, setZoteroWebSettings] = useState(DEFAULT_ZOTERO_WEB)
   const [appSettings, setAppSettings] = useState(DEFAULT_APP_SETTINGS)
   const session = useDocumentSession({ flash, showError })
   const zotero = useZoteroIntegration({ webSettings: zoteroWebSettings, loadResult: session.loadResult, flash, autoSync: appSettings.zoteroAutoSync })
+  const activeAIConnection = aiSettings.connections.find((connection) => connection.active) ?? aiSettings.connections[0]
 
   useEffect(() => {
     void Promise.all([
       window.knowex.workspace.get(),
       window.knowex.document.list(),
       window.knowex.ai.getSettings(),
+      window.knowex.ai.getProviderPresets(),
       window.knowex.zotero.getSettings(),
       window.knowex.preferences.get(),
       window.knowex.onboarding.get()
-    ]).then(([workspace, documents, ai, zoteroSettings, preferences, onboarding]) => {
+    ]).then(([workspace, documents, ai, presets, zoteroSettings, preferences, onboarding]) => {
       session.setWorkspace(workspace)
       session.setDocuments(documents)
       setAISettings(ai)
+      setProviderPresets(presets)
       setZoteroWebSettings(zoteroSettings)
       setAppSettings(preferences)
       setOnboardingIsUpdate(onboarding.isUpdate)
@@ -188,18 +193,18 @@ export function App(): React.JSX.Element {
             <div className="welcome-actions"><button type="button" className="button primary large" onClick={() => void session.openLocal()}><FolderOpen size={17} />{t('welcome.open')}</button><button type="button" className="button large" onClick={() => void session.chooseWorkspace()}>{session.workspace.ready ? t('app.changeWorkspace') : t('app.chooseWorkspace')}</button></div>
           </div>
         )}
-        right={<RegionPanel regions={session.regions} trash={session.trash} transientImages={transientImages} activeRegionId={session.activeRegionId} busy={session.busy} onSelect={session.selectRegion} onCloseEditor={() => session.setActiveRegionId(undefined)} onSave={session.saveRegion} onDelete={async (region) => requestDelete(region)} onRestore={session.restoreRegion} onPurge={session.purgeRegion} onRemoveTransientImage={(id) => setTransientImages((value) => value.filter((image) => image.id !== id))} onAsk={session.askAI} />}
+        right={<RegionPanel regions={session.regions} trash={session.trash} transientImages={transientImages} activeRegionId={session.activeRegionId} busy={session.busy} onSelect={session.selectRegion} onCloseEditor={() => session.setActiveRegionId(undefined)} onSave={session.saveRegion} onDelete={async (region) => requestDelete(region)} onRestore={session.restoreRegion} onPurge={session.purgeRegion} onRemoveTransientImage={(id) => setTransientImages((value) => value.filter((image) => image.id !== id))} onAsk={session.askAI} onCancelAsk={session.cancelAI} />}
       />
 
       <footer className="statusbar">
         <span>{session.current ? `${session.current.document.title} · ${Math.min(session.page, session.totalPages)}/${session.totalPages}` : t('app.noDocument')}</span>
         <span className="status-spacer" /><span>{session.workspace.ready ? t('app.localReady') : t('app.workspaceRequired')}</span><span className="status-dot" />
-        <span><Bot size={12} /> {aiSettings.configured ? aiSettings.model : t('app.aiNotConfigured')}</span>
+        <span><Bot size={12} /> {activeAIConnection?.configured ? `${activeAIConnection.name} · ${activeAIConnection.model ?? ''}` : t('app.aiNotConfigured')}</span>
       </footer>
 
       {notice && <div className={`toast ${notice.kind}`}>{notice.kind === 'error' ? <TriangleAlert size={17} /> : <CheckCircle2 size={17} />}{notice.text}</div>}
       <ZoteroSyncDialog attachment={zotero.pendingAttachment} webConfigured={zotero.webConfigured} loading={zotero.loading} initialOptions={zotero.pendingOptions} preferenceScope={zotero.preferenceScope} onCancel={() => zotero.setPendingAttachment(undefined)} onConfigure={() => setSettingsOpen(true)} onConfirm={(options) => void zotero.open(options)} />
-      <SettingsDialog open={settingsOpen} settings={aiSettings} zoteroSettings={zoteroWebSettings} appSettings={appSettings} onClose={() => setSettingsOpen(false)} onSaveApp={async (input) => { try { setAppSettings(await window.knowex.preferences.save(input)) } catch (error) { showError(error); throw error } }} onSave={async (input) => { try { setAISettings(await window.knowex.ai.saveSettings(input)); flash('success', t('notice.settingsSaved')) } catch (error) { showError(error); throw error } }} onSaveZotero={async (input) => { try { setZoteroWebSettings(await window.knowex.zotero.saveSettings(input)) } catch (error) { showError(error); throw error } }} />
+      <SettingsDialog open={settingsOpen} settings={aiSettings} providerPresets={providerPresets} zoteroSettings={zoteroWebSettings} appSettings={appSettings} onClose={() => setSettingsOpen(false)} onAISettingsChanged={(next) => { setAISettings(next); flash('success', t('notice.settingsSaved')) }} onError={showError} onSaveApp={async (input) => { try { setAppSettings(await window.knowex.preferences.save(input)) } catch (error) { showError(error); throw error } }} onSaveZotero={async (input) => { try { setZoteroWebSettings(await window.knowex.zotero.saveSettings(input)) } catch (error) { showError(error); throw error } }} />
       <StoragePathsDialog open={storagePathsOpen} documentId={session.current?.document.id} onClose={() => setStoragePathsOpen(false)} onError={showError} />
       <TrashDialog open={trashDialogOpen} documents={session.documents} onClose={() => setTrashDialogOpen(false)} onChanged={async (documentId) => { if (session.current?.document.id === documentId) await session.refreshRegions() }} onError={showError} />
       <DeleteAnnotationDialog open={Boolean(deleteCandidate)} busy={session.busy} onCancel={() => setDeleteCandidate(undefined)} onConfirm={confirmDelete} />

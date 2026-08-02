@@ -1,7 +1,11 @@
 import type {
   AISettingsPublic,
+  AIConnectionPublic,
+  AIConnectionTestPublic,
+  AIProviderPresetPublic,
   AppLanguage,
   AppSettingsPublic,
+  CapabilityVerificationPublic,
   DocumentRecord,
   MenuCommand,
   OnboardingStatus,
@@ -10,6 +14,9 @@ import type {
   TrashedRegionRecord,
   WorkspacePaths,
   WorkspaceStatus,
+  LocalToolDetectionPublic,
+  LocalToolTestPublic,
+  ModelDiscoveryResult,
   ZoteroAttachment,
   ZoteroConnectionStatus,
   ZoteroOpenOptions,
@@ -18,7 +25,7 @@ import type {
   ZoteroSyncPreference,
   ZoteroWebSettingsPublic
 } from '../domain/models'
-import type { AskAIInput, SaveAISettingsInput } from './schemas/ai'
+import type { AskAIInput, CancelAIRequestInput, DeleteAIConnectionInput, DetectLocalToolsInput, DiscoverAIModelsInput, SaveAIConnectionInput, SaveAISettingsInput, SetActiveAIConnectionInput, TestAIConnectionInput, TestLocalToolInput, VerifyAIImageCapabilityInput, VerifyAITextCapabilityInput } from './schemas/ai'
 import type { CreateMarkupInput, CreateRegionInput, UpdateRegionInput } from './schemas/annotation'
 import type { SaveZoteroSettingsInput } from './schemas/zotero'
 import type { SaveAppSettingsInput } from './schemas/settings'
@@ -48,8 +55,20 @@ export interface KnowexApi {
   }
   ai: {
     getSettings(): Promise<AISettingsPublic>
+    listConnections(): Promise<AIConnectionPublic[]>
+    getProviderPresets(): Promise<AIProviderPresetPublic[]>
     saveSettings(input: SaveAISettingsInput): Promise<AISettingsPublic>
+    saveConnection(input: SaveAIConnectionInput): Promise<AISettingsPublic>
+    setActiveConnection(connectionId: SetActiveAIConnectionInput['connectionId']): Promise<AISettingsPublic>
+    deleteConnection(connectionId: DeleteAIConnectionInput['connectionId']): Promise<AISettingsPublic>
+    testConnection(input: TestAIConnectionInput): Promise<AIConnectionTestPublic>
+    discoverModels(input: DiscoverAIModelsInput): Promise<ModelDiscoveryResult>
+    verifyTextCapability(input: VerifyAITextCapabilityInput): Promise<CapabilityVerificationPublic>
+    verifyImageCapability(input: VerifyAIImageCapabilityInput): Promise<CapabilityVerificationPublic>
+    detectLocalTools(input?: DetectLocalToolsInput): Promise<LocalToolDetectionPublic[]>
+    testLocalTool(input: TestLocalToolInput): Promise<LocalToolTestPublic>
     ask(input: AskAIInput): Promise<string>
+    cancel(requestId: CancelAIRequestInput['requestId']): Promise<{ cancelled: boolean }>
   }
   preferences: {
     get(): Promise<AppSettingsPublic>
