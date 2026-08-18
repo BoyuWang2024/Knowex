@@ -1,3 +1,4 @@
+/** PDF page rendering, text-selection geometry, and page-local evidence interactions. */
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import * as pdfjs from 'pdfjs-dist'
 import type { AnnotationColor, AnnotationKind, NormalizedRect, RegionRecord } from '@shared/domain/models'
@@ -5,6 +6,8 @@ import { CaptureOverlay, type ReaderTool } from '../capture/CaptureOverlay'
 import { SelectionToolbar } from './SelectionToolbar'
 import { regionsAtPoint } from './highlight-overlap'
 import { selectionRects } from './selection-geometry'
+import { EvidenceContextMenu } from '../research/EvidenceContextMenu'
+import type { EvidenceTool } from '../research/evidence-workflow'
 
 interface TextSelection {
   text: string
@@ -24,8 +27,8 @@ interface Props {
   activeRegionId?: string
   scrollRoot: RefObject<HTMLDivElement | null>
   lazy: boolean
-  onCapture(page: number, rect: NormalizedRect, pngDataUrl: string): void
-  onCreateTextMarkup(kind: Extract<AnnotationKind, 'highlight' | 'underline'>, page: number, rect: NormalizedRect, rects: NormalizedRect[], text: string, color: AnnotationColor): void
+  onCapture(page: number, rect: NormalizedRect, pngDataUrl: string, tool?: EvidenceTool): void
+  onCreateTextMarkup(kind: Extract<AnnotationKind, 'highlight' | 'underline'>, page: number, rect: NormalizedRect, rects: NormalizedRect[], text: string, color: AnnotationColor, tool?: EvidenceTool): void
   onCreateNote(page: number, rect: NormalizedRect, color: AnnotationColor): void
   onCancelTool(): void
   onRegionClick(regionId: string): void
@@ -46,6 +49,7 @@ export function PdfPageView(props: Props): React.JSX.Element {
   const [visible, setVisible] = useState(!props.lazy)
   const [selectionDraft, setSelectionDraft] = useState<TextSelection | null>(null)
   const [selectionKind, setSelectionKind] = useState<Extract<AnnotationKind, 'highlight' | 'underline'>>('highlight')
+  const [evidenceMenu, setEvidenceMenu] = useState<{ x: number; y: number }>()
 
   useEffect(() => {
     let cancelled = false
@@ -179,6 +183,17 @@ export function PdfPageView(props: Props): React.JSX.Element {
     setSelectionDraft(null)
   }
 
+  const useSelection = (tool: EvidenceTool): void => {
+    if (!selectionDraft) return
+    props.onCreateTextMarkup('highlight', props.pageNumber, selectionDraft.rect, selectionDraft.rects, selectionDraft.text, 'yellow', tool)
+    window.getSelection()?.removeAllRanges()
+    setSelectionDraft(null)
+  }
+
+  const copySelection = (): void => {
+    if (selectionDraft) void navigator.clipboard.writeText(selectionDraft.text)
+  }
+
   const width = viewport ? Math.floor(viewport.width) : 612 * props.scale
   const height = viewport ? Math.floor(viewport.height) : 792 * props.scale
 
@@ -188,6 +203,12 @@ export function PdfPageView(props: Props): React.JSX.Element {
       className={`page-stage ${props.tool === 'highlight' || props.tool === 'underline' ? 'highlight-tool-active' : ''}`}
       data-page-number={props.pageNumber}
       style={{ width, height }}
+      onContextMenu={(event) => {
+        if (!selectionDraft) return
+        event.preventDefault()
+        event.stopPropagation()
+        setEvidenceMenu({ x: Math.max(8, Math.min(event.clientX, window.innerWidth - 190)), y: Math.max(8, Math.min(event.clientY, window.innerHeight - 210)) })
+      }}
       onPointerDownCapture={(event) => {
         if (event.button === 0) pagePointerOrigin.current = { x: event.clientX, y: event.clientY }
       }}
@@ -234,7 +255,7 @@ export function PdfPageView(props: Props): React.JSX.Element {
         regions={props.regions}
         activeRegionId={props.activeRegionId}
         onCancel={props.onCancelTool}
-        onConfirm={(rect, data) => props.onCapture(props.pageNumber, rect, data)}
+        onConfirm={(rect, data, tool) => props.onCapture(props.pageNumber, rect, data, tool)}
         onCreateNote={(rect) => props.onCreateNote(props.pageNumber, rect, 'yellow')}
         onRegionClick={props.onRegionClick}
       />
@@ -244,7 +265,10 @@ export function PdfPageView(props: Props): React.JSX.Element {
         kind={selectionKind}
         onKindChange={setSelectionKind}
         onCreate={createSelectionMarkup}
+        onQuickAction={useSelection}
+        onCopy={copySelection}
       />}
+      {evidenceMenu && selectionDraft && <EvidenceContextMenu x={evidenceMenu.x} y={evidenceMenu.y} onAction={useSelection} onCopy={copySelection} onClose={() => setEvidenceMenu(undefined)} />}
       <span className="page-number-badge">{props.pageNumber}</span>
     </div>
   )

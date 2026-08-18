@@ -1,3 +1,4 @@
+/** Versioned app configuration store; secrets remain encrypted and writes use atomic replacement. */
 import { app, safeStorage } from 'electron'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
@@ -15,6 +16,7 @@ interface AppConfig {
   zotero: {
     userId: string
     encryptedApiKey?: string
+    updatedAt?: string
     syncDefault?: ZoteroOpenOptions
     syncItems?: Record<string, ZoteroOpenOptions>
   }
@@ -141,7 +143,11 @@ export class ConfigStore {
 
   async getZoteroSettings(): Promise<ZoteroWebSettingsPublic> {
     const config = await this.read()
-    return { configured: Boolean(config.zotero.userId && config.zotero.encryptedApiKey), userId: config.zotero.userId }
+    return {
+      configured: Boolean(config.zotero.userId && config.zotero.encryptedApiKey),
+      userId: config.zotero.userId,
+      updatedAt: config.zotero.updatedAt
+    }
   }
 
   async getZoteroSyncPreference(attachmentKey: string): Promise<ZoteroSyncPreference> {
@@ -165,6 +171,7 @@ export class ConfigStore {
       if (!safeStorage.isEncryptionAvailable()) throw new Error('The operating system credential encryption service is unavailable.')
       config.zotero.encryptedApiKey = safeStorage.encryptString(input.apiKey.trim()).toString('base64')
     }
+    config.zotero.updatedAt = new Date().toISOString()
     await this.write(config)
     return this.getZoteroSettings()
   }
@@ -194,6 +201,7 @@ export class ConfigStore {
         zotero: {
           userId: value.zotero?.userId ?? '',
           encryptedApiKey: value.zotero?.encryptedApiKey,
+          updatedAt: typeof value.zotero?.updatedAt === 'string' ? value.zotero.updatedAt : undefined,
           syncDefault: value.zotero?.syncDefault,
           syncItems: value.zotero?.syncItems
         }
@@ -244,12 +252,19 @@ function createDefaultAIConfig(): StoredAIConfigV2 {
 
 function normalizeAIConfig(value: unknown): { config: StoredAIConfigV2; migrated: boolean } {
   if (isStoredAIConfigV2(value)) {
-    const connections = value.connections.map((connection) => ({
-      ...connection,
-      capabilities: { ...connection.capabilities },
-      lastTest: connection.lastTest ? { ...connection.lastTest } : undefined,
-      verification: connection.verification ? cloneVerification(connection.verification) : undefined
-    }))
+    const normalizedAt = new Date().toISOString()
+    const connections = value.connections.map((connection) => {
+      // Early V2 builds did not expose these fields, so tolerate missing audit metadata in local files.
+      const createdAt = typeof connection.createdAt === 'string' ? connection.createdAt : normalizedAt
+      return {
+        ...connection,
+        capabilities: { ...connection.capabilities },
+        lastTest: connection.lastTest ? { ...connection.lastTest } : undefined,
+        verification: connection.verification ? cloneVerification(connection.verification) : undefined,
+        createdAt,
+        updatedAt: typeof connection.updatedAt === 'string' ? connection.updatedAt : createdAt
+      }
+    })
     const activeConnectionId = connections.some((connection) => connection.id === value.activeConnectionId)
       ? value.activeConnectionId
       : connections[0]?.id
@@ -341,7 +356,9 @@ function aiConfigToPublic(ai: StoredAIConfigV2): AISettingsPublic {
       active: connection.id === ai.activeConnectionId,
       capabilities: { ...connection.capabilities },
       lastTest: connection.lastTest ? { ...connection.lastTest } : undefined,
-      verification: connection.verification ? cloneVerification(connection.verification) : undefined
+      verification: connection.verification ? cloneVerification(connection.verification) : undefined,
+      createdAt: connection.createdAt,
+      updatedAt: connection.updatedAt
     }))
   }
 }

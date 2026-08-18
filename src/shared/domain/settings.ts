@@ -1,3 +1,4 @@
+/** Renderer-safe settings entities; credentials never cross this domain boundary. */
 export type AppLanguage = 'zh-CN' | 'en-US'
 
 export type AIProvider = 'openai' | 'anthropic' | 'deepseek' | 'kimi' | 'minimax' | 'glm' | 'custom' | 'codex' | 'claude-code'
@@ -62,6 +63,9 @@ export interface AIConnectionPublic {
   capabilities: AICapabilities
   lastTest?: AIConnectionTestPublic
   verification?: CapabilityVerificationPublic
+  /** Audit metadata records configuration changes without exposing the secret. */
+  createdAt: string
+  updatedAt: string
 }
 
 export interface AISettingsPublic {
@@ -203,6 +207,8 @@ export interface LocalToolTestPublic {
 export interface ZoteroWebSettingsPublic {
   configured: boolean
   userId: string
+  /** Time of the latest credential/settings write, retained across app restarts. */
+  updatedAt?: string
 }
 
 export interface OnboardingStatus {

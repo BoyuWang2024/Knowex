@@ -1,6 +1,6 @@
 {
   "name": "knowex",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "description": "Local-first research document reader with region-based notes and vision AI.",
   "author": "bywang",
   "main": "./out/main/index.js",
@@ -8,6 +8,8 @@
   "license": "MIT",
   "private": true,
   "scripts": {
+    "setup": "node scripts/setup.mjs",
+    "doctor": "node scripts/check-environment.mjs",
     "prepare:electron": "node scripts/ensure-electron-runtime.mjs",
     "repair:electron": "npm run prepare:electron",
     "predev": "npm run prepare:electron",

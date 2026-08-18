@@ -5,11 +5,13 @@
 在项目根目录运行：
 
 ```powershell
-npm install
+npm run setup
 npm run dev
 ```
 
-依赖没有变化时不需要重复执行 `npm install`。`npm run dev` 会启动 Vite、Electron 主进程和渲染进程，并在代码修改后自动刷新界面。
+`npm run setup` 会安装依赖、检查并修复 Electron 运行时，同时报告 Node.js、LibreOffice、Zotero 和本地 AI CLI 的状态。也可以随时运行 `npm run doctor` 进行只读诊断；未配置的可选集成不会阻止 PDF 阅读开发。
+
+依赖没有变化时不需要重复执行配置命令。`npm run dev` 会启动 Vite、Electron 主进程和渲染进程，并在代码修改后自动刷新界面。
 
 ## 打开开发者工具
 

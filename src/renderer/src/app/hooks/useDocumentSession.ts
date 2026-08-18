@@ -1,3 +1,4 @@
+/** Document-session state and persistence workflows; UI intents may consume returned regions. */
 import { useState } from 'react'
 import type { DocumentRecord, NormalizedRect, OpenDocumentResult, RegionRecord, TrashedRegionRecord, WorkspaceStatus } from '@shared/domain/models'
 import type { RegionDraft, SaveRegionOptions } from '../../features/annotations/RegionPanel'
@@ -73,7 +74,7 @@ export function useDocumentSession({ flash, showError }: Options) {
     finally { setBusy(false) }
   }
 
-  const capture = async (pageNumber: number, rect: NormalizedRect, pngDataUrl: string): Promise<void> => {
+  const capture = async (pageNumber: number, rect: NormalizedRect, pngDataUrl: string): Promise<RegionRecord | undefined> => {
     if (!current) return
     setBusy(true)
     try {
@@ -82,10 +83,11 @@ export function useDocumentSession({ flash, showError }: Options) {
       setActiveRegionId(region.note.id)
       setActiveTool('none')
       flash('success', t('notice.captureSaved', { page: pageNumber }))
+      return region
     } catch (error) { showError(error) } finally { setBusy(false) }
   }
 
-  const createMarkup = async (input: MarkupRequest): Promise<void> => {
+  const createMarkup = async (input: MarkupRequest, openEditor = false): Promise<RegionRecord | undefined> => {
     if (!current) return
     const lockedMarkup = activeTool === input.kind
     setBusy(true)
@@ -93,9 +95,10 @@ export function useDocumentSession({ flash, showError }: Options) {
       const region = await window.knowex.region.createMarkup({ ...input, documentId: current.document.id, pageOrSlide: input.page, zoomAtCapture: scale })
       setRegions((value) => [...value, region])
       setPage(input.page)
-      if (input.kind === 'note' && !lockedMarkup) setActiveRegionId(region.note.id)
+      if ((input.kind === 'note' && !lockedMarkup) || openEditor) setActiveRegionId(region.note.id)
       if (input.kind === 'note') setActiveTool('none')
       flash('success', input.kind === 'highlight' ? t('notice.highlightCreated') : input.kind === 'underline' ? t('notice.underlineCreated') : t('notice.noteCreated'))
+      return region
     } catch (error) { showError(error) } finally { setBusy(false) }
   }
 

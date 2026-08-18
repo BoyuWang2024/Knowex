@@ -1,3 +1,4 @@
+/** Typed, renderer-visible API exposed by the context-isolated preload bridge. */
 import type {
   AISettingsPublic,
   AIConnectionPublic,
@@ -7,6 +8,10 @@ import type {
   AppSettingsPublic,
   CapabilityVerificationPublic,
   DocumentRecord,
+  ExaConnectionTestPublic,
+  ExaContentPublic,
+  ExaSearchPublic,
+  ExaSettingsPublic,
   MenuCommand,
   OnboardingStatus,
   OpenDocumentResult,
@@ -27,6 +32,7 @@ import type {
 } from '../domain/models'
 import type { AskAIInput, CancelAIRequestInput, DeleteAIConnectionInput, DetectLocalToolsInput, DiscoverAIModelsInput, SaveAIConnectionInput, SaveAISettingsInput, SetActiveAIConnectionInput, TestAIConnectionInput, TestLocalToolInput, VerifyAIImageCapabilityInput, VerifyAITextCapabilityInput } from './schemas/ai'
 import type { CreateMarkupInput, CreateRegionInput, UpdateRegionInput } from './schemas/annotation'
+import type { GetExaContentInput, OpenExaSourceInput, SaveExaSettingsInput, SearchExaInput } from './schemas/exa'
 import type { SaveZoteroSettingsInput } from './schemas/zotero'
 import type { SaveAppSettingsInput } from './schemas/settings'
 
@@ -69,6 +75,14 @@ export interface KnowexApi {
     testLocalTool(input: TestLocalToolInput): Promise<LocalToolTestPublic>
     ask(input: AskAIInput): Promise<string>
     cancel(requestId: CancelAIRequestInput['requestId']): Promise<{ cancelled: boolean }>
+  }
+  exa: {
+    getSettings(): Promise<ExaSettingsPublic>
+    saveSettings(input: SaveExaSettingsInput): Promise<ExaSettingsPublic>
+    testConnection(): Promise<ExaConnectionTestPublic>
+    search(input: SearchExaInput): Promise<ExaSearchPublic>
+    getContent(input: GetExaContentInput): Promise<ExaContentPublic>
+    openSource(url: OpenExaSourceInput['url']): Promise<void>
   }
   preferences: {
     get(): Promise<AppSettingsPublic>

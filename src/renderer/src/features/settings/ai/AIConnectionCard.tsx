@@ -1,4 +1,5 @@
-import { CheckCircle2, Edit3, Image, KeyRound, PlayCircle, Star, Terminal, Trash2, Type } from 'lucide-react'
+/** Compact connection summary; exposes configuration and audit metadata but never credential values. */
+import { CheckCircle2, Clock3, Edit3, Image, KeyRound, PlayCircle, Star, Terminal, Trash2, Type } from 'lucide-react'
 import type { AIConnectionPublic } from '@shared/domain/models'
 import { useI18n } from '../../../i18n/I18nProvider'
 import { capabilityText, isLocalTransport, lastTextTestLabel, localStatusText } from './ai-connection-ui'
@@ -39,6 +40,7 @@ export function AIConnectionCard({ connection, providerLabel, busy, onEdit, onDe
         <span><Image size={13} /> {verificationLabel('image', connection.verification?.image.status, language)}</span>
         {lastTest && <span><CheckCircle2 size={13} /> {lastTest}</span>}
       </div>
+      <p className="ai-card-audit"><Clock3 size={11} /> {formatUpdatedAt(connection.updatedAt, language)}</p>
       <div className="ai-card-actions">
         {!connection.active && <button type="button" className="button" disabled={busy} onClick={() => onSetActive(connection.id)}><Star size={14} />{text.setCurrent}</button>}
         <button type="button" className="button" disabled={busy} onClick={() => onTest(connection)}><PlayCircle size={14} />{text.test}</button>
@@ -47,6 +49,13 @@ export function AIConnectionCard({ connection, providerLabel, busy, onEdit, onDe
       </div>
     </article>
   )
+}
+
+function formatUpdatedAt(value: string, language: 'zh-CN' | 'en-US'): string {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return value
+  const label = language === 'en-US' ? 'Configuration updated' : '配置更新'
+  return `${label} · ${new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeStyle: 'short' }).format(date)}`
 }
 
 function verificationLabel(kind: 'text' | 'image', status: string | undefined, language: 'zh-CN' | 'en-US'): string {

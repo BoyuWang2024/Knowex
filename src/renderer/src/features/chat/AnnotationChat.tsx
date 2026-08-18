@@ -1,3 +1,8 @@
+/**
+ * Annotation-scoped AI conversation with optional screenshot attachments.
+ * RegionPanel owns note drafts and persistence; this component owns only the
+ * question composer, request cancellation, and rendered conversation state.
+ */
 import { Bot, Image as ImageIcon, Paperclip, Send, Square, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { annotationKind, type ChatMessage, type RegionRecord } from '@shared/domain/models'
@@ -9,6 +14,7 @@ interface Props {
   conversation: ChatMessage[]
   onConversationChange(conversation: ChatMessage[]): void
   transientImages: TransientChatImage[]
+  questionRequest?: { id: string; question: string }
   onRemoveTransientImage(id: string): void
   onAsk(region: RegionRecord, question: string, history: ChatMessage[], annotationContext: string, includeRegionImage: boolean, imageDataUrls: string[], requestId: string): Promise<string>
   onCancelAsk(requestId: string): Promise<void>
@@ -19,11 +25,12 @@ export interface TransientChatImage {
   dataUrl: string
 }
 
-export function AnnotationChat({ region, annotationContext, conversation, transientImages, onRemoveTransientImage, onConversationChange, onAsk, onCancelAsk }: Props): React.JSX.Element {
+export function AnnotationChat({ region, annotationContext, conversation, transientImages, questionRequest, onRemoveTransientImage, onConversationChange, onAsk, onCancelAsk }: Props): React.JSX.Element {
   const { t } = useI18n()
   const [question, setQuestion] = useState('')
   const [asking, setAsking] = useState(false)
   const activeRequestId = useRef<string | undefined>(undefined)
+  const questionRef = useRef<HTMLTextAreaElement>(null)
   const isSnapshot = annotationKind(region) === 'snapshot'
   const [imageAttached, setImageAttached] = useState(isSnapshot)
 
@@ -31,6 +38,12 @@ export function AnnotationChat({ region, annotationContext, conversation, transi
     setQuestion('')
     setImageAttached(annotationKind(region) === 'snapshot')
   }, [region.note.id])
+
+  useEffect(() => {
+    if (!questionRequest) return
+    setQuestion(questionRequest.question)
+    window.requestAnimationFrame(() => questionRef.current?.focus())
+  }, [questionRequest?.id])
 
   const ask = async (): Promise<void> => {
     if (!question.trim() || asking) return
@@ -72,7 +85,7 @@ export function AnnotationChat({ region, annotationContext, conversation, transi
       </div>}
       {isSnapshot && !imageAttached && <button type="button" className="chat-attach-button" disabled={asking} onClick={() => setImageAttached(true)}><Paperclip size={14} />{t('region.chatAttach')}</button>}
       <div className="chat-input">
-        <textarea rows={2} value={question} placeholder={t('region.questionPlaceholder')} onChange={(event) => setQuestion(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void ask() } }} />
+        <textarea ref={questionRef} rows={2} value={question} placeholder={t('region.questionPlaceholder')} onChange={(event) => setQuestion(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void ask() } }} />
         {asking
           ? <button type="button" className="icon-button" onClick={() => void cancel()}><Square size={15} /></button>
           : <button type="button" className="icon-button primary" disabled={!question.trim()} onClick={() => void ask()}><Send size={16} /></button>}

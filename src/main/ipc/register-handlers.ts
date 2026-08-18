@@ -1,7 +1,9 @@
+/** Registers one trusted handler group per domain against the long-lived app services. */
 import type { AppLanguage, AppSettingsPublic } from '../../shared/domain/models'
 import { createAppServices } from '../app-services'
 import type { ConfigStore } from '../storage/config-store'
 import { registerDocumentHandlers } from './register-document-handlers'
+import { registerExaHandlers } from './register-exa-handlers'
 import { registerRegionHandlers } from './register-region-handlers'
 import { registerSettingsHandlers } from './register-settings-handlers'
 import { registerWorkspaceHandlers } from './register-workspace-handlers'
@@ -17,6 +19,7 @@ export function registerIpcHandlers({ config, onLanguageChanged, onAppSettingsCh
   const services = createAppServices(config)
   registerWorkspaceHandlers(services)
   registerDocumentHandlers(services)
+  registerExaHandlers(services)
   registerRegionHandlers(services)
   registerSettingsHandlers(services, onLanguageChanged, onAppSettingsChanged)
   registerZoteroHandlers(services)

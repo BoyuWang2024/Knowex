@@ -1,9 +1,13 @@
+/** Capture and annotation overlay; newly framed evidence can route directly to research tools. */
 import { Check, MapPin, RotateCcw, X } from 'lucide-react'
 import { useState, type CSSProperties, type MouseEvent, type PointerEvent as ReactPointerEvent, type RefObject } from 'react'
 import { denormalizeRect, rectFromPoints, type Point } from '@shared/domain/coordinates'
 import { annotationKind, type NormalizedRect, type RegionRecord } from '@shared/domain/models'
 import { useI18n } from '../../i18n/I18nProvider'
 import { highlightAlpha, regionsAtPoint } from '../reader/highlight-overlap'
+import { EvidenceQuickActions } from '../research/EvidenceQuickActions'
+import { EvidenceContextMenu } from '../research/EvidenceContextMenu'
+import type { EvidenceTool } from '../research/evidence-workflow'
 
 export type ReaderTool = 'none' | 'capture' | 'highlight' | 'underline' | 'note'
 
@@ -13,7 +17,7 @@ interface Props {
   regions: RegionRecord[]
   activeRegionId?: string
   onCancel(): void
-  onConfirm(rect: NormalizedRect, pngDataUrl: string): void
+  onConfirm(rect: NormalizedRect, pngDataUrl: string, tool?: EvidenceTool): void
   onCreateNote(rect: NormalizedRect): void
   onRegionClick(regionId: string): void
 }
@@ -22,6 +26,7 @@ export function CaptureOverlay({ tool, canvasRef, regions, activeRegionId, onCan
   const { t } = useI18n()
   const [start, setStart] = useState<Point | null>(null)
   const [end, setEnd] = useState<Point | null>(null)
+  const [evidenceMenu, setEvidenceMenu] = useState<{ x: number; y: number }>()
 
   const localPoint = (event: ReactPointerEvent<HTMLDivElement>): Point => {
     const box = event.currentTarget.getBoundingClientRect()
@@ -35,9 +40,9 @@ export function CaptureOverlay({ tool, canvasRef, regions, activeRegionId, onCan
     ? rectFromPoints(start, end, canvasRef.current?.clientWidth ?? 1, canvasRef.current?.clientHeight ?? 1)
     : null
 
-  const confirm = (): void => {
+  const captureData = (): { rect: NormalizedRect; dataUrl: string } | undefined => {
     const canvas = canvasRef.current
-    if (!selection || !canvas || selection.width < 0.005 || selection.height < 0.005) return
+    if (!selection || !canvas || selection.width < 0.005 || selection.height < 0.005) return undefined
     const output = document.createElement('canvas')
     const sx = Math.round(selection.x * canvas.width)
     const sy = Math.round(selection.y * canvas.height)
@@ -46,9 +51,23 @@ export function CaptureOverlay({ tool, canvasRef, regions, activeRegionId, onCan
     output.width = sw
     output.height = sh
     output.getContext('2d')?.drawImage(canvas, sx, sy, sw, sh, 0, 0, sw, sh)
-    onConfirm(selection, output.toDataURL('image/png'))
+    return { rect: selection, dataUrl: output.toDataURL('image/png') }
+  }
+
+  const confirm = (tool?: EvidenceTool): void => {
+    const captured = captureData()
+    if (!captured) return
+    onConfirm(captured.rect, captured.dataUrl, tool)
+    setEvidenceMenu(undefined)
     setStart(null)
     setEnd(null)
+  }
+
+  const copySelection = async (): Promise<void> => {
+    const captured = captureData()
+    if (!captured) return
+    const blob = await (await fetch(captured.dataUrl)).blob()
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
   }
 
   const pixelSelection = selection && canvasRef.current
@@ -132,13 +151,17 @@ export function CaptureOverlay({ tool, canvasRef, regions, activeRegionId, onCan
         onPointerUp={(event) => event.currentTarget.releasePointerCapture(event.pointerId)}
       >
         <div className="capture-hint">{t('capture.hint')}</div>
-        {pixelSelection && <div className="capture-selection" style={{ left: pixelSelection.x, top: pixelSelection.y, width: pixelSelection.width, height: pixelSelection.height }}>
+        {pixelSelection && <div className="capture-selection" style={{ left: pixelSelection.x, top: pixelSelection.y, width: pixelSelection.width, height: pixelSelection.height }} onContextMenu={(event) => { event.preventDefault(); event.stopPropagation(); setEvidenceMenu({ x: Math.max(8, Math.min(event.clientX, window.innerWidth - 190)), y: Math.max(8, Math.min(event.clientY, window.innerHeight - 210)) }) }}>
           <div className="capture-actions" onPointerDown={(event) => event.stopPropagation()}>
             <button type="button" className="icon-button" title={t('capture.retry')} onClick={() => { setStart(null); setEnd(null) }}><RotateCcw size={15} /></button>
             <button type="button" className="icon-button" title={t('common.cancel')} onClick={onCancel}><X size={15} /></button>
-            <button type="button" className="icon-button primary" title={t('capture.save')} onClick={confirm}><Check size={15} /></button>
+            <button type="button" className="icon-button primary" title={t('capture.save')} onClick={() => confirm()}><Check size={15} /></button>
+          </div>
+          <div className="capture-quick-actions" onPointerDown={(event) => event.stopPropagation()}>
+            <EvidenceQuickActions onAction={confirm} onCopy={() => void copySelection()} />
           </div>
         </div>}
+        {evidenceMenu && pixelSelection && <EvidenceContextMenu x={evidenceMenu.x} y={evidenceMenu.y} onAction={confirm} onCopy={() => void copySelection()} onClose={() => setEvidenceMenu(undefined)} />}
       </div>}
     </>
   )

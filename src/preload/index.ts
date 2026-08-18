@@ -1,3 +1,4 @@
+/** Context-isolated bridge; exposes typed IPC calls but no credentials or business logic. */
 import { contextBridge, ipcRenderer } from 'electron'
 import type { KnowexApi } from '../shared/contracts/ipc'
 import { IPC_CHANNELS } from '../shared/contracts/channels'
@@ -41,6 +42,14 @@ const api: KnowexApi = {
     testLocalTool: (input) => ipcRenderer.invoke(IPC_CHANNELS.aiTestLocalTool, input),
     ask: (input) => ipcRenderer.invoke(IPC_CHANNELS.aiAsk, input),
     cancel: (requestId) => ipcRenderer.invoke(IPC_CHANNELS.aiCancel, { requestId })
+  },
+  exa: {
+    getSettings: () => ipcRenderer.invoke(IPC_CHANNELS.exaGetSettings),
+    saveSettings: (input) => ipcRenderer.invoke(IPC_CHANNELS.exaSaveSettings, input),
+    testConnection: () => ipcRenderer.invoke(IPC_CHANNELS.exaTestConnection),
+    search: (input) => ipcRenderer.invoke(IPC_CHANNELS.exaSearch, input),
+    getContent: (input) => ipcRenderer.invoke(IPC_CHANNELS.exaGetContent, input),
+    openSource: (url) => ipcRenderer.invoke(IPC_CHANNELS.exaOpenSource, { url })
   },
   preferences: {
     get: () => ipcRenderer.invoke(IPC_CHANNELS.preferencesGet),

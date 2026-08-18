@@ -29,6 +29,7 @@ src/
     ai/                   AI request service, prompt builder, connector registry, and provider connectors
     assets/               annotation application service and PNG asset store
     document/             PDF import and presentation conversion
+    exa/                  isolated academic search, content extraction, and encrypted Exa settings
     ipc/                  one handler registrar per domain
     menu/                 native menu and renderer commands
     notes/                Markdown projection
@@ -43,6 +44,7 @@ src/
       annotations/         annotation list and editor
       capture/             region selection
       chat/                annotation-grounded conversations
+      exa/                 local-context research threads, Exa settings, and content inspection
       library/             local and Zotero document entry points
       onboarding/          first-run guide
       reader/              PDF rendering, viewport, navigation, search, and tools
@@ -66,6 +68,22 @@ src/
 - `ZoteroLocalClient` owns HTTP details, `zotero-mappers` owns pure data conversion, and `ZoteroLocalApi` owns the import use case.
 - Zotero sync defaults and per-item overrides belong to `ConfigStore`; collection-tree projection remains a pure renderer mapping over Local API metadata.
 - Annotation chat is shared by screenshot and text annotations and therefore belongs to `features/chat`, not inside a specific editor implementation.
+- Exa remains outside the AI provider registry. `ExaService` is the only use-case facade for its fixed-origin client and separate encrypted settings, while renderer code sees only typed `window.knowex.exa` methods.
+
+## Exa academic search foundation
+
+Exa is an optional retrieval integration, not an AI model transport:
+
+```text
+ExaResearchDialog / ExaSearchPanel / annotation Exa accordion
+    -> window.knowex.exa
+    -> exa:* trusted IPC + Zod validation
+    -> ExaService
+    -> ExaSettingsStore (userData/exa.json + safeStorage)
+    -> ExaClient (fixed https://api.exa.ai origin)
+```
+
+Academic mode is the product default and maps to Exa's `research paper` category. `ExaSearchPanel` is reused by the lightweight global dialog and by the annotation accordion; it owns temporary filters, results, and content inspection only. Reader and capture quick actions emit an `EvidenceTool` intent, while the application layer saves the evidence and opens the matching annotation section. Text evidence may become Exa context, but screenshot bytes are never sent to Exa. Typed IPC bounds every query before `ExaClient` composes the provider request. Language remains an explicitly soft semantic preference because the Search API has no strict language field. Result highlights and fetched page text are temporary and are not sent to an AI provider or persisted into the workspace.
 
 ## AI connection foundation
 
@@ -156,6 +174,7 @@ Before sending a question, `AIService` checks whether the active request include
 7. A module should have one reason to change. When a component starts owning unrelated state, extract a feature component or application hook before adding another path.
 8. Prefer pure mapping and validation functions. Add focused tests around external formats and persisted data.
 9. Temporary capture files are staging data only. The workspace index owns Trash metadata; screenshot assets remain at their portable path until restoration expires or permanent deletion is confirmed.
+10. Exa credentials, provider JSON, HTTP behavior, and response mapping remain inside the Exa module. Other features consume renderer-safe source DTOs only.
 
 ## Workspace contract
 
@@ -173,6 +192,6 @@ The JSON index is a rebuildable local index and contains the 30-day annotation T
 
 ## Product boundary
 
-Included: paged and continuous reading, navigation and fuzzy search, themes, read-aloud, split view, static presentation conversion, screenshots, highlights, underlines, page notes, annotation-grounded chat, Markdown projection, Zotero metadata and annotation import, and confirmed Zotero child-note export.
+Included: paged and continuous reading, navigation and fuzzy search, themes, read-aloud, split view, static presentation conversion, screenshots, highlights, underlines, page notes, annotation-grounded chat, Markdown projection, Zotero metadata and annotation import, confirmed Zotero child-note export, and optional academic-first Exa retrieval with temporary content inspection.
 
-Excluded: OCR, whole-document upload, RAG or vector indexing, direct Zotero database writes, mutation of embedded PDF annotations, cloud accounts, collaboration, and a second literature-management database.
+Excluded: OCR, whole-document upload, RAG or vector indexing, Exa-result persistence or AI summarization, direct Zotero database writes, mutation of embedded PDF annotations, cloud accounts, collaboration, and a second literature-management database.

@@ -1,3 +1,4 @@
+/** Single authority for privileged renderer/main channel names. */
 export const IPC_CHANNELS = {
   workspaceGet: 'workspace:get',
   workspaceChoose: 'workspace:choose',
@@ -29,6 +30,12 @@ export const IPC_CHANNELS = {
   aiCancel: 'ai:cancel',
   aiDetectLocalTools: 'ai:detect-local-tools',
   aiTestLocalTool: 'ai:test-local-tool',
+  exaGetSettings: 'exa:get-settings',
+  exaSaveSettings: 'exa:save-settings',
+  exaTestConnection: 'exa:test-connection',
+  exaSearch: 'exa:search',
+  exaGetContent: 'exa:get-content',
+  exaOpenSource: 'exa:open-source',
   preferencesGet: 'preferences:get',
   preferencesSave: 'preferences:save',
   zoteroCheck: 'zotero:check',

@@ -1,3 +1,4 @@
+/** Lists cloud and local AI connections while delegating editing, testing, and deletion to focused components. */
 import { Plus, RefreshCcw, ShieldCheck, Terminal } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { AIConnectionPublic, AIConnectionTestPublic, AIProviderPresetPublic, AISettingsPublic, LocalToolDetectionPublic } from '@shared/domain/models'
@@ -23,7 +24,7 @@ export function AIConnectionsPanel({ settings, presets, onSettingsChanged, onErr
   const { language } = useI18n()
   const text = language === 'en-US'
     ? {
-        title: 'AI connections', body: 'Manage cloud API and local CLI connections for annotation Q&A.',
+        title: 'Connection overview', body: 'Each saved connection keeps its configuration time and latest test result.',
         add: 'Add connection', localTitle: 'Local tool detection', detect: 'Re-detect', addTool: 'Add',
         unavailable: 'Unavailable',
         security: 'Knowex runs local tools in isolated temporary folders. CLI sign-in stays managed by the CLI; Knowex does not read or save CLI tokens.',
@@ -39,7 +40,7 @@ export function AIConnectionsPanel({ settings, presets, onSettingsChanged, onErr
         onlyText: 'text only'
       }
     : {
-        title: 'AI 连接', body: '管理 Knowex 用于批注问答的云端 API 和本机 CLI 连接。',
+        title: '连接总览', body: '每条已保存连接都会保留配置时间和最近一次测试结果。',
         add: '添加连接', localTitle: '本机工具检测', detect: '重新检测', addTool: '添加',
         unavailable: '不可用',
         security: 'Knowex 在隔离临时目录中运行本机工具。CLI 登录状态由 CLI 自身管理；Knowex 不读取或保存 CLI Token。',

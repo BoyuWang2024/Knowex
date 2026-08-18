@@ -1,3 +1,4 @@
+/** Main-process dependency composition; services are constructed once and do not register IPC here. */
 import { AIConnectionService } from './ai/ai-connection-service'
 import { AIService } from './ai/ai-service'
 import { AnthropicMessagesConnector } from './ai/connectors/anthropic-messages-connector'
@@ -13,6 +14,9 @@ import { LocalAssetStore } from './assets/local-asset-store'
 import { RegionService } from './assets/region-service'
 import { DocumentService } from './document/document-service'
 import { PresentationConverter } from './document/presentation-converter'
+import { ExaClient } from './exa/exa-client'
+import { ExaService } from './exa/exa-service'
+import { ExaSettingsStore } from './exa/exa-settings-store'
 import { MarkdownNoteService } from './notes/markdown-note-service'
 import { ConfigStore } from './storage/config-store'
 import { CredentialStore } from './storage/credential-store'
@@ -30,6 +34,7 @@ export interface AppServices {
   credentials: CredentialStore
   aiConnections: AIConnectionService
   ai: AIService
+  exa: ExaService
   localTools: LocalToolDetectionService
   zotero: ZoteroLocalApi
   zoteroWeb: ZoteroWebApi
@@ -52,6 +57,7 @@ export function createAppServices(config: ConfigStore): AppServices {
   registry.register(new ClaudeCodeCliConnector(processRunner))
   const aiConnections = new AIConnectionService(config, credentials, registry)
   const localTools = new LocalToolDetectionService(processRunner)
+  const exa = new ExaService(new ExaSettingsStore(), new ExaClient())
   return {
     config,
     repository,
@@ -62,6 +68,7 @@ export function createAppServices(config: ConfigStore): AppServices {
     aiConnections,
     localTools,
     ai: new AIService(aiConnections, credentials, new PromptBuilder(repository, assets), registry),
+    exa,
     zotero: new ZoteroLocalApi(documents),
     zoteroWeb: new ZoteroWebApi(config, repository),
     maintenance: new WorkspaceMaintenance(config, regions, assets)

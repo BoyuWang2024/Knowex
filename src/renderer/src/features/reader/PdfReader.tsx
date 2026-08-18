@@ -1,3 +1,4 @@
+/** Reader composition; page-local evidence intents are forwarded to the application workflow. */
 import { ChevronLeft, ChevronRight, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import * as pdfjs from 'pdfjs-dist'
@@ -11,6 +12,7 @@ import { ReaderNavigator } from './ReaderNavigator'
 import { ReaderToolbar } from './ReaderToolbar'
 import type { ReaderTheme } from './reader-types'
 import { useReaderViewport } from './useReaderViewport'
+import type { EvidenceTool } from '../research/evidence-workflow'
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
 
@@ -34,8 +36,8 @@ interface Props {
   onScaleChange(scale: number): void
   onToolChange(tool: ReaderTool): void
   onReady(totalPages: number): void
-  onCapture(page: number, rect: NormalizedRect, pngDataUrl: string): void
-  onCreateMarkup(input: MarkupRequest): void
+  onCapture(page: number, rect: NormalizedRect, pngDataUrl: string, tool?: EvidenceTool): void
+  onCreateMarkup(input: MarkupRequest, tool?: EvidenceTool): void
   onRegionClick(regionId: string): void
   onClearRegionSelection(): void
   onDeleteRegion(regionId: string): void
@@ -109,7 +111,7 @@ export function PdfReader(props: Props): React.JSX.Element {
 
   const pageNumbers = document ? (mode === 'continuous' ? Array.from({ length: document.numPages }, (_, index) => index + 1) : [props.page]) : []
   const regionsFor = (page: number): RegionRecord[] => props.regions.filter((region) => region.asset.anchor.pageOrSlide === page)
-  const createTextMarkup = (kind: 'highlight' | 'underline', page: number, rect: NormalizedRect, rects: NormalizedRect[], text: string, color: AnnotationColor): void => props.onCreateMarkup({ kind, page, rect, rects, selectedText: text, color })
+  const createTextMarkup = (kind: 'highlight' | 'underline', page: number, rect: NormalizedRect, rects: NormalizedRect[], text: string, color: AnnotationColor, tool?: EvidenceTool): void => props.onCreateMarkup({ kind, page, rect, rects, selectedText: text, color }, tool)
 
   return (
     <section className={`reader-shell theme-${theme}`} onContextMenu={(event) => {

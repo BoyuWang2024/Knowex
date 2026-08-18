@@ -1,3 +1,4 @@
+/** Owns AI connection lifecycle, credential binding, capability checks, and renderer-safe projections. */
 import { randomUUID } from 'node:crypto'
 import type { AIConnectionPublic, AIConnectionTestPublic, AIProvider, AIProviderPresetPublic, AISettingsPublic, AITransport, CapabilityVerificationPublic, CloudAIProvider, CloudAITransport, LocalToolStatus, ModelDiscoveryResult } from '../../shared/domain/models'
 import type { DiscoverAIModelsInput, SaveAIConnectionInput, SaveAISettingsInput, TestAIConnectionInput, VerifyAIImageCapabilityInput, VerifyAITextCapabilityInput } from '../../shared/contracts/ipc'
@@ -502,7 +503,9 @@ export class AIConnectionService {
         active: connection.id === ai.activeConnectionId,
         capabilities: { ...connection.capabilities },
         lastTest: connection.lastTest ? { ...connection.lastTest } : undefined,
-        verification: connection.verification ? cloneVerification(connection.verification) : undefined
+        verification: connection.verification ? cloneVerification(connection.verification) : undefined,
+        createdAt: connection.createdAt,
+        updatedAt: connection.updatedAt
       })
     }
     return {

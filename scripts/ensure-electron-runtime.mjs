@@ -1,8 +1,16 @@
-import { access, readFile, writeFile } from 'node:fs/promises'
+/**
+ * Electron runtime integrity check used by setup, dev, and preview commands.
+ *
+ * Project-root and existence rules come from `environment-utils.mjs`, while
+ * this file exclusively owns Electron's platform-specific executable and
+ * `path.txt` repair. The bundled Electron installer is the only repair path.
+ */
+import { readFile, writeFile } from 'node:fs/promises'
 import { spawnSync } from 'node:child_process'
 import path from 'node:path'
+import { pathExists, PROJECT_ROOT } from './environment-utils.mjs'
 
-const electronDirectory = path.join(process.cwd(), 'node_modules', 'electron')
+const electronDirectory = path.join(PROJECT_ROOT, 'node_modules', 'electron')
 const pathFile = path.join(electronDirectory, 'path.txt')
 const executableRelativePath =
   process.platform === 'win32'
@@ -12,15 +20,7 @@ const executableRelativePath =
       : 'electron'
 const executablePath = path.join(electronDirectory, 'dist', executableRelativePath)
 
-async function exists(filePath) {
-  try {
-    await access(filePath)
-    return true
-  } catch {
-    return false
-  }
-}
-
+/** Keep Electron's registration file consistent with the platform runtime. */
 async function repairPathFile() {
   const currentValue = await readFile(pathFile, 'utf8').catch(() => '')
   if (currentValue !== executableRelativePath) {
@@ -29,13 +29,13 @@ async function repairPathFile() {
   }
 }
 
-if (!(await exists(electronDirectory))) {
+if (!(await pathExists(electronDirectory))) {
   throw new Error('Electron dependency is missing. Run `npm install` first.')
 }
 
-if (!(await exists(executablePath))) {
+if (!(await pathExists(executablePath))) {
   const installerPath = path.join(electronDirectory, 'install.js')
-  if (!(await exists(installerPath))) {
+  if (!(await pathExists(installerPath))) {
     throw new Error('Electron installer is missing. Run `npm install` first.')
   }
 
@@ -45,7 +45,7 @@ if (!(await exists(executablePath))) {
     stdio: 'inherit'
   })
 
-  if (result.status !== 0 || !(await exists(executablePath))) {
+  if (result.status !== 0 || !(await pathExists(executablePath))) {
     throw new Error(
       'Electron runtime installation failed. Check the network or proxy, then run `npm run prepare:electron` again.'
     )

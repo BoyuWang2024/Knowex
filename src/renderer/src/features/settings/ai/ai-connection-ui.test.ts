@@ -1,6 +1,9 @@
+/** Verifies renderer-only connection grouping and user-facing status copy without invoking providers. */
 import { describe, expect, it } from 'vitest'
 import type { AIConnectionPublic, AIConnectionTestPublic } from '@shared/domain/models'
 import { capabilityText, deleteConnectionCopy, editorTitle, errorAdvice, isLocalTransport, lastTextTestLabel, localDetectionMessage, safeProviderMessage, splitConnections, testSaveReminder } from './ai-connection-ui'
+
+const auditTime = '2026-07-29T08:30:00.000Z'
 
 const cloudConnection: AIConnectionPublic = {
   id: 'cloud-1',
@@ -11,7 +14,9 @@ const cloudConnection: AIConnectionPublic = {
   model: 'gpt-test',
   configured: true,
   active: true,
-  capabilities: { text: true, vision: true, streaming: false }
+  capabilities: { text: true, vision: true, streaming: false },
+  createdAt: auditTime,
+  updatedAt: auditTime
 }
 
 const localConnection: AIConnectionPublic = {
@@ -23,7 +28,9 @@ const localConnection: AIConnectionPublic = {
   localToolVersion: '2.1.163',
   configured: true,
   active: false,
-  capabilities: { text: true, vision: false, streaming: false }
+  capabilities: { text: true, vision: false, streaming: false },
+  createdAt: auditTime,
+  updatedAt: auditTime
 }
 
 const testResult: AIConnectionTestPublic = {

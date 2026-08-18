@@ -1,3 +1,4 @@
+/** Exercises configuration migrations, encrypted credential metadata, and renderer-safe projections. */
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -160,5 +161,18 @@ describe('ConfigStore AI migration', () => {
 
     await expect(store.getAIConfig()).rejects.toThrow('Knowex settings could not be read.')
     expect(await readFile(configPath, 'utf8')).toBe('{')
+  })
+})
+
+describe('ConfigStore Zotero audit metadata', () => {
+  it('persists an update timestamp while keeping the Web API key out of public settings', async () => {
+    const { store } = await makeStore()
+
+    const settings = await store.saveZoteroSettings({ userId: '1234567', apiKey: 'test-zotero-key-not-real' })
+
+    expect(settings).toMatchObject({ configured: true, userId: '1234567' })
+    expect(settings.updatedAt).toBeTruthy()
+    expect(JSON.stringify(settings)).not.toContain('test-zotero-key-not-real')
+    expect((await store.getZoteroSettings()).updatedAt).toBe(settings.updatedAt)
   })
 })
