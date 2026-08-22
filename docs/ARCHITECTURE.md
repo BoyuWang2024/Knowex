@@ -32,6 +32,7 @@ src/
     exa/                  isolated academic search, content extraction, and encrypted Exa settings
     ipc/                  one handler registrar per domain
     menu/                 native menu and renderer commands
+    memory/               Markdown canonical Memory store, scope routing, derived PGLite index, rebuild, and reconcile
     notes/                Markdown projection
     shortcuts/            global accelerator lifecycle
     storage/              configuration, credentials, atomic repository, and lifecycle maintenance
@@ -69,6 +70,7 @@ src/
 - Zotero sync defaults and per-item overrides belong to `ConfigStore`; collection-tree projection remains a pure renderer mapping over Local API metadata.
 - Annotation chat is shared by screenshot and text annotations and therefore belongs to `features/chat`, not inside a specific editor implementation.
 - Exa remains outside the AI provider registry. `ExaService` is the only use-case facade for its fixed-origin client and separate encrypted settings, while renderer code sees only typed `window.knowex.exa` methods.
+- Memory backend services are composed in `createAppServices`, but Stage 2 keeps them main-process only. `MemoryMarkdownStore` writes canonical facts to managed Markdown fences, `PgliteMemoryIndex` is a derived projection under app `userData`, and no Memory IPC, renderer UI, Video integration, or AI prompt injection is registered yet.
 
 ## Exa academic search foundation
 
@@ -175,12 +177,14 @@ Before sending a question, `AIService` checks whether the active request include
 8. Prefer pure mapping and validation functions. Add focused tests around external formats and persisted data.
 9. Temporary capture files are staging data only. The workspace index owns Trash metadata; screenshot assets remain at their portable path until restoration expires or permanent deletion is confirmed.
 10. Exa credentials, provider JSON, HTTP behavior, and response mapping remain inside the Exa module. Other features consume renderer-safe source DTOs only.
+11. Memory facts are canonical only in Markdown. PGLite may accelerate recall and entity lookup, but it must stay disposable and rebuildable from the registered Markdown sources.
 
 ## Workspace contract
 
 ```text
 Workspace/
   assets/regions/YYYY-MM-DD/<asset-id>.png
+  memory/workspace.md
   notes/<document-id>.md
   notes/Zotero/<collection path>/<document-id>.md
   .knowex/index.json
@@ -188,10 +192,10 @@ Workspace/
   .knowex/imports/*.pdf
 ```
 
-The JSON index is a rebuildable local index and contains the 30-day annotation Trash. Markdown and PNG files are the portable record. Highlights and underlines retain selected text and normalized rectangles; positioned notes retain a normalized point. Capture bytes are staged atomically through `.knowex/tmp` and can be cleared on exit. Knowex does not modify the source PDF.
+The JSON index is a rebuildable local index, now versioned with a stable `workspaceId`, and contains the 30-day annotation Trash. Markdown and PNG files are the portable record. `memory/workspace.md` stores workspace-level Memory facts; document-level Memory facts share the document Markdown through a separate Memory managed fence, while annotation projection only owns `KNOWEX:REGIONS`. Highlights and underlines retain selected text and normalized rectangles; positioned notes retain a normalized point. Capture bytes are staged atomically through `.knowex/tmp` and can be cleared on exit. Knowex does not modify the source PDF.
 
 ## Product boundary
 
-Included: paged and continuous reading, navigation and fuzzy search, themes, read-aloud, split view, static presentation conversion, screenshots, highlights, underlines, page notes, annotation-grounded chat, Markdown projection, Zotero metadata and annotation import, confirmed Zotero child-note export, and optional academic-first Exa retrieval with temporary content inspection.
+Included: paged and continuous reading, navigation and fuzzy search, themes, read-aloud, split view, static presentation conversion, screenshots, highlights, underlines, page notes, annotation-grounded chat, Markdown projection, Zotero metadata and annotation import, confirmed Zotero child-note export, optional academic-first Exa retrieval with temporary content inspection, and main-process Memory backend persistence that is not yet exposed to UI or AI prompts.
 
-Excluded: OCR, whole-document upload, RAG or vector indexing, Exa-result persistence or AI summarization, direct Zotero database writes, mutation of embedded PDF annotations, cloud accounts, collaboration, and a second literature-management database.
+Excluded: OCR, whole-document upload, RAG or vector indexing, Memory UI/IPC/AI injection in the current Stage 2 integration state, Exa-result persistence or AI summarization, direct Zotero database writes, mutation of embedded PDF annotations, cloud accounts, collaboration, and a second literature-management database.

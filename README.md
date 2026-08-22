@@ -29,6 +29,7 @@ Knowex 不替代 Zotero，不自动上传整篇文档，不执行 OCR，也不�
 - JSON 索引管理文档、批注和回收站状态；
 - 工作区可以直接复制、备份和迁移；
 - 索引和笔记采用临时文件加原子替换，降低写入中断造成损坏的风险。
+- 当前整合分支已经包含主进程 Memory 后端基础：Memory facts 以 Markdown 为权威来源，PGLite 只作为可删除、可重建的派生索引；对应 UI、IPC、AI 注入和后台提取尚未开放。
 
 ### AI 只处理用户明确提交的证据
 
@@ -246,6 +247,7 @@ Knowex 通过 `http://localhost:23119/api/` 检查 Zotero Local API。`403 Forbi
 ```text
 Workspace/
 ├─ assets/regions/YYYY-MM-DD/<asset-id>.png
+├─ memory/workspace.md
 ├─ notes/<document-id>.md
 ├─ notes/Zotero/<collection path>/<document-id>.md
 └─ .knowex/
@@ -255,12 +257,15 @@ Workspace/
 ```
 
 - `notes/`：面向用户的 Markdown 笔记；
+- `memory/workspace.md`：工作区级 Memory facts 的 canonical Markdown；文档级 facts 会写入对应文档 Markdown 的独立 managed fence；
 - `assets/regions/`：截图证据；
-- `.knowex/index.json`：可重建的本地索引和回收站元数据；
+- `.knowex/index.json`：可重建的本地索引、稳定 `workspaceId` 和回收站元数据；
 - `.knowex/imports/`：从 Zotero 导入的 PDF 副本，以及演示文稿的转换结果；
 - `.knowex/tmp/`：截图等临时文件的原子写入暂存区。
 
 Exa Key 不保存在工作区中。它使用 `safeStorage` 加密后单独写入 Electron 应用配置目录下的 `exa.json`。
+
+Memory 的全局 `brainId`、设置和派生 PGLite 索引保存在 Electron 应用配置目录下。PGLite 数据库不是可迁移事实来源，删除后应能从 Markdown facts 重建。
 
 ## 注意事项
 
@@ -348,6 +353,7 @@ Knowex/
 │  │  ├─ exa/            # Exa 检索、正文抓取和独立加密设置
 │  │  ├─ ipc/            # 按领域拆分的可信 IPC handlers
 │  │  ├─ menu/           # 原生菜单与渲染器命令
+│  │  ├─ memory/         # Memory Markdown canonical store、PGLite 派生索引、scope routing、rebuild 和 reconcile
 │  │  ├─ notes/          # Markdown 投影
 │  │  ├─ shortcuts/      # 全局截图快捷键生命周期
 │  │  ├─ storage/        # 配置、凭据、工作区索引和维护
@@ -382,6 +388,7 @@ Knowex/
 - `src/main/assets/`、`src/main/notes/` 与 `src/main/storage/` 共同完成批注、PNG、Markdown 和索引持久化。
 - `src/main/ai/` 通过 Provider Registry 和不同 connector 隔离云端协议与本地 CLI。
 - `src/main/exa/` 是独立检索边界，不进入 AI Provider Registry；其他模块只使用经过映射的公开来源 DTO。
+- `src/main/memory/` 在主进程内维护 Memory 后端；Markdown 是事实权威来源，PGLite 只做派生检索投影，当前尚未暴露 renderer/IPC/AI 注入能力。
 - `src/main/zotero/` 将 HTTP、纯数据映射、导入流程和显式写回拆分为独立职责。
 - `scripts/environment-utils.mjs` 是维护脚本的统一环境规则来源，避免配置、诊断和 Electron 修复产生版本分叉。
 

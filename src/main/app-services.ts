@@ -1,4 +1,6 @@
 /** Main-process dependency composition; services are constructed once and do not register IPC here. */
+import { app } from 'electron'
+import { join } from 'node:path'
 import { AIConnectionService } from './ai/ai-connection-service'
 import { AIService } from './ai/ai-service'
 import { AnthropicMessagesConnector } from './ai/connectors/anthropic-messages-connector'
@@ -17,6 +19,19 @@ import { PresentationConverter } from './document/presentation-converter'
 import { ExaClient } from './exa/exa-client'
 import { ExaService } from './exa/exa-service'
 import { ExaSettingsStore } from './exa/exa-settings-store'
+import { AtomicMarkdownEditor } from './memory/atomic-markdown-editor'
+import { MemoryEntityService } from './memory/memory-entity-service'
+import { MemoryMarkdownStore } from './memory/memory-markdown-store'
+import { MemoryProtocolService } from './memory/memory-protocol-service'
+import { MemoryRebuildService } from './memory/memory-rebuild-service'
+import { MemoryRecallService } from './memory/memory-recall-service'
+import { MemoryReconciler } from './memory/memory-reconciler'
+import { MemoryScopeRouter } from './memory/memory-scope-router'
+import { MemorySettingsService } from './memory/memory-settings-service'
+import { MemorySourceDiscoveryService } from './memory/memory-source-discovery'
+import { MemorySourceRegistry } from './memory/memory-source-registry'
+import { MemoryWriteCoordinator } from './memory/memory-write-coordinator'
+import { PgliteMemoryIndex } from './memory/pglite-memory-index'
 import { MarkdownNoteService } from './notes/markdown-note-service'
 import { ConfigStore } from './storage/config-store'
 import { CredentialStore } from './storage/credential-store'
@@ -36,16 +51,65 @@ export interface AppServices {
   ai: AIService
   exa: ExaService
   localTools: LocalToolDetectionService
+  memory: MemoryProtocolService
+  memorySettings: MemorySettingsService
   zotero: ZoteroLocalApi
   zoteroWeb: ZoteroWebApi
   maintenance: WorkspaceMaintenance
+  dispose(): Promise<void>
 }
 
 export function createAppServices(config: ConfigStore): AppServices {
   const repository = new WorkspaceRepository(config)
   const documents = new DocumentService(repository, new PresentationConverter(), config)
   const assets = new LocalAssetStore(repository)
-  const notes = new MarkdownNoteService(repository)
+  const editors = new Map<string, AtomicMarkdownEditor>()
+  const editorForRoot = (root: string): AtomicMarkdownEditor => {
+    let editor = editors.get(root)
+    if (!editor) {
+      editor = new AtomicMarkdownEditor(new MemoryWriteCoordinator({ root }))
+      editors.set(root, editor)
+    }
+    return editor
+  }
+  const notes = new MarkdownNoteService(repository, editorForRoot)
+  const memorySettings = new MemorySettingsService(config)
+  const memoryIndex = new PgliteMemoryIndex({ dataDir: join(app.getPath('userData'), 'memory', 'pglite'), brainId: async () => (await config.getMemoryIdentity()).brainId })
+  const memorySourceRegistry = new MemorySourceRegistry()
+  const discoverMemorySources = new MemorySourceDiscoveryService({
+    registry: memorySourceRegistry,
+    repository,
+    profileRoot: app.getPath('userData'),
+    brainId: async () => (await config.getMemoryIdentity()).brainId
+  })
+  const memoryRouter = new MemoryScopeRouter({
+    repository,
+    profileRoot: app.getPath('userData'),
+    brainId: async () => (await config.getMemoryIdentity()).brainId
+  })
+  const memoryStore = new MemoryMarkdownStore({
+    router: memoryRouter,
+    editorFactory: editorForRoot,
+    index: memoryIndex,
+    sourceRegistry: memorySourceRegistry
+  })
+  const refreshMemorySources = async (): Promise<void> => {
+    await discoverMemorySources.discover()
+  }
+  const memoryReconciler = new MemoryReconciler({ registry: memorySourceRegistry, index: memoryIndex, beforeRead: refreshMemorySources })
+  const memoryRebuild = new MemoryRebuildService({ registry: memorySourceRegistry, index: memoryIndex, beforeRead: refreshMemorySources })
+  const memoryRecall = new MemoryRecallService({
+    index: memoryIndex,
+    scope: async () => {
+      const profileSourceId = (await config.getMemoryIdentity()).brainId
+      const currentWorkspaceId = await repository.getWorkspaceIdentity().then((identity) => identity.workspaceId).catch(() => undefined)
+      return { profileSourceId, currentWorkspaceId }
+    },
+    isFresh: (candidate) => memoryReconciler.isFresh({ factId: candidate.fact.id }),
+    markdownFallback: () => memoryStore.scan()
+  })
+  const memoryEntity = new MemoryEntityService({ listFacts: () => memoryStore.scan() })
+  const memory = new MemoryProtocolService(memoryStore, memorySettings, memoryRecall, memoryEntity, memoryRebuild, memoryReconciler, memoryIndex, refreshMemorySources)
   const regions = new RegionService(repository, assets, notes)
   const credentials = new CredentialStore(config)
   const registry = new ProviderRegistry()
@@ -69,8 +133,13 @@ export function createAppServices(config: ConfigStore): AppServices {
     localTools,
     ai: new AIService(aiConnections, credentials, new PromptBuilder(repository, assets), registry),
     exa,
+    memory,
+    memorySettings,
     zotero: new ZoteroLocalApi(documents),
     zoteroWeb: new ZoteroWebApi(config, repository),
-    maintenance: new WorkspaceMaintenance(config, regions, assets)
+    maintenance: new WorkspaceMaintenance(config, regions, assets),
+    dispose: async () => {
+      await memoryIndex.close()
+    }
   }
 }

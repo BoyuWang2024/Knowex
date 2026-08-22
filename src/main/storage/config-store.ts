@@ -1,9 +1,11 @@
-/** Versioned app configuration store; secrets remain encrypted and writes use atomic replacement. */
+/** Versioned app configuration store; secrets remain encrypted while additive migrations preserve AI, Exa-adjacent, Zotero, and Memory fields. */
 import { app, safeStorage } from 'electron'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import type { AICapabilities, AIConnectionTestPublic, AIProvider, AISettingsPublic, AITransport, AppLanguage, AppSettingsPublic, CapabilityVerificationPublic, LocalToolStatus, SaveZoteroSyncPreferenceInput, ZoteroOpenOptions, ZoteroSyncPreference, ZoteroWebSettingsPublic } from '../../shared/domain/models'
 import type { SaveAppSettingsInput, SaveZoteroSettingsInput } from '../../shared/contracts/ipc'
+import { memorySettingsSchema } from '../../shared/contracts/schemas/memory'
+import { DEFAULT_MEMORY_SETTINGS, isBrainId, type MemorySettings } from '../../shared/domain/memory'
+import type { AICapabilities, AIConnectionTestPublic, AIProvider, AISettingsPublic, AITransport, AppLanguage, AppSettingsPublic, CapabilityVerificationPublic, LocalToolStatus, SaveZoteroSyncPreferenceInput, ZoteroOpenOptions, ZoteroSyncPreference, ZoteroWebSettingsPublic } from '../../shared/domain/models'
 import type { CredentialDestinationFingerprint } from '../ai/credential-destination'
 
 interface AppConfig {
@@ -12,6 +14,10 @@ interface AppConfig {
   onboardingCompleted?: boolean
   onboardingVersion?: number
   app?: AppSettingsPublic
+  memory: MemorySettings
+  memoryIdentity: {
+    brainId: string
+  }
   ai: StoredAIConfigV2
   zotero: {
     userId: string
@@ -126,6 +132,37 @@ export class ConfigStore {
     return this.getAppSettings()
   }
 
+  async getMemorySettings(): Promise<MemorySettings> {
+    return cloneMemorySettings((await this.read()).memory)
+  }
+
+  async saveMemorySettings(input: MemorySettings): Promise<MemorySettings> {
+    const config = await this.read()
+    config.memory = normalizeMemorySettings(input).settings
+    await this.write(config)
+    return this.getMemorySettings()
+  }
+
+  async onMemoryExtractionConnectionDeleted(connectionId: string): Promise<MemorySettings> {
+    const config = await this.read()
+    if (config.memory.extractionConnectionId !== connectionId) return cloneMemorySettings(config.memory)
+    config.memory = normalizeMemorySettings({
+      ...config.memory,
+      extractionConnectionId: undefined,
+      backgroundExtraction: {
+        ...config.memory.backgroundExtraction,
+        paused: true
+      }
+    }).settings
+    await this.write(config)
+    return this.getMemorySettings()
+  }
+
+  async getMemoryIdentity(): Promise<{ brainId: string }> {
+    // read() persists missing or invalid identities, so repeated calls remain stable across restarts.
+    return { ...(await this.read()).memoryIdentity }
+  }
+
   async getAISettings(): Promise<AISettingsPublic> {
     return aiConfigToPublic(await this.getAIConfig())
   }
@@ -191,12 +228,16 @@ export class ConfigStore {
       const raw = await readFile(this.configPath, 'utf8')
       const value = JSON.parse(raw) as Partial<AppConfig>
       const ai = normalizeAIConfig(value.ai)
+      const memory = normalizeMemorySettings(value.memory)
+      const memoryIdentity = normalizeMemoryIdentity(value.memoryIdentity)
       const config: AppConfig = {
         workspacePath: value.workspacePath,
         language: value.language === 'en-US' ? 'en-US' : 'zh-CN',
         onboardingCompleted: Boolean(value.onboardingCompleted),
         onboardingVersion: typeof value.onboardingVersion === 'number' ? value.onboardingVersion : undefined,
         app: { ...DEFAULT_APP, ...value.app },
+        memory: memory.settings,
+        memoryIdentity: memoryIdentity.identity,
         ai: ai.config,
         zotero: {
           userId: value.zotero?.userId ?? '',
@@ -206,11 +247,13 @@ export class ConfigStore {
           syncItems: value.zotero?.syncItems
         }
       }
-      if (ai.migrated) await this.write(config)
+      if (ai.migrated || memory.migrated || memoryIdentity.migrated) await this.write(config)
       return config
     } catch (error) {
       if (isMissingFile(error)) {
-        return { language: 'zh-CN', app: { ...DEFAULT_APP }, ai: createDefaultAIConfig(), zotero: { userId: '' } }
+        const config = createDefaultAppConfig()
+        await this.write(config)
+        return config
       }
       throw new Error('Knowex settings could not be read.', { cause: error })
     }
@@ -222,6 +265,42 @@ export class ConfigStore {
     await writeFile(temporaryPath, `${JSON.stringify(config, null, 2)}\n`, 'utf8')
     await rename(temporaryPath, this.configPath)
   }
+}
+
+function createDefaultAppConfig(): AppConfig {
+  return {
+    language: 'zh-CN',
+    app: { ...DEFAULT_APP },
+    memory: cloneMemorySettings(DEFAULT_MEMORY_SETTINGS),
+    memoryIdentity: { brainId: `brain_${crypto.randomUUID()}` },
+    ai: createDefaultAIConfig(),
+    zotero: { userId: '' }
+  }
+}
+
+function normalizeMemorySettings(value: unknown): { settings: MemorySettings; migrated: boolean } {
+  const settings = memorySettingsSchema.parse(value && typeof value === 'object' ? value : {})
+  return {
+    settings: cloneMemorySettings(settings),
+    migrated: !sameJson(value, settings)
+  }
+}
+
+function normalizeMemoryIdentity(value: unknown): { identity: { brainId: string }; migrated: boolean } {
+  const candidate = value && typeof value === 'object' && 'brainId' in value ? String((value as { brainId: unknown }).brainId) : ''
+  if (isBrainId(candidate)) return { identity: { brainId: candidate }, migrated: false }
+  return { identity: { brainId: `brain_${crypto.randomUUID()}` }, migrated: true }
+}
+
+function cloneMemorySettings(settings: MemorySettings): MemorySettings {
+  return {
+    ...settings,
+    backgroundExtraction: { ...settings.backgroundExtraction }
+  }
+}
+
+function sameJson(left: unknown, right: unknown): boolean {
+  return JSON.stringify(left ?? {}) === JSON.stringify(right)
 }
 
 function isMissingFile(error: unknown): boolean {

@@ -1,3 +1,4 @@
+/** Electron main entry point; lifecycle cleanup must close privileged services before the app quits. */
 import { app, BrowserWindow, shell } from 'electron'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -167,6 +168,7 @@ app.whenReady().then(async () => {
   cleanupBeforeQuit = async () => {
     captureShortcut.dispose()
     clipboardImages.dispose()
+    await services.dispose()
     await services.maintenance.dispose()
   }
   app.on('activate', () => {

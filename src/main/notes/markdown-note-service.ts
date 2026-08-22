@@ -1,13 +1,19 @@
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
+/** Markdown projection for annotations; only the KNOWEX:REGIONS fence is managed so Memory facts and user text survive syncs. */
+import { mkdir, readFile, rename } from 'node:fs/promises'
 import { dirname, join, relative } from 'node:path'
 import { annotationKind, type DocumentRecord, type RegionRecord } from '../../shared/domain/models'
+import { AtomicMarkdownEditor } from '../memory/atomic-markdown-editor'
+import { MemoryWriteCoordinator } from '../memory/memory-write-coordinator'
 import { WorkspaceRepository } from '../storage/workspace-repository'
 
 const START = '<!-- KNOWEX:REGIONS:START -->'
 const END = '<!-- KNOWEX:REGIONS:END -->'
 
 export class MarkdownNoteService {
-  constructor(private readonly repository: WorkspaceRepository) {}
+  constructor(
+    private readonly repository: WorkspaceRepository,
+    private readonly createEditor: (workspacePath: string) => AtomicMarkdownEditor = (workspacePath) => new AtomicMarkdownEditor(new MemoryWriteCoordinator({ root: workspacePath }))
+  ) {}
 
   async sync(document: DocumentRecord, regions: RegionRecord[]): Promise<void> {
     const workspacePath = await this.repository.ensureWorkspace()
@@ -16,19 +22,14 @@ export class MarkdownNoteService {
     const legacyPath = join(workspacePath, 'notes', `${document.id}.md`)
     if (legacyPath !== notePath) await migrateLegacyNote(legacyPath, notePath)
     const managed = renderManagedRegions(regions, (assetPath) => relative(dirname(notePath), join(workspacePath, ...assetPath.split('/'))).replaceAll('\\', '/'))
-    let next: string
-
-    try {
-      const existing = await readFile(notePath, 'utf8')
-      next = replaceManagedBlock(existing, managed)
-    } catch (error) {
-      if (!isMissingFile(error)) throw error
-      next = `${renderFrontmatter(document)}\n# ${document.title}\n\n${START}\n${managed}${END}\n\n## 我的笔记\n\n`
-    }
-
-    const temporaryPath = `${notePath}.tmp`
-    await writeFile(temporaryPath, next, 'utf8')
-    await rename(temporaryPath, notePath)
+    await this.createEditor(workspacePath).update({
+      root: workspacePath,
+      targetPath: notePath,
+      transform: (existing) => {
+        if (!existing) return `${renderFrontmatter(document)}\n# ${document.title}\n\n${START}\n${managed}${END}\n\n## 我的笔记\n\n`
+        return replaceManagedRegionBlock(existing, managed)
+      }
+    })
   }
 }
 
@@ -91,7 +92,7 @@ function renderFrontmatter(document: DocumentRecord): string {
   return `---\nknowex_document_id: "${escapeYaml(document.id)}"\nsource: "${document.source}"\nsource_name: "${escapeYaml(document.sourceName)}"\n${zotero}${collection}---\n`
 }
 
-function replaceManagedBlock(existing: string, managed: string): string {
+export function replaceManagedRegionBlock(existing: string, managed: string): string {
   const start = existing.indexOf(START)
   const end = existing.indexOf(END)
   if (start < 0 || end < start) {

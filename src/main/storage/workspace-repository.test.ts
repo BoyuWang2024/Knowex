@@ -1,4 +1,5 @@
-import { access, mkdir, readdir, rm, writeFile } from 'node:fs/promises'
+/** Covers workspace index lifecycle, v1-to-v2 identity migration, and preservation of annotation state. */
+import { access, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -18,6 +19,17 @@ async function makeRepository(): Promise<{ path: string; repository: WorkspaceRe
   return { path, repository }
 }
 
+async function makeRepositoryWithIndex(index: Record<string, unknown>): Promise<{ path: string; repository: WorkspaceRepository }> {
+  const path = join(tmpdir(), `knowex-workspace-${crypto.randomUUID()}`)
+  workspaces.push(path)
+  await mkdir(join(path, '.knowex'), { recursive: true })
+  await writeFile(join(path, '.knowex', 'index.json'), `${JSON.stringify(index, null, 2)}\n`, 'utf8')
+  const config = { getWorkspacePath: async () => path } as unknown as ConfigStore
+  const repository = new WorkspaceRepository(config)
+  await repository.ensureWorkspace()
+  return { path, repository }
+}
+
 function region(id: string): RegionRecord {
   const createdAt = '2026-07-23T00:00:00.000Z'
   return {
@@ -29,6 +41,10 @@ function region(id: string): RegionRecord {
     },
     note: { id, assetId: `asset-${id}`, title: '', annotation: '', tags: [], conversation: [], createdAt, updatedAt: createdAt }
   }
+}
+
+async function readRawIndex(path: string): Promise<Record<string, unknown>> {
+  return JSON.parse(await readFile(join(path, '.knowex', 'index.json'), 'utf8'))
 }
 
 afterEach(async () => {
@@ -69,5 +85,48 @@ describe('workspace lifecycle', () => {
     await writeFile(join(temporaryDirectory, 'abandoned.png'), 'temporary')
     await assets.cleanupTemp()
     expect(await readdir(temporaryDirectory)).toEqual([])
+  })
+
+  it('migrates a v1 workspace to v2 with a stable workspaceId while preserving documents and regions', async () => {
+    const legacyRegion = region('note-v1')
+    const legacyDocument = {
+      id: 'doc-v1',
+      title: 'Migrated PDF',
+      kind: 'pdf',
+      source: 'local',
+      sourceName: 'migrated.pdf',
+      openedAt: '2026-07-23T00:00:00.000Z'
+    }
+    const legacyTrash = { region: region('note-trash'), deletedAt: '2026-07-24T00:00:00.000Z', purgeAfter: '2026-08-23T00:00:00.000Z' }
+    const { path, repository } = await makeRepositoryWithIndex({
+      version: 1,
+      documents: [legacyDocument],
+      regions: [legacyRegion],
+      trash: [legacyTrash],
+      updatedAt: '2026-07-23T00:00:00.000Z'
+    })
+
+    const firstIdentity = await repository.getWorkspaceIdentity()
+    const migrated = await readRawIndex(path)
+    expect(firstIdentity.workspaceId).toMatch(/^ws_[0-9a-f-]{36}$/i)
+    expect(migrated.version).toBe(2)
+    expect(migrated.workspaceId).toBe(firstIdentity.workspaceId)
+    expect(migrated.documents).toEqual([legacyDocument])
+    expect(migrated.regions).toEqual([legacyRegion])
+    expect(migrated.trash).toEqual([legacyTrash])
+
+    const reopened = new WorkspaceRepository({ getWorkspacePath: async () => path } as unknown as ConfigStore)
+    expect((await reopened.getWorkspaceIdentity()).workspaceId).toBe(firstIdentity.workspaceId)
+  })
+
+  it('creates new workspaces as v2 and rejects unsupported future workspace versions', async () => {
+    const { path, repository } = await makeRepository()
+    const identity = await repository.getWorkspaceIdentity()
+    const created = await readRawIndex(path)
+    expect(created.version).toBe(2)
+    expect(created.workspaceId).toBe(identity.workspaceId)
+
+    await writeFile(join(path, '.knowex', 'index.json'), `${JSON.stringify({ ...created, version: 99 }, null, 2)}\n`, 'utf8')
+    await expect(repository.readIndex()).rejects.toThrow('damaged or unreadable')
   })
 })

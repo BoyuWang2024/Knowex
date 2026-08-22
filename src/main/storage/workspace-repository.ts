@@ -1,10 +1,13 @@
+/** Workspace repository owns index migration and atomic writes while preserving document and annotation records. */
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { DocumentRecord, RegionRecord, TrashedRegionRecord, WorkspaceIndex } from '../../shared/domain/models'
+import { isWorkspaceId } from '../../shared/domain/memory'
+import type { DocumentRecord, RegionRecord, TrashedRegionRecord, WorkspaceIdentity, WorkspaceIndex, WorkspaceIndexV1 } from '../../shared/domain/models'
 import { ConfigStore } from './config-store'
 
 const EMPTY_INDEX = (): WorkspaceIndex => ({
-  version: 1,
+  version: 2,
+  workspaceId: `ws_${crypto.randomUUID()}`,
   documents: [],
   regions: [],
   trash: [],
@@ -37,14 +40,26 @@ export class WorkspaceRepository {
   async readIndex(): Promise<WorkspaceIndex> {
     const workspacePath = await this.ensureWorkspace()
     try {
-      const parsed = JSON.parse(await readFile(this.indexPath(workspacePath), 'utf8')) as WorkspaceIndex
-      if (parsed.version !== 1 || !Array.isArray(parsed.documents) || !Array.isArray(parsed.regions)) {
+      const parsed = JSON.parse(await readFile(this.indexPath(workspacePath), 'utf8')) as WorkspaceIndex | WorkspaceIndexV1 | Record<string, unknown>
+      if (parsed.version === 1) {
+        const migrated = this.migrateV1(parsed as WorkspaceIndexV1)
+        await this.writeIndex(workspacePath, migrated)
+        return migrated
+      }
+      if (parsed.version !== 2 || typeof parsed.workspaceId !== 'string' || !isWorkspaceId(parsed.workspaceId) || !Array.isArray(parsed.documents) || !Array.isArray(parsed.regions)) {
         throw new Error('Unsupported workspace index format.')
       }
-      return { ...parsed, trash: Array.isArray(parsed.trash) ? parsed.trash : [] }
+      const current = parsed as WorkspaceIndex
+      return { ...current, trash: Array.isArray(current.trash) ? current.trash : [] }
     } catch (error) {
       throw new Error('The Knowex workspace index is damaged or unreadable.', { cause: error })
     }
+  }
+
+  async getWorkspaceIdentity(): Promise<WorkspaceIdentity> {
+    const workspacePath = await this.ensureWorkspace()
+    const index = await this.readIndex()
+    return { workspacePath, workspaceId: index.workspaceId }
   }
 
   async listDocuments(): Promise<DocumentRecord[]> {
@@ -188,6 +203,18 @@ export class WorkspaceRepository {
     const temporaryPath = `${indexPath}.tmp`
     await writeFile(temporaryPath, `${JSON.stringify(index, null, 2)}\n`, 'utf8')
     await rename(temporaryPath, indexPath)
+  }
+
+  private migrateV1(index: WorkspaceIndexV1): WorkspaceIndex {
+    if (!Array.isArray(index.documents) || !Array.isArray(index.regions)) {
+      throw new Error('Unsupported workspace index format.')
+    }
+    return {
+      ...index,
+      version: 2,
+      workspaceId: `ws_${crypto.randomUUID()}`,
+      trash: Array.isArray(index.trash) ? index.trash : []
+    }
   }
 }
 
