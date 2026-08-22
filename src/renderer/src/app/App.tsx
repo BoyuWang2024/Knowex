@@ -1,5 +1,5 @@
 /** Root renderer composition; feature behavior stays in dedicated hooks and feature modules. */
-import { BookOpen, Bot, CheckCircle2, CloudUpload, FolderOpen, Library, PanelRight, Scan, Search, Settings, TriangleAlert } from 'lucide-react'
+import { BookOpen, Bot, Brain, CheckCircle2, CloudUpload, FileText, FolderOpen, Library, PanelRight, Scan, Search, Settings, TriangleAlert, Video as VideoIcon } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { AIProviderPresetPublic, AISettingsPublic, AppSettingsPublic, RegionRecord, ZoteroWebSettingsPublic } from '@shared/domain/models'
 import { ActionMenu } from '../components/ActionMenu'
@@ -15,26 +15,37 @@ import { SettingsDialog } from '../features/settings/SettingsDialog'
 import { StoragePathsDialog } from '../features/workspace/StoragePathsDialog'
 import { TrashDialog } from '../features/workspace/TrashDialog'
 import { ExaResearchDialog } from '../features/exa/ExaResearchDialog'
+import { MemoryCenterDialog } from '../features/memory/MemoryCenterDialog'
+import { MEMORY_TEXT } from '../features/memory/memory-text'
+import { VideoContextPanel } from '../features/video/VideoContextPanel'
+import { VideoLibraryPanel } from '../features/video/VideoLibraryPanel'
+import { VideoViewer } from '../features/video/VideoViewer'
 import type { TransientChatImage } from '../features/chat/AnnotationChat'
 import type { AnnotationToolRequest, EvidenceTool } from '../features/research/evidence-workflow'
 import { useI18n } from '../i18n/I18nProvider'
 import { useDocumentSession } from './hooks/useDocumentSession'
+import { useMemory } from './hooks/useMemory'
 import { useNotice } from './hooks/useNotice'
+import { useVideoSession } from './hooks/useVideoSession'
 import { useZoteroIntegration } from './hooks/useZoteroIntegration'
 
 const DEFAULT_AI: AISettingsPublic = { connections: [] }
 const DEFAULT_PROVIDER_PRESETS: AIProviderPresetPublic[] = []
 const DEFAULT_ZOTERO_WEB: ZoteroWebSettingsPublic = { configured: false, userId: '' }
 const DEFAULT_APP_SETTINGS: AppSettingsPublic = { captureShortcut: 'CommandOrControl+Alt+K', cleanupTempOnExit: true, zoteroAutoSync: true, confirmAnnotationDelete: true }
+type ContentMode = 'documents' | 'video'
 
 export function App(): React.JSX.Element {
-  const { t } = useI18n()
+  const { t, language } = useI18n()
+  const memoryText = MEMORY_TEXT[language]
   const { notice, flash, showError } = useNotice()
   const [leftOpen, setLeftOpen] = useState(true)
   const [rightOpen, setRightOpen] = useState(true)
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const [settingsSection, setSettingsSection] = useState<'general' | 'ai' | 'exa' | 'zotero'>('general')
+  const [settingsSection, setSettingsSection] = useState<'general' | 'ai' | 'exa' | 'memory' | 'zotero'>('general')
   const [exaOpen, setExaOpen] = useState(false)
+  const [memoryOpen, setMemoryOpen] = useState(false)
+  const [contentMode, setContentMode] = useState<ContentMode>('documents')
   const [annotationToolRequest, setAnnotationToolRequest] = useState<AnnotationToolRequest>()
   const [storagePathsOpen, setStoragePathsOpen] = useState(false)
   const [trashDialogOpen, setTrashDialogOpen] = useState(false)
@@ -47,6 +58,8 @@ export function App(): React.JSX.Element {
   const [zoteroWebSettings, setZoteroWebSettings] = useState(DEFAULT_ZOTERO_WEB)
   const [appSettings, setAppSettings] = useState(DEFAULT_APP_SETTINGS)
   const session = useDocumentSession({ flash, showError })
+  const memory = useMemory()
+  const video = useVideoSession({ flash, showError })
   const zotero = useZoteroIntegration({ webSettings: zoteroWebSettings, loadResult: session.loadResult, flash, autoSync: appSettings.zoteroAutoSync })
   const activeAIConnection = aiSettings.connections.find((connection) => connection.active) ?? aiSettings.connections[0]
   const activeRegion = session.regions.find((region) => region.note.id === session.activeRegionId)
@@ -60,6 +73,7 @@ export function App(): React.JSX.Element {
   }
 
   const openLocalOrChooseWorkspace = (): void => {
+    setContentMode('documents')
     if (session.workspace.ready) void session.openLocal()
     else void session.chooseWorkspace()
   }
@@ -153,23 +167,63 @@ export function App(): React.JSX.Element {
 
   useEffect(() => window.knowex.menu.onCommand((command) => {
     if (command === 'open-file') openLocalOrChooseWorkspace()
-    if (command === 'open-zotero') zotero.show()
+    if (command === 'open-zotero') { setContentMode('documents'); zotero.show() }
     if (command === 'choose-workspace') void session.chooseWorkspace()
-    if (command === 'capture-region' && session.current && !session.busy) {
+    if (command === 'capture-region' && contentMode === 'documents' && session.current && !session.busy) {
       session.setActiveTool((value) => value === 'capture' ? 'none' : 'capture')
       setRightOpen(true)
     }
-    if (command === 'highlight-text' && session.current && !session.busy) session.setActiveTool((value) => value === 'highlight' ? 'none' : 'highlight')
-    if (command === 'add-page-note' && session.current && !session.busy) session.setActiveTool((value) => value === 'note' ? 'none' : 'note')
+    if (command === 'highlight-text' && contentMode === 'documents' && session.current && !session.busy) session.setActiveTool((value) => value === 'highlight' ? 'none' : 'highlight')
+    if (command === 'add-page-note' && contentMode === 'documents' && session.current && !session.busy) session.setActiveTool((value) => value === 'note' ? 'none' : 'note')
     if (command === 'show-storage-paths') setStoragePathsOpen(true)
     if (command === 'show-trash') setTrashDialogOpen(true)
+    if (command === 'show-memory-center') setMemoryOpen(true)
     if (command === 'settings') openSettings()
     if (command === 'show-onboarding') setOnboardingOpen(true)
-    if (command === 'previous-page') session.setPage((value) => Math.max(1, value - 1))
-    if (command === 'next-page') session.setPage((value) => Math.min(session.totalPages, value + 1))
+    if (command === 'previous-page' && contentMode === 'documents') session.setPage((value) => Math.max(1, value - 1))
+    if (command === 'next-page' && contentMode === 'documents') session.setPage((value) => Math.min(session.totalPages, value + 1))
     if (command === 'toggle-left-sidebar') setLeftOpen((value) => !value)
     if (command === 'toggle-right-sidebar') setRightOpen((value) => !value)
-  }), [session.current, session.busy, session.totalPages])
+  }), [contentMode, session.current, session.busy, session.totalPages])
+
+  const documentCenter = session.current ? (
+    <PdfReader
+      key={session.current.document.id}
+      bytes={session.current.bytes}
+      page={Math.min(session.page, session.totalPages)}
+      scale={session.scale}
+      tool={session.activeTool}
+      regions={session.regions}
+      activeRegionId={session.activeRegionId}
+      onPageChange={(value) => session.setPage(Math.max(1, Math.min(session.totalPages, value)))}
+      onScaleChange={session.setScale}
+      onToolChange={session.setActiveTool}
+      onReady={(count) => { session.setTotalPages(count); session.setPage((value) => Math.min(value, count)) }}
+      onCapture={(page, rect, data, tool) => { void session.capture(page, rect, data).then((region) => { if (tool) openAnnotationTool(region, tool) }) }}
+      onCreateMarkup={(input, tool) => { void session.createMarkup(input, Boolean(tool)).then((region) => { if (tool) openAnnotationTool(region, tool) }) }}
+      onRegionClick={(id) => session.setActiveRegionId(id)}
+      onClearRegionSelection={() => session.setActiveRegionId(undefined)}
+      onDeleteRegion={(id) => {
+        const region = session.regions.find((item) => item.note.id === id)
+        if (region) requestDelete(region)
+      }}
+    />
+  ) : (
+    <div className="welcome">
+      <h1>{session.workspace.ready ? t('welcome.title') : t('welcome.workspaceTitle')}</h1>
+      <p>{session.workspace.ready ? t('welcome.body') : t('welcome.workspaceBody')}</p>
+      <div className="welcome-actions">
+        {session.workspace.ready
+          ? <><button type="button" className="button primary large" onClick={() => void session.openLocal()}><FolderOpen size={17} />{t('welcome.open')}</button><button type="button" className="button large" onClick={zotero.show}><BookOpen size={17} />Zotero</button></>
+          : <button type="button" className="button primary large" onClick={() => void session.chooseWorkspace()}><FolderOpen size={17} />{t('app.chooseWorkspace')}</button>}
+      </div>
+    </div>
+  )
+
+  const documentRight = <RegionPanel regions={session.regions} trash={session.trash} transientImages={transientImages} activeRegionId={session.activeRegionId} toolRequest={annotationToolRequest} busy={session.busy} onSelect={session.selectRegion} onCloseEditor={() => session.setActiveRegionId(undefined)} onConfigureExa={() => openSettings('exa')} onSave={session.saveRegion} onDelete={async (region) => requestDelete(region)} onRestore={session.restoreRegion} onPurge={session.purgeRegion} onRemoveTransientImage={(id) => setTransientImages((value) => value.filter((image) => image.id !== id))} onAsk={session.askAI} onCancelAsk={session.cancelAI} />
+
+  const videoCenter = <VideoViewer video={video.current} embedUrl={video.embedUrl} timestampSeconds={video.timestampSeconds} roi={video.roi} capturedFrame={video.capturedFrame} busy={video.busy} onTimestampChange={video.setTimestampSeconds} onPersistTimestamp={(seconds) => video.updatePosition(seconds)} onRoiChange={(roi) => void video.updatePosition(video.timestampSeconds, roi, !roi)} onCapture={video.captureFrame} />
+  const videoRight = <VideoContextPanel video={video.current} timestampSeconds={video.timestampSeconds} transcript={video.transcript} capturedFrame={video.capturedFrame} knowledge={video.knowledge} busy={video.busy} onAsk={video.ask} onUpdateKnowledge={video.updateKnowledge} onJump={(seconds) => { video.setTimestampSeconds(seconds); void video.updatePosition(seconds) }} />
 
   return (
     <div className="app-shell">
@@ -177,6 +231,10 @@ export function App(): React.JSX.Element {
         <div className="brand"><div className="brand-mark">K</div><strong>Knowex</strong></div>
         <div className="toolbar">
           <button type="button" className="button" onClick={openLocalOrChooseWorkspace} disabled={session.busy}><FolderOpen size={16} />{session.workspace.ready ? t('app.openFile') : t('app.chooseWorkspace')}</button>
+          <div className="mode-switch" role="tablist" aria-label={t('app.workMode')}>
+            <button type="button" role="tab" aria-selected={contentMode === 'documents'} className={contentMode === 'documents' ? 'active' : ''} onClick={() => setContentMode('documents')}><FileText size={14} />{t('app.documentsMode')}</button>
+            <button type="button" role="tab" aria-selected={contentMode === 'video'} className={contentMode === 'video' ? 'active' : ''} onClick={() => setContentMode('video')}><VideoIcon size={14} />{t('app.videoMode')}</button>
+          </div>
           <ActionMenu
             label={t('app.research')}
             icon={<Search size={16} />}
@@ -186,13 +244,14 @@ export function App(): React.JSX.Element {
               { id: 'export-zotero', label: t('zotero.exportCurrent'), icon: <CloudUpload size={16} />, disabled: session.current?.document.source !== 'zotero' || session.busy, separatorBefore: true, onSelect: () => void exportCurrentToZotero() }
             ]}
           />
-          <button type="button" className={`button capture-button ${session.activeTool === 'capture' ? 'active' : ''}`} disabled={!session.current || session.busy} onClick={() => session.setActiveTool((value) => value === 'capture' ? 'none' : 'capture')}><Scan size={16} />{session.activeTool === 'capture' ? t('app.cancelCapture') : t('app.capture')}</button>
+          {contentMode === 'documents' && <button type="button" className={`button capture-button ${session.activeTool === 'capture' ? 'active' : ''}`} disabled={!session.current || session.busy} onClick={() => session.setActiveTool((value) => value === 'capture' ? 'none' : 'capture')}><Scan size={16} />{session.activeTool === 'capture' ? t('app.cancelCapture') : t('app.capture')}</button>}
         </div>
         <div className="topbar-spacer" />
         <button type="button" className={`workspace-pill ${session.workspace.ready ? 'ready' : ''}`} onClick={() => void session.chooseWorkspace()} title={session.workspace.path ?? t('app.chooseWorkspace')}>
           {session.workspace.ready ? <CheckCircle2 size={15} /> : <TriangleAlert size={15} />}
           <span>{session.workspace.path ? session.workspace.path.split(/[\\/]/).at(-1) : t('app.chooseWorkspace')}</span>
         </button>
+        <button type="button" className={`icon-button memory-entry ${memory.status.status}`} title={t('app.memoryCenter')} onClick={() => setMemoryOpen(true)}><Brain size={18} /></button>
         <button type="button" className={`icon-button ${leftOpen ? 'active' : ''}`} title={t('app.toggleSources')} onClick={() => setLeftOpen((value) => !value)}><Library size={18} /></button>
         <button type="button" className={`icon-button ${rightOpen ? 'active' : ''}`} title={t('app.toggleRegions')} onClick={() => setRightOpen((value) => !value)}><PanelRight size={18} /></button>
         <button type="button" className="icon-button" title={t('app.settings')} onClick={() => openSettings()}><Settings size={18} /></button>
@@ -203,52 +262,22 @@ export function App(): React.JSX.Element {
         rightOpen={rightOpen}
         onToggleLeft={() => setLeftOpen((value) => !value)}
         onToggleRight={() => setRightOpen((value) => !value)}
-        left={<LibraryPanel documents={session.documents} zoteroAttachments={zotero.attachments} activeDocumentId={session.current?.document.id} onOpen={(id) => void session.openRecent(id)} onOpenZotero={zotero.show} onOpenZoteroAttachment={(attachment) => void zotero.prepare(attachment)} onConfigureZoteroAttachment={(attachment) => void zotero.configure(attachment)} />}
-        center={session.current ? (
-          <PdfReader
-            key={session.current.document.id}
-            bytes={session.current.bytes}
-            page={Math.min(session.page, session.totalPages)}
-            scale={session.scale}
-            tool={session.activeTool}
-            regions={session.regions}
-            activeRegionId={session.activeRegionId}
-            onPageChange={(value) => session.setPage(Math.max(1, Math.min(session.totalPages, value)))}
-            onScaleChange={session.setScale}
-            onToolChange={session.setActiveTool}
-            onReady={(count) => { session.setTotalPages(count); session.setPage((value) => Math.min(value, count)) }}
-            onCapture={(page, rect, data, tool) => { void session.capture(page, rect, data).then((region) => { if (tool) openAnnotationTool(region, tool) }) }}
-            onCreateMarkup={(input, tool) => { void session.createMarkup(input, Boolean(tool)).then((region) => { if (tool) openAnnotationTool(region, tool) }) }}
-            onRegionClick={(id) => session.setActiveRegionId(id)}
-            onClearRegionSelection={() => session.setActiveRegionId(undefined)}
-            onDeleteRegion={(id) => {
-              const region = session.regions.find((item) => item.note.id === id)
-              if (region) requestDelete(region)
-            }}
-          />
-        ) : (
-          <div className="welcome">
-            <h1>{session.workspace.ready ? t('welcome.title') : t('welcome.workspaceTitle')}</h1>
-            <p>{session.workspace.ready ? t('welcome.body') : t('welcome.workspaceBody')}</p>
-            <div className="welcome-actions">
-              {session.workspace.ready
-                ? <><button type="button" className="button primary large" onClick={() => void session.openLocal()}><FolderOpen size={17} />{t('welcome.open')}</button><button type="button" className="button large" onClick={zotero.show}><BookOpen size={17} />Zotero</button></>
-                : <button type="button" className="button primary large" onClick={() => void session.chooseWorkspace()}><FolderOpen size={17} />{t('app.chooseWorkspace')}</button>}
-            </div>
-          </div>
-        )}
-        right={<RegionPanel regions={session.regions} trash={session.trash} transientImages={transientImages} activeRegionId={session.activeRegionId} toolRequest={annotationToolRequest} busy={session.busy} onSelect={session.selectRegion} onCloseEditor={() => session.setActiveRegionId(undefined)} onConfigureExa={() => openSettings('exa')} onSave={session.saveRegion} onDelete={async (region) => requestDelete(region)} onRestore={session.restoreRegion} onPurge={session.purgeRegion} onRemoveTransientImage={(id) => setTransientImages((value) => value.filter((image) => image.id !== id))} onAsk={session.askAI} onCancelAsk={session.cancelAI} />}
+        left={contentMode === 'documents' ? <LibraryPanel documents={session.documents} zoteroAttachments={zotero.attachments} activeDocumentId={session.current?.document.id} onOpen={(id) => { setContentMode('documents'); void session.openRecent(id) }} onOpenZotero={zotero.show} onOpenZoteroAttachment={(attachment) => { setContentMode('documents'); void zotero.prepare(attachment) }} onConfigureZoteroAttachment={(attachment) => void zotero.configure(attachment)} /> : <VideoLibraryPanel videos={video.videos} activeVideoId={video.current?.videoId} busy={video.busy} onOpen={video.open} onOpenRecent={video.openRecent} />}
+        center={contentMode === 'documents' ? documentCenter : videoCenter}
+        right={contentMode === 'documents' ? documentRight : videoRight}
       />
 
       <footer className="statusbar">
-        <span>{session.current ? `${session.current.document.title} · ${Math.min(session.page, session.totalPages)}/${session.totalPages}` : t('app.noDocument')}</span>
+        <span>{contentMode === 'documents' ? (session.current ? `${session.current.document.title} · ${Math.min(session.page, session.totalPages)}/${session.totalPages}` : t('app.noDocument')) : (video.current ? `${video.current.title ?? video.current.videoId} · ${video.timestampSeconds}s` : t('app.noVideo'))}</span>
         <span className="status-spacer" /><span>{session.workspace.ready ? t('app.localReady') : t('app.workspaceRequired')}</span><span className="status-dot" />
         <span><Bot size={12} /> {activeAIConnection?.configured ? `${activeAIConnection.name} · ${activeAIConnection.model ?? ''}` : t('app.aiNotConfigured')}</span>
+        <span className={`memory-entry ${memory.status.status}`}><Brain size={12} /> {memoryText[memory.status.status]}</span>
       </footer>
 
       {notice && <div className={`toast ${notice.kind}`}>{notice.kind === 'error' ? <TriangleAlert size={17} /> : <CheckCircle2 size={17} />}{notice.text}</div>}
       <ZoteroSyncDialog attachment={zotero.pendingAttachment} webConfigured={zotero.webConfigured} loading={zotero.loading} initialOptions={zotero.pendingOptions} preferenceScope={zotero.preferenceScope} onCancel={() => zotero.setPendingAttachment(undefined)} onConfigure={() => openSettings('zotero')} onConfirm={(options) => void zotero.open(options)} />
-      <SettingsDialog open={settingsOpen} initialSection={settingsSection} settings={aiSettings} providerPresets={providerPresets} zoteroSettings={zoteroWebSettings} appSettings={appSettings} onClose={() => setSettingsOpen(false)} onAISettingsChanged={(next) => { setAISettings(next); flash('success', t('notice.settingsSaved')) }} onError={showError} onSaveApp={async (input) => { try { setAppSettings(await window.knowex.preferences.save(input)) } catch (error) { showError(error); throw error } }} onSaveZotero={async (input) => { try { setZoteroWebSettings(await window.knowex.zotero.saveSettings(input)) } catch (error) { showError(error); throw error } }} />
+      <SettingsDialog open={settingsOpen} initialSection={settingsSection} settings={aiSettings} providerPresets={providerPresets} memorySettings={memory.settings} zoteroSettings={zoteroWebSettings} appSettings={appSettings} onClose={() => setSettingsOpen(false)} onAISettingsChanged={(next) => { setAISettings(next); flash('success', t('notice.settingsSaved')) }} onMemorySettingsChanged={() => { void memory.refresh(); flash('success', t('notice.settingsSaved')) }} onError={showError} onSaveApp={async (input) => { try { setAppSettings(await window.knowex.preferences.save(input)) } catch (error) { showError(error); throw error } }} onSaveZotero={async (input) => { try { setZoteroWebSettings(await window.knowex.zotero.saveSettings(input)) } catch (error) { showError(error); throw error } }} />
+      <MemoryCenterDialog open={memoryOpen} memory={memory} documentId={session.current?.document.id} onClose={() => setMemoryOpen(false)} />
       <ExaResearchDialog open={exaOpen} initialContext={exaInitialContext} initialInstruction={exaInitialInstruction} documentTitle={session.current?.document.title} onClose={() => setExaOpen(false)} onConfigure={() => { setExaOpen(false); openSettings('exa') }} />
       <StoragePathsDialog open={storagePathsOpen} documentId={session.current?.document.id} onClose={() => setStoragePathsOpen(false)} onError={showError} />
       <TrashDialog open={trashDialogOpen} documents={session.documents} onClose={() => setTrashDialogOpen(false)} onChanged={async (documentId) => { if (session.current?.document.id === documentId) await session.refreshRegions() }} onError={showError} />

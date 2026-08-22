@@ -1,0 +1,76 @@
+/** Ensures Memory IPC validates commands before renderer input reaches privileged services. */
+import { describe, expect, it, vi } from 'vitest'
+import { IPC_CHANNELS } from '../../shared/contracts/channels'
+
+const captured = vi.hoisted(() => new Map<string, (...args: unknown[]) => unknown>())
+
+vi.mock('./trusted-ipc-sender', () => ({
+  registerTrustedHandler: vi.fn((channel: string, handler: (...args: unknown[]) => unknown) => {
+    captured.set(channel, handler)
+  })
+}))
+
+const { registerMemoryHandlers } = await import('./register-memory-handlers')
+
+describe('registerMemoryHandlers', () => {
+  it('registers trusted Memory handlers and validates malformed input before service calls', async () => {
+    const services = {
+      memorySettings: {
+        getSettings: vi.fn(),
+        saveSettings: vi.fn()
+      },
+      memory: {
+        getStatus: vi.fn(),
+        remember: vi.fn(),
+        getFact: vi.fn(),
+        listFacts: vi.fn(),
+        recall: vi.fn(),
+        entity: vi.fn(),
+        correct: vi.fn(),
+        updateNotability: vi.fn(),
+        forget: vi.fn(),
+        purge: vi.fn(),
+        checkConsistency: vi.fn(),
+        rebuildIndex: vi.fn(),
+        deleteDerivedIndex: vi.fn(),
+        revealSource: vi.fn()
+      },
+      memoryActivity: {
+        list: vi.fn(),
+        summary: vi.fn(),
+        retry: vi.fn(),
+        clearDerivedActivity: vi.fn()
+      },
+      memorySynthesis: {
+        synthesize: vi.fn()
+      },
+      memoryBackfill: {
+        preview: vi.fn(),
+        start: vi.fn(),
+        pause: vi.fn(),
+        cancel: vi.fn()
+      },
+      memoryDiagnostics: {
+        report: vi.fn()
+      }
+    }
+    registerMemoryHandlers(services as never)
+    expect(captured.has(IPC_CHANNELS.memoryRemember)).toBe(true)
+    expect(captured.has(IPC_CHANNELS.memoryRecall)).toBe(true)
+    expect(captured.has(IPC_CHANNELS.memoryRebuildIndex)).toBe(true)
+    expect(captured.has(IPC_CHANNELS.memoryActivityRetry)).toBe(true)
+    expect(captured.has(IPC_CHANNELS.memorySynthesize)).toBe(true)
+    expect(captured.has(IPC_CHANNELS.memoryBackfillPreview)).toBe(true)
+    expect(captured.has(IPC_CHANNELS.memoryDiagnostics)).toBe(true)
+    expect(() => captured.get(IPC_CHANNELS.memoryRemember)?.({} as never, { claim: 'missing fields' })).toThrow()
+    expect(() => captured.get(IPC_CHANNELS.memoryRecall)?.({} as never, { query: '' })).toThrow()
+    expect(() => captured.get(IPC_CHANNELS.memoryActivityRetry)?.({} as never, { jobId: '' })).toThrow()
+    expect(() => captured.get(IPC_CHANNELS.memorySynthesize)?.({} as never, { question: 'ok', destinationDocumentId: 'doc-1', path: 'C:/secret' })).toThrow()
+    expect(() => captured.get(IPC_CHANNELS.memoryBackfillStart)?.({} as never, { sourceKinds: ['annotation'] })).toThrow()
+    expect(services.memory.remember).not.toHaveBeenCalled()
+    expect(services.memory.recall).not.toHaveBeenCalled()
+    expect(services.memoryActivity.retry).not.toHaveBeenCalled()
+    expect(services.memorySynthesis.synthesize).not.toHaveBeenCalled()
+    expect(services.memoryBackfill.start).not.toHaveBeenCalled()
+  })
+})

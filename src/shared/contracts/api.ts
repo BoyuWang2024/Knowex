@@ -35,6 +35,7 @@ import type {
   ZoteroSyncPreference,
   ZoteroWebSettingsPublic
 } from '../domain/models'
+import type { CorrectMemoryInput, ForgetMemoryInput, GetMemoryFactInput, MemoryActivityItem, MemoryBackfillPreview, MemoryBackfillPreviewInput, MemoryBackfillRun, MemoryBackfillStartInput, MemoryDiagnosticsReport, MemoryEntityInput, MemoryEntityResult, MemoryFact, MemoryJobState, MemoryMutationResult, MemoryRecallInput, MemoryRecallResult, MemorySettings, MemoryStatusResult, MemorySynthesizeInput, MemorySynthesizeResult, PurgeMemoryInput, RememberMemoryInput, UpdateMemoryNotabilityInput } from '../domain/memory'
 import type { AskAIInput, AskAIResult, CancelAIRequestInput, DeleteAIConnectionInput, DetectLocalToolsInput, DiscoverAIModelsInput, SaveAIConnectionInput, SaveAISettingsInput, SetActiveAIConnectionInput, TestAIConnectionInput, TestLocalToolInput, VerifyAIImageCapabilityInput, VerifyAITextCapabilityInput } from './schemas/ai'
 import type { CreateMarkupInput, CreateRegionInput, UpdateRegionInput } from './schemas/annotation'
 import type { GetExaContentInput, OpenExaSourceInput, SaveExaSettingsInput, SearchExaInput } from './schemas/exa'
@@ -64,6 +65,36 @@ export interface KnowexApi {
     listTrash(documentId?: string): Promise<TrashedRegionRecord[]>
     restore(regionId: string): Promise<RegionRecord>
     purge(regionId: string): Promise<void>
+  }
+  memory: {
+    getSettings(): Promise<MemorySettings>
+    saveSettings(input: MemorySettings): Promise<MemorySettings>
+    getStatus(): Promise<MemoryStatusResult>
+    remember(input: RememberMemoryInput): Promise<MemoryMutationResult>
+    getFact(input: GetMemoryFactInput): Promise<MemoryFact | undefined>
+    listFacts(): Promise<MemoryFact[]>
+    recall(input: MemoryRecallInput): Promise<MemoryRecallResult>
+    entity(input: MemoryEntityInput): Promise<MemoryEntityResult>
+    correct(input: CorrectMemoryInput): Promise<MemoryMutationResult>
+    updateNotability(input: UpdateMemoryNotabilityInput): Promise<MemoryMutationResult>
+    forget(input: ForgetMemoryInput): Promise<MemoryMutationResult>
+    purge(input: PurgeMemoryInput): Promise<MemoryMutationResult>
+    checkConsistency(): Promise<unknown>
+    rebuildIndex(input?: { reason?: string }): Promise<unknown>
+    deleteDerivedIndex(): Promise<{ deleted: boolean }>
+    revealSource(input: GetMemoryFactInput): Promise<{ factId: string; sourceId: string; documentId?: string }>
+    listActivity(): Promise<MemoryActivityItem[]>
+    activitySummary(): Promise<Partial<Record<MemoryJobState, number>>>
+    retryActivity(jobId: string): Promise<MemoryActivityItem | undefined>
+    clearActivity(): Promise<{ cleared: number }>
+    synthesize(input: MemorySynthesizeInput): Promise<MemorySynthesizeResult>
+    previewBackfill(input?: MemoryBackfillPreviewInput): Promise<MemoryBackfillPreview>
+    startBackfill(input: MemoryBackfillStartInput): Promise<MemoryBackfillRun>
+    pauseBackfill(): Promise<MemoryBackfillRun>
+    cancelBackfill(): Promise<MemoryBackfillRun>
+    diagnostics(): Promise<MemoryDiagnosticsReport>
+    onChanged(listener: () => void): () => void
+    onActivityChanged(listener: () => void): () => void
   }
   video: {
     open(input: OpenVideoInput): Promise<VideoRecord>

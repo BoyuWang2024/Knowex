@@ -39,6 +39,7 @@ import { MemorySettingsService } from './memory/memory-settings-service'
 import { MemorySignalService, shouldQueueMemorySignal } from './memory/memory-signal-service'
 import { MemorySourceDiscoveryService } from './memory/memory-source-discovery'
 import { MemorySourceRegistry } from './memory/memory-source-registry'
+import { MemorySynthesisService } from './memory/memory-synthesis-service'
 import { MemoryWriteCoordinator } from './memory/memory-write-coordinator'
 import { PgliteMemoryIndex } from './memory/pglite-memory-index'
 import { MarkdownNoteService } from './notes/markdown-note-service'
@@ -67,6 +68,7 @@ export interface AppServices {
   memoryJobRunner: MemoryJobRunner
   memoryActivity: MemoryActivityService
   memoryBackfill: MemoryBackfillService
+  memorySynthesis: MemorySynthesisService
   memoryDiagnostics: MemoryDiagnosticsService
   zotero: ZoteroLocalApi
   zoteroWeb: ZoteroWebApi
@@ -153,6 +155,7 @@ export function createAppServices(config: ConfigStore): AppServices {
   })
   const currentWorkspaceSourceId = async (): Promise<string> => (await repository.getWorkspaceIdentity()).workspaceId
   const memoryBackfill = new MemoryBackfillService(repository, memorySettings, memoryJobStore, memoryJobRunner, currentWorkspaceSourceId)
+  const memorySynthesis = new MemorySynthesisService(memoryRecall)
   const memorySignals = new MemorySignalService({
     sink: {
       publish: async (signal) => {
@@ -187,6 +190,7 @@ export function createAppServices(config: ConfigStore): AppServices {
     memoryJobRunner,
     memoryActivity,
     memoryBackfill,
+    memorySynthesis,
     memoryDiagnostics,
     zotero: new ZoteroLocalApi(documents),
     zoteroWeb: new ZoteroWebApi(config, repository),

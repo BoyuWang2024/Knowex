@@ -26,6 +26,44 @@ const api: KnowexApi = {
     restore: (regionId) => ipcRenderer.invoke(IPC_CHANNELS.regionRestore, regionId),
     purge: (regionId) => ipcRenderer.invoke(IPC_CHANNELS.regionPurge, regionId)
   },
+  memory: {
+    getSettings: () => ipcRenderer.invoke(IPC_CHANNELS.memoryGetSettings),
+    saveSettings: (input) => ipcRenderer.invoke(IPC_CHANNELS.memorySaveSettings, input),
+    getStatus: () => ipcRenderer.invoke(IPC_CHANNELS.memoryGetStatus),
+    remember: (input) => ipcRenderer.invoke(IPC_CHANNELS.memoryRemember, input),
+    getFact: (input) => ipcRenderer.invoke(IPC_CHANNELS.memoryGetFact, input),
+    listFacts: () => ipcRenderer.invoke(IPC_CHANNELS.memoryListFacts),
+    recall: (input) => ipcRenderer.invoke(IPC_CHANNELS.memoryRecall, input),
+    entity: (input) => ipcRenderer.invoke(IPC_CHANNELS.memoryEntity, input),
+    correct: (input) => ipcRenderer.invoke(IPC_CHANNELS.memoryCorrect, input),
+    updateNotability: (input) => ipcRenderer.invoke(IPC_CHANNELS.memoryUpdateNotability, input),
+    forget: (input) => ipcRenderer.invoke(IPC_CHANNELS.memoryForget, input),
+    purge: (input) => ipcRenderer.invoke(IPC_CHANNELS.memoryPurge, input),
+    checkConsistency: () => ipcRenderer.invoke(IPC_CHANNELS.memoryCheckConsistency),
+    rebuildIndex: (input) => ipcRenderer.invoke(IPC_CHANNELS.memoryRebuildIndex, input),
+    deleteDerivedIndex: () => ipcRenderer.invoke(IPC_CHANNELS.memoryDeleteDerivedIndex),
+    revealSource: (input) => ipcRenderer.invoke(IPC_CHANNELS.memoryRevealSource, input),
+    listActivity: () => ipcRenderer.invoke(IPC_CHANNELS.memoryActivityList),
+    activitySummary: () => ipcRenderer.invoke(IPC_CHANNELS.memoryActivitySummary),
+    retryActivity: (jobId) => ipcRenderer.invoke(IPC_CHANNELS.memoryActivityRetry, { jobId }),
+    clearActivity: () => ipcRenderer.invoke(IPC_CHANNELS.memoryActivityClear),
+    synthesize: (input) => ipcRenderer.invoke(IPC_CHANNELS.memorySynthesize, input),
+    previewBackfill: (input) => ipcRenderer.invoke(IPC_CHANNELS.memoryBackfillPreview, input),
+    startBackfill: (input) => ipcRenderer.invoke(IPC_CHANNELS.memoryBackfillStart, input),
+    pauseBackfill: () => ipcRenderer.invoke(IPC_CHANNELS.memoryBackfillPause),
+    cancelBackfill: () => ipcRenderer.invoke(IPC_CHANNELS.memoryBackfillCancel),
+    diagnostics: () => ipcRenderer.invoke(IPC_CHANNELS.memoryDiagnostics),
+    onChanged: (listener) => {
+      const handler = (): void => listener()
+      ipcRenderer.on(IPC_CHANNELS.memoryChanged, handler)
+      return () => ipcRenderer.removeListener(IPC_CHANNELS.memoryChanged, handler)
+    },
+    onActivityChanged: (listener) => {
+      const handler = (): void => listener()
+      ipcRenderer.on(IPC_CHANNELS.memoryActivityChanged, handler)
+      return () => ipcRenderer.removeListener(IPC_CHANNELS.memoryActivityChanged, handler)
+    }
+  },
   video: {
     open: (input) => ipcRenderer.invoke(IPC_CHANNELS.videoOpen, input),
     list: () => ipcRenderer.invoke(IPC_CHANNELS.videoList),

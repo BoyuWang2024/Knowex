@@ -48,9 +48,11 @@ src/
       chat/                annotation-grounded conversations
       exa/                 local-context research threads, Exa settings, and content inspection
       library/             local and Zotero document entry points
+      memory/              Memory Center management UI
       onboarding/          first-run guide
       reader/              PDF rendering, viewport, navigation, search, and tools
       settings/            settings forms
+      video/               Video mode panels and secure YouTube player UI
       workspace/           local path inspection
     i18n/                  typed dictionaries and language state
     styles/                base, shell, reader, annotation, and dialog styles
@@ -71,8 +73,8 @@ src/
 - Zotero sync defaults and per-item overrides belong to `ConfigStore`; collection-tree projection remains a pure renderer mapping over Local API metadata.
 - Annotation chat is shared by screenshot and text annotations and therefore belongs to `features/chat`, not inside a specific editor implementation.
 - Exa remains outside the AI provider registry. `ExaService` is the only use-case facade for its fixed-origin client and separate encrypted settings, while renderer code sees only typed `window.knowex.exa` methods.
-- Memory backend services are composed in `createAppServices`. `MemoryMarkdownStore` writes canonical facts to managed Markdown fences, `PgliteMemoryIndex` and the extraction job queue are derived state under app `userData`, and Stage 3 adds optional AI context and backend extraction lifecycle. Memory UI/IPC surfaces are not registered yet.
-- Video backend services are composed in `createAppServices` and exposed through additive `video:*` IPC contracts. `VideoService` accepts only validated YouTube records, writes frame evidence under the workspace, projects Video knowledge into `notes/videos/`, and delegates Video Ask to the existing `AIService` so provider selection, credentials, cancellation, image capability checks, and optional Memory context stay in one AI runtime. Final renderer composition is intentionally deferred.
+- Memory backend services are composed in `createAppServices` and exposed through additive `memory:*` IPC contracts. `MemoryMarkdownStore` writes canonical facts to managed Markdown fences, `PgliteMemoryIndex` and the extraction job queue are derived state under app `userData`, and optional AI context plus background extraction stay behind explicit settings. The renderer Memory Center can manage settings, recall, entities, backfill, activity, diagnostics, and read-only synthesis, but it never receives raw Markdown paths, database handles, or credentials.
+- Video backend services are composed in `createAppServices` and exposed through additive `video:*` IPC contracts. `VideoService` accepts only validated YouTube records, writes frame evidence under the workspace, projects Video knowledge into `notes/videos/`, and delegates Video Ask to the existing `AIService` so provider selection, credentials, cancellation, image capability checks, and optional Memory context stay in one AI runtime. `VideoViewer` embeds YouTube through sandboxed iframes, exact target origins, and origin/source-checked message handling.
 
 ## Exa academic search foundation
 
@@ -204,6 +206,6 @@ The JSON index is a rebuildable local index, now versioned with a stable `worksp
 
 ## Product boundary
 
-Included: paged and continuous reading, navigation and fuzzy search, themes, read-aloud, split view, static presentation conversion, screenshots, highlights, underlines, page notes, annotation-grounded chat, Markdown projection, Zotero metadata and annotation import, confirmed Zotero child-note export, optional academic-first Exa retrieval with temporary content inspection, main-process Memory backend persistence with optional AI context assembly and opt-in extraction jobs, and main-process Video backend contracts for YouTube records, transcripts, frame evidence, Video Markdown notes, and Video Ask.
+Included: paged and continuous reading, navigation and fuzzy search, themes, read-aloud, split view, static presentation conversion, screenshots, highlights, underlines, page notes, annotation-grounded chat, Markdown projection, Zotero metadata and annotation import, confirmed Zotero child-note export, optional academic-first Exa retrieval with temporary content inspection, Memory backend persistence with optional AI context assembly and opt-in extraction jobs, Memory Center management UI, and Video mode for YouTube records, transcripts, frame evidence, Video Markdown notes, and Video Ask.
 
-Excluded: OCR, whole-document upload, RAG or vector indexing, Memory renderer UI/IPC surfaces, final Video renderer composition in the current Stage 4 integration state, Exa-result persistence or AI summarization, direct Zotero database writes, mutation of embedded PDF annotations, cloud accounts, collaboration, and a second literature-management database.
+Excluded: OCR, whole-document upload, RAG or vector indexing, Exa-result persistence or AI summarization, direct Zotero database writes, mutation of embedded PDF annotations, cloud accounts, collaboration, and a second literature-management database.

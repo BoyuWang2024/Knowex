@@ -4,6 +4,7 @@ import { createAppServices } from '../app-services'
 import type { ConfigStore } from '../storage/config-store'
 import { registerDocumentHandlers } from './register-document-handlers'
 import { registerExaHandlers } from './register-exa-handlers'
+import { registerMemoryHandlers } from './register-memory-handlers'
 import { registerRegionHandlers } from './register-region-handlers'
 import { registerSettingsHandlers } from './register-settings-handlers'
 import { registerVideoHandlers } from './register-video-handlers'
@@ -21,6 +22,7 @@ export function registerIpcHandlers({ config, onLanguageChanged, onAppSettingsCh
   registerWorkspaceHandlers(services)
   registerDocumentHandlers(services)
   registerExaHandlers(services)
+  registerMemoryHandlers(services)
   registerRegionHandlers(services)
   registerVideoHandlers(services)
   registerSettingsHandlers(services, onLanguageChanged, onAppSettingsChanged)

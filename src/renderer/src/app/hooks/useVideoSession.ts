@@ -1,0 +1,151 @@
+/** Renderer Video session hook; guards stale async results while using only Stage 4 validated preload methods. */
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { CapturedFrame, ChatMessage, NormalizedRect, TranscriptSegment, VideoKnowledgeItem, VideoRecord } from '@shared/domain/models'
+import { formatTimestamp } from '@shared/video/transcript'
+import { normalizeYouTubeUrl } from '@shared/video/youtube-url'
+import type { AppNotice } from './useNotice'
+
+interface Options {
+  flash(kind: AppNotice['kind'], text: string): void
+  showError(error: unknown): void
+}
+
+export function useVideoSession({ flash, showError }: Options) {
+  const [videos, setVideos] = useState<VideoRecord[]>([])
+  const [current, setCurrent] = useState<VideoRecord | null>(null)
+  const [timestampSeconds, setTimestampSeconds] = useState(0)
+  const [roi, setRoi] = useState<NormalizedRect>()
+  const [capturedFrame, setCapturedFrame] = useState<CapturedFrame>()
+  const [transcript, setTranscript] = useState<TranscriptSegment[]>([])
+  const [knowledge, setKnowledge] = useState<VideoKnowledgeItem[]>([])
+  const [busy, setBusy] = useState(false)
+  const currentVideoId = useRef<string | null>(null)
+  const openSequence = useRef(0)
+  const contextSequence = useRef(0)
+  const captureSequence = useRef(0)
+
+  useEffect(() => {
+    currentVideoId.current = current?.videoId ?? null
+  }, [current?.videoId])
+
+  const embedUrl = useMemo(() => {
+    if (!current) return undefined
+    const normalized = normalizeYouTubeUrl(current.canonicalUrl)
+    return normalized?.embedUrl
+  }, [current?.canonicalUrl])
+
+  const refreshVideos = async (): Promise<void> => setVideos(await window.knowex.video.list())
+
+  const refreshCurrentContext = async (videoId = current?.videoId, seconds = timestampSeconds): Promise<void> => {
+    if (!videoId) return
+    const sequence = ++contextSequence.current
+    const [windowSegments, items] = await Promise.all([
+      window.knowex.video.transcriptWindow({ videoId, timestampSeconds: seconds }),
+      window.knowex.video.listKnowledge(videoId)
+    ])
+    if (sequence !== contextSequence.current || currentVideoId.current !== videoId) return
+    setTranscript(windowSegments)
+    setKnowledge(items)
+  }
+
+  useEffect(() => { void refreshVideos().catch(showError) }, [])
+
+  const open = async (url: string): Promise<void> => {
+    const sequence = ++openSequence.current
+    setBusy(true)
+    try {
+      const record = await window.knowex.video.open({ url })
+      if (sequence !== openSequence.current) return
+      currentVideoId.current = record.videoId
+      setCurrent(record)
+      setTimestampSeconds(record.lastPositionSeconds)
+      setRoi(record.roi)
+      setCapturedFrame(undefined)
+      await refreshVideos()
+      await refreshCurrentContext(record.videoId, record.lastPositionSeconds)
+      flash('success', `Video opened at ${formatTimestamp(record.lastPositionSeconds)}.`)
+    } catch (error) {
+      if (sequence === openSequence.current) showError(error)
+    } finally {
+      if (sequence === openSequence.current) setBusy(false)
+    }
+  }
+
+  const openRecent = async (record: VideoRecord): Promise<void> => {
+    openSequence.current += 1
+    currentVideoId.current = record.videoId
+    setCurrent(record)
+    setTimestampSeconds(record.lastPositionSeconds)
+    setRoi(record.roi)
+    setCapturedFrame(undefined)
+    await refreshCurrentContext(record.videoId, record.lastPositionSeconds)
+  }
+
+  const updatePosition = async (seconds: number, nextRoi = roi, clearRoi = false): Promise<void> => {
+    if (!current) return
+    const videoId = current.videoId
+    const safeSeconds = Math.max(0, Math.floor(seconds))
+    if (currentVideoId.current === videoId) setTimestampSeconds(safeSeconds)
+    const updated = await window.knowex.video.updatePosition({ videoId, lastPositionSeconds: safeSeconds, roi: nextRoi, clearRoi })
+    if (currentVideoId.current !== videoId) return
+    setCurrent(updated)
+    setRoi(updated.roi)
+    await refreshCurrentContext(videoId, safeSeconds)
+  }
+
+  const captureFrame = async (bounds: DOMRect): Promise<void> => {
+    if (!current) return
+    const sequence = ++captureSequence.current
+    const videoId = current.videoId
+    const captureRoi = roi
+    setBusy(true)
+    try {
+      const frame = await window.knowex.video.captureFrame({
+        videoId,
+        bounds: { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height },
+        roi: captureRoi
+      })
+      if (sequence !== captureSequence.current || currentVideoId.current !== videoId) return
+      setCapturedFrame(frame)
+      flash('success', `Captured ${frame.width}x${frame.height} video evidence.`)
+    } catch (error) {
+      if (sequence === captureSequence.current && currentVideoId.current === videoId) showError(error)
+    } finally {
+      if (sequence === captureSequence.current && currentVideoId.current === videoId) setBusy(false)
+    }
+  }
+
+  const ask = async (question: string, history: ChatMessage[], includeImage: boolean): Promise<string> => {
+    if (!current) throw new Error('Open a video before asking.')
+    const videoId = current.videoId
+    const timestampSnapshot = timestampSeconds
+    const transcriptSnapshot = transcript
+    const roiSnapshot = roi
+    const frameSnapshot = capturedFrame
+    const requestId = crypto.randomUUID()
+    const response = await window.knowex.video.ask({
+      requestId,
+      videoId,
+      question,
+      timestampSeconds: timestampSnapshot,
+      transcriptText: transcriptSnapshot.map((segment) => `${formatTimestamp(segment.startTimeSeconds)} ${segment.text}`).join('\n'),
+      includeImage,
+      imageDataUrl: includeImage ? frameSnapshot?.dataUrl : undefined,
+      roi: roiSnapshot,
+      history: history.map(({ role, content }) => ({ role, content }))
+    })
+    if (currentVideoId.current === videoId) setKnowledge((items) => [response.item, ...items.filter((item) => item.id !== response.item.id)])
+    await refreshVideos()
+    return response.answer
+  }
+
+  const updateKnowledge = async (input: { id: string; userUnderstanding?: string; status?: VideoKnowledgeItem['status']; important?: boolean }): Promise<void> => {
+    const updated = await window.knowex.video.updateKnowledge(input)
+    setKnowledge((items) => items.map((item) => item.id === updated.id ? updated : item))
+  }
+
+  return {
+    videos, current, timestampSeconds, setTimestampSeconds, roi, setRoi, capturedFrame, transcript, knowledge, busy, embedUrl,
+    refreshVideos, open, openRecent, updatePosition, captureFrame, ask, updateKnowledge
+  }
+}

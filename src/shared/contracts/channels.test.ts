@@ -29,3 +29,14 @@ describe('Video IPC channels', () => {
     expect(videoChannels.join(' ')).not.toMatch(/key|secret|credential|config/i)
   })
 })
+
+describe('Memory IPC channels', () => {
+  it('does not expose raw config, credentials, DB, or filesystem channels', () => {
+    const memoryChannels = Object.values(IPC_CHANNELS).filter((channel) => channel.startsWith('memory:'))
+
+    expect(memoryChannels).toContain('memory:get-settings')
+    expect(memoryChannels).toContain('memory:remember')
+    expect(memoryChannels).toContain('memory:diagnostics')
+    expect(memoryChannels.join(' ')).not.toMatch(/key|secret|credential|raw-config|db-query|file-read|file-write|absolute-path/i)
+  })
+})

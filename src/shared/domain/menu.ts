@@ -12,4 +12,5 @@ export type MenuCommand =
   | 'add-page-note'
   | 'show-storage-paths'
   | 'show-trash'
+  | 'show-memory-center'
   | 'show-onboarding'
