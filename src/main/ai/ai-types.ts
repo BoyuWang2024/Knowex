@@ -1,3 +1,5 @@
+/** Shared main-process AI runtime types; request fields must remain provider-neutral so Memory, vision, and CLI transports share one safety path. */
+import type { AskAIResult } from '../../shared/contracts/schemas/ai'
 import type { AITransport } from '../../shared/domain/models'
 import type { StoredAIConnection } from '../storage/config-store'
 
@@ -14,6 +16,7 @@ export interface AIMessage {
 export interface AIRequest {
   systemPrompt: string
   evidenceText: string
+  memoryText?: string
   messages: AIMessage[]
   images: AIImageInput[]
 }
@@ -41,3 +44,5 @@ export interface AIConnectorContext {
 export interface AIConnectorRegistration {
   transport: AITransport
 }
+
+export type { AskAIResult }

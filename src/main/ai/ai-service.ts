@@ -1,7 +1,12 @@
+/** AI question service; composes active connections, optional untrusted Memory context, request budgets, cancellation, and provider connectors. */
 import type { AskAIInput } from '../../shared/contracts/ipc'
+import type { AskAIResult } from '../../shared/contracts/schemas/ai'
+import type { MemoryUseTrace } from '../../shared/domain/memory'
 import { CredentialStore } from '../storage/credential-store'
+import type { MemoryContextAssembler } from '../memory/memory-context-assembler'
 import { AIConnectionService } from './ai-connection-service'
 import { AIError } from './ai-errors'
+import type { AIRequest } from './ai-types'
 import { PromptBuilder } from './prompt-builder'
 import { ProviderRegistry } from './provider-registry'
 import { assertAIRequestBudget } from './request-budget'
@@ -13,10 +18,11 @@ export class AIService {
     private readonly connections: AIConnectionService,
     private readonly credentials: CredentialStore,
     private readonly promptBuilder: PromptBuilder,
-    private readonly registry: ProviderRegistry
+    private readonly registry: ProviderRegistry,
+    private readonly memoryContext?: MemoryContextAssembler
   ) {}
 
-  async ask(input: AskAIInput): Promise<string> {
+  async ask(input: AskAIInput): Promise<AskAIResult> {
     const requestId = input.requestId
     const controller = new AbortController()
     let timedOut = false
@@ -31,7 +37,7 @@ export class AIService {
         if (!connection.model?.trim() && !isLocalTransport(connection.transport)) {
           throw new AIError('MISSING_MODEL', 'Choose a model before asking a question.')
         }
-        const request = await this.promptBuilder.build(input)
+        const { request, memoryTrace } = await this.applyMemoryContext(await this.promptBuilder.build(input), input)
         assertAIRequestBudget(request)
         if (request.images.length > 0 && !connection.capabilities.vision) {
           throw new AIError('UNSUPPORTED_CAPABILITY', 'The active AI connection does not support image annotations. Switch to a connection that supports images.')
@@ -39,7 +45,7 @@ export class AIService {
         const connector = this.registry.get(connection.transport)
         const apiKey = isLocalTransport(connection.transport) ? undefined : await this.readApiKey(connection.id)
         const response = await connector.ask(request, { connection: { ...connection, timeoutMs: normalizeAIRequestTimeoutMs(connection.timeoutMs) }, apiKey, signal: controller.signal })
-        return response.text
+        return { answer: response.text, memoryTrace }
       } finally {
         clearTimeout(timeout)
       }
@@ -69,6 +75,15 @@ export class AIService {
       return await this.credentials.getAIKey(connectionId)
     } catch (error) {
       throw new AIError('MISSING_API_KEY', 'Configure an API key for the active AI connection before asking a question.', { cause: error })
+    }
+  }
+
+  private async applyMemoryContext(request: AIRequest, input: AskAIInput): Promise<{ request: AIRequest; memoryTrace?: MemoryUseTrace }> {
+    if (input.useMemory === false || !this.memoryContext) return { request }
+    const result = await this.memoryContext.assemble({ query: input.question })
+    return {
+      request: result.memoryText ? { ...request, memoryText: result.memoryText } : request,
+      memoryTrace: result.trace
     }
   }
 }

@@ -47,7 +47,7 @@ describe('AI runtime smoke with local mock API', () => {
 
       settings = await connections.setActiveConnection(saved.id)
       expect(settings.activeConnectionId).toBe(saved.id)
-      await expect(ai.ask({ regionId: 'region-1', question: 'Q', history: [] })).resolves.toBe('ASK_OK')
+      await expect(ai.ask({ regionId: 'region-1', question: 'Q', history: [] })).resolves.toEqual({ answer: 'ASK_OK' })
 
       const reloaded = new AIConnectionService(state.config, state.credentials, registry, new ModelDiscoveryService())
       saved = (await reloaded.getSettings()).connections[0]

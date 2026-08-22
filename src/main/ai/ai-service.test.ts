@@ -6,11 +6,12 @@ import { ProviderRegistry } from './provider-registry'
 import type { AIConnector } from './connectors/ai-connector'
 import type { AIConnectorContext, AIRequest, AIResponse } from './ai-types'
 import { AIService } from './ai-service'
+import type { MemoryContextAssembler } from '../memory/memory-context-assembler'
 
 const input = { regionId: 'region-1', question: 'Q', history: [], imageDataUrls: [] }
 const oneByOnePng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII='
 
-function makeService(options: { images?: boolean; vision?: boolean; key?: string; secondConnector?: boolean; local?: boolean; slow?: boolean } = {}) {
+function makeService(options: { images?: boolean; vision?: boolean; key?: string; secondConnector?: boolean; local?: boolean; slow?: boolean; memory?: MemoryContextAssembler } = {}) {
   const connection = {
     id: 'active-1',
     name: options.local ? 'Claude' : 'DeepSeek',
@@ -52,14 +53,14 @@ function makeService(options: { images?: boolean; vision?: boolean; key?: string
   } satisfies AIConnector
   registry.register(activeConnector)
   if (options.secondConnector) registry.register({ transport: 'openai-responses', ask: vi.fn().mockResolvedValue({ text: 'other' }) } satisfies AIConnector)
-  return { service: new AIService(connections, credentials, promptBuilder, registry), activeConnector, connections, credentials }
+  return { service: new AIService(connections, credentials, promptBuilder, registry, options.memory), activeConnector, connections, credentials, promptBuilder }
 }
 
 describe('AIService', () => {
   it('uses the active connection and selected connector', async () => {
     const { service, activeConnector } = makeService({ key: 'test-key-not-real' })
 
-    await expect(service.ask(input)).resolves.toBe('answer')
+    await expect(service.ask(input)).resolves.toEqual({ answer: 'answer' })
 
     expect(activeConnector.ask).toHaveBeenCalledOnce()
   })
@@ -87,7 +88,7 @@ describe('AIService', () => {
   it('uses local CLI connections without reading cloud credentials', async () => {
     const { service, activeConnector, credentials } = makeService({ local: true })
 
-    await expect(service.ask(input)).resolves.toBe('answer')
+    await expect(service.ask(input)).resolves.toEqual({ answer: 'answer' })
 
     expect(activeConnector.ask).toHaveBeenCalledOnce()
     expect(credentials.getAIKey).not.toHaveBeenCalled()
@@ -100,5 +101,25 @@ describe('AIService', () => {
     expect(service.cancel('missing')).toEqual({ cancelled: false })
     expect(service.cancel('request-1')).toEqual({ cancelled: true })
     await expect(promise).rejects.toMatchObject({ code: 'REQUEST_CANCELLED' })
+  })
+
+  it('injects recalled Memory as optional request context and returns a trace', async () => {
+    const memory = { assemble: vi.fn(async () => ({ memoryText: '[M1] User prefers concise answers.', trace: { status: 'used' as const, items: [{ factId: 'mem_123e4567-e89b-12d3-a456-426614174000', label: '[M1]', sourceId: 'brain_123e4567-e89b-12d3-a456-426614174000' }] } })) } as unknown as MemoryContextAssembler
+    const { service, activeConnector } = makeService({ key: 'test-key-not-real', memory })
+
+    await expect(service.ask(input)).resolves.toMatchObject({ answer: 'answer', memoryTrace: { status: 'used' } })
+
+    expect(activeConnector.ask).toHaveBeenCalledWith(expect.objectContaining({ memoryText: expect.stringContaining('[M1]') }), expect.any(Object))
+  })
+
+  it('fails open when Memory recall degrades and skips Memory when explicitly disabled', async () => {
+    const memory = { assemble: vi.fn(async () => ({ trace: { status: 'degraded' as const, items: [], degradedReason: 'stale index' } })) } as unknown as MemoryContextAssembler
+    const { service, activeConnector } = makeService({ key: 'test-key-not-real', memory })
+
+    await expect(service.ask(input)).resolves.toMatchObject({ answer: 'answer', memoryTrace: { status: 'degraded', degradedReason: 'stale index' } })
+    expect(activeConnector.ask).toHaveBeenLastCalledWith(expect.not.objectContaining({ memoryText: expect.anything() }), expect.any(Object))
+
+    await service.ask({ ...input, useMemory: false })
+    expect(memory.assemble).toHaveBeenCalledTimes(1)
   })
 })

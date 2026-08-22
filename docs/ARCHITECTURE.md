@@ -32,7 +32,7 @@ src/
     exa/                  isolated academic search, content extraction, and encrypted Exa settings
     ipc/                  one handler registrar per domain
     menu/                 native menu and renderer commands
-    memory/               Markdown canonical Memory store, scope routing, derived PGLite index, rebuild, and reconcile
+    memory/               Markdown canonical Memory store, optional AI context, derived PGLite index, background extraction jobs, rebuild, and reconcile
     notes/                Markdown projection
     shortcuts/            global accelerator lifecycle
     storage/              configuration, credentials, atomic repository, and lifecycle maintenance
@@ -70,7 +70,7 @@ src/
 - Zotero sync defaults and per-item overrides belong to `ConfigStore`; collection-tree projection remains a pure renderer mapping over Local API metadata.
 - Annotation chat is shared by screenshot and text annotations and therefore belongs to `features/chat`, not inside a specific editor implementation.
 - Exa remains outside the AI provider registry. `ExaService` is the only use-case facade for its fixed-origin client and separate encrypted settings, while renderer code sees only typed `window.knowex.exa` methods.
-- Memory backend services are composed in `createAppServices`, but Stage 2 keeps them main-process only. `MemoryMarkdownStore` writes canonical facts to managed Markdown fences, `PgliteMemoryIndex` is a derived projection under app `userData`, and no Memory IPC, renderer UI, Video integration, or AI prompt injection is registered yet.
+- Memory backend services are composed in `createAppServices`. `MemoryMarkdownStore` writes canonical facts to managed Markdown fences, `PgliteMemoryIndex` and the extraction job queue are derived state under app `userData`, and Stage 3 only adds optional AI context and backend extraction lifecycle. Memory UI/IPC and Video integration are not registered yet.
 
 ## Exa academic search foundation
 
@@ -103,6 +103,8 @@ AnnotationChat / useDocumentSession
     -> ProviderRegistry
     -> Provider connector
 ```
+
+When Memory is enabled and AI injection is enabled in settings, `AIService` asks `MemoryContextAssembler` to recall and pack relevant facts before the provider call. The packed text is placed in a separate untrusted Memory section; current annotation evidence and the current user question remain the authoritative prompt surface when facts conflict. `AIService.ask` returns answer text plus optional `MemoryUseTrace` metadata so later UI can show which facts were used without changing provider connectors into Memory-aware modules.
 
 `ConfigStore` migrates the legacy single OpenAI shape into `ai.version = 2` with `connections`, `activeConnectionId`, and `encryptedSecrets`. Legacy encrypted keys are moved as ciphertext and are not decrypted during migration.
 
@@ -150,7 +152,9 @@ app.getPath('temp')/knowex-ai-cli/<request-id>/
 
 Knowex does not use the source repository, PDF folder, workspace root, desktop, home directory, or renderer-provided arbitrary path as CLI `cwd`. The temporary directory is cleaned after success, error, timeout, or cancellation. CLI credentials remain owned by the CLI itself; Knowex detects executable paths and versions but does not read, copy, parse, or store Codex or Claude login tokens.
 
-CLI prompt serialization is handled by `cli-prompt-serializer.ts`. It writes fixed `KNOWEX_*` section boundaries for system instruction, annotation evidence, history, current question, and output requirements. The prompt tells the tool to return answer text only, not modify files, not execute code, not read unrelated directories, and not output ANSI control characters. Image capability is disabled for both local CLI presets until a concrete CLI version and invocation mode are verified to accept image file input. Image requests are blocked by `AIService` before connector invocation.
+CLI prompt serialization is handled by `cli-prompt-serializer.ts`. It writes fixed `KNOWEX_*` section boundaries for system instruction, annotation evidence, optional Memory context, history, current question, and output requirements. The prompt tells the tool to return answer text only, not modify files, not execute code, not read unrelated directories, and not output ANSI control characters. Image capability is disabled for both local CLI presets until a concrete CLI version and invocation mode are verified to accept image file input. Image requests are blocked by `AIService` before connector invocation.
+
+Background Memory extraction is opt-in. Region updates and Zotero imports may publish locator-only signals after persistence, but jobs are queued only when Memory is enabled, background extraction is enabled, the relevant source kind is enabled, extraction is not paused, and an explicit extraction connection is configured. Jobs store document id, region id, source id, prompt version, reason code, attempts, and content hash only. The processor rehydrates persisted Region text, verifies the workspace id and hash, validates candidate JSON, rejects unsafe or ungrounded output, de-duplicates against existing facts, and writes through `MemoryProtocolService` and the Markdown write coordinator. Backfill preview is read-only; explicit start queues eligible locator jobs.
 
 AI cancellation is request-id scoped. Renderer chat creates a request id, `ai:ask` stores an `AbortController` for that id, and `ai:cancel` aborts only that controller. Cloud connectors receive the signal for fetch cancellation; CLI connectors pass it to `SecureProcessRunner`, which terminates only the child process created for that request.
 
@@ -196,6 +200,6 @@ The JSON index is a rebuildable local index, now versioned with a stable `worksp
 
 ## Product boundary
 
-Included: paged and continuous reading, navigation and fuzzy search, themes, read-aloud, split view, static presentation conversion, screenshots, highlights, underlines, page notes, annotation-grounded chat, Markdown projection, Zotero metadata and annotation import, confirmed Zotero child-note export, optional academic-first Exa retrieval with temporary content inspection, and main-process Memory backend persistence that is not yet exposed to UI or AI prompts.
+Included: paged and continuous reading, navigation and fuzzy search, themes, read-aloud, split view, static presentation conversion, screenshots, highlights, underlines, page notes, annotation-grounded chat, Markdown projection, Zotero metadata and annotation import, confirmed Zotero child-note export, optional academic-first Exa retrieval with temporary content inspection, and main-process Memory backend persistence with optional AI context assembly and opt-in extraction jobs.
 
-Excluded: OCR, whole-document upload, RAG or vector indexing, Memory UI/IPC/AI injection in the current Stage 2 integration state, Exa-result persistence or AI summarization, direct Zotero database writes, mutation of embedded PDF annotations, cloud accounts, collaboration, and a second literature-management database.
+Excluded: OCR, whole-document upload, RAG or vector indexing, Memory renderer UI/IPC surfaces in the current Stage 3 integration state, Video integration, Exa-result persistence or AI summarization, direct Zotero database writes, mutation of embedded PDF annotations, cloud accounts, collaboration, and a second literature-management database.

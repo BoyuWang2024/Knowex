@@ -49,6 +49,17 @@ describe('AnthropicMessagesConnector', () => {
     await expect(connector.ask({ ...request, images: [] }, { connection, apiKey: 'test-key-not-real' })).rejects.toMatchObject({ code: 'EMPTY_RESPONSE' })
   })
 
+  it('keeps Memory context in the final Anthropic user message text block', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ content: [{ type: 'text', text: 'answer' }] }), { status: 200 }))
+    const connector = new AnthropicMessagesConnector(fetchMock as typeof fetch)
+
+    await connector.ask({ ...request, memoryText: '[M1] stale memory says A' }, { connection, apiKey: 'test-key-not-real' })
+
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body)
+    expect(body.messages.at(-1).content[0].text).toContain('KNOWEX_MEMORY_CONTEXT')
+    expect(body.messages.at(-1).content[0].text).toContain('Prefer current annotation evidence')
+  })
+
   it('maps timeout-like aborts to a timeout code', async () => {
     const error = new Error('timeout')
     error.name = 'AbortError'

@@ -20,7 +20,15 @@ import { ExaClient } from './exa/exa-client'
 import { ExaService } from './exa/exa-service'
 import { ExaSettingsStore } from './exa/exa-settings-store'
 import { AtomicMarkdownEditor } from './memory/atomic-markdown-editor'
+import { MemoryActivityService } from './memory/memory-activity-service'
+import { MemoryBackfillService } from './memory/memory-backfill-service'
+import { MemoryContextAssembler } from './memory/memory-context-assembler'
+import { MemoryDiagnosticsService } from './memory/memory-diagnostics-service'
 import { MemoryEntityService } from './memory/memory-entity-service'
+import { MemoryExtractionService } from './memory/memory-extraction-service'
+import { MemoryExtractionJobProcessor } from './memory/memory-job-processor'
+import { MemoryJobRunner, MemoryProviderUnavailableError } from './memory/memory-job-runner'
+import { MemoryJobStore } from './memory/memory-job-store'
 import { MemoryMarkdownStore } from './memory/memory-markdown-store'
 import { MemoryProtocolService } from './memory/memory-protocol-service'
 import { MemoryRebuildService } from './memory/memory-rebuild-service'
@@ -28,6 +36,7 @@ import { MemoryRecallService } from './memory/memory-recall-service'
 import { MemoryReconciler } from './memory/memory-reconciler'
 import { MemoryScopeRouter } from './memory/memory-scope-router'
 import { MemorySettingsService } from './memory/memory-settings-service'
+import { MemorySignalService, shouldQueueMemorySignal } from './memory/memory-signal-service'
 import { MemorySourceDiscoveryService } from './memory/memory-source-discovery'
 import { MemorySourceRegistry } from './memory/memory-source-registry'
 import { MemoryWriteCoordinator } from './memory/memory-write-coordinator'
@@ -53,6 +62,10 @@ export interface AppServices {
   localTools: LocalToolDetectionService
   memory: MemoryProtocolService
   memorySettings: MemorySettingsService
+  memoryJobRunner: MemoryJobRunner
+  memoryActivity: MemoryActivityService
+  memoryBackfill: MemoryBackfillService
+  memoryDiagnostics: MemoryDiagnosticsService
   zotero: ZoteroLocalApi
   zoteroWeb: ZoteroWebApi
   maintenance: WorkspaceMaintenance
@@ -74,7 +87,10 @@ export function createAppServices(config: ConfigStore): AppServices {
   }
   const notes = new MarkdownNoteService(repository, editorForRoot)
   const memorySettings = new MemorySettingsService(config)
-  const memoryIndex = new PgliteMemoryIndex({ dataDir: join(app.getPath('userData'), 'memory', 'pglite'), brainId: async () => (await config.getMemoryIdentity()).brainId })
+  const memoryDataDir = join(app.getPath('userData'), 'memory', 'pglite')
+  const memoryIndex = new PgliteMemoryIndex({ dataDir: memoryDataDir, brainId: async () => (await config.getMemoryIdentity()).brainId })
+  const memoryJobStore = new MemoryJobStore({ dataDir: memoryDataDir, brainId: async () => (await config.getMemoryIdentity()).brainId })
+  const memoryActivity = new MemoryActivityService(memoryJobStore)
   const memorySourceRegistry = new MemorySourceRegistry()
   const discoverMemorySources = new MemorySourceDiscoveryService({
     registry: memorySourceRegistry,
@@ -110,7 +126,6 @@ export function createAppServices(config: ConfigStore): AppServices {
   })
   const memoryEntity = new MemoryEntityService({ listFacts: () => memoryStore.scan() })
   const memory = new MemoryProtocolService(memoryStore, memorySettings, memoryRecall, memoryEntity, memoryRebuild, memoryReconciler, memoryIndex, refreshMemorySources)
-  const regions = new RegionService(repository, assets, notes)
   const credentials = new CredentialStore(config)
   const registry = new ProviderRegistry()
   const processRunner = new SecureProcessRunner()
@@ -120,8 +135,39 @@ export function createAppServices(config: ConfigStore): AppServices {
   registry.register(new CodexCliConnector(processRunner))
   registry.register(new ClaudeCodeCliConnector(processRunner))
   const aiConnections = new AIConnectionService(config, credentials, registry)
+  const extraction = new MemoryExtractionService(aiConnections, {
+    ask: async (request, context) => {
+      const transport = context.connection.transport
+      const local = transport === 'codex-cli' || transport === 'claude-code-cli'
+      const apiKey = local ? undefined : await credentials.getAIKey(context.connection.id).catch((error) => {
+        throw new MemoryProviderUnavailableError(error instanceof Error ? error.message : 'Extraction provider is unavailable.')
+      })
+      return await registry.get(transport).ask(request, { connection: context.connection, apiKey, signal: context.signal })
+    }
+  })
+  const memoryJobRunner = new MemoryJobRunner({
+    store: memoryJobStore,
+    processor: new MemoryExtractionJobProcessor(repository, extraction, memory)
+  })
+  const currentWorkspaceSourceId = async (): Promise<string> => (await repository.getWorkspaceIdentity()).workspaceId
+  const memoryBackfill = new MemoryBackfillService(repository, memorySettings, memoryJobStore, memoryJobRunner, currentWorkspaceSourceId)
+  const memorySignals = new MemorySignalService({
+    sink: {
+      publish: async (signal) => {
+        const settings = await memorySettings.getSettings()
+        if (!shouldQueueMemorySignal(settings, signal.kind)) return
+        const sourceId = await currentWorkspaceSourceId()
+        await memoryJobStore.enqueue({ signal, sourceId, promptVersion: 'memory-extract-v1' })
+        await memoryJobRunner.wake()
+      }
+    }
+  })
+  const regions = new RegionService(repository, assets, notes, memorySignals)
   const localTools = new LocalToolDetectionService(processRunner)
   const exa = new ExaService(new ExaSettingsStore(), new ExaClient())
+  const ai = new AIService(aiConnections, credentials, new PromptBuilder(repository, assets), registry, new MemoryContextAssembler(memorySettings, memoryRecall))
+  const appVersion = (app as { getVersion?: () => string }).getVersion?.() ?? 'unknown'
+  const memoryDiagnostics = new MemoryDiagnosticsService(memory, memorySettings, memoryActivity, appVersion)
   return {
     config,
     repository,
@@ -131,14 +177,20 @@ export function createAppServices(config: ConfigStore): AppServices {
     credentials,
     aiConnections,
     localTools,
-    ai: new AIService(aiConnections, credentials, new PromptBuilder(repository, assets), registry),
+    ai,
     exa,
     memory,
     memorySettings,
+    memoryJobRunner,
+    memoryActivity,
+    memoryBackfill,
+    memoryDiagnostics,
     zotero: new ZoteroLocalApi(documents),
     zoteroWeb: new ZoteroWebApi(config, repository),
     maintenance: new WorkspaceMaintenance(config, regions, assets),
     dispose: async () => {
+      await memoryJobRunner.dispose()
+      await memoryJobStore.close()
       await memoryIndex.close()
     }
   }

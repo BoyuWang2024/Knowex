@@ -30,7 +30,7 @@ import type {
   ZoteroSyncPreference,
   ZoteroWebSettingsPublic
 } from '../domain/models'
-import type { AskAIInput, CancelAIRequestInput, DeleteAIConnectionInput, DetectLocalToolsInput, DiscoverAIModelsInput, SaveAIConnectionInput, SaveAISettingsInput, SetActiveAIConnectionInput, TestAIConnectionInput, TestLocalToolInput, VerifyAIImageCapabilityInput, VerifyAITextCapabilityInput } from './schemas/ai'
+import type { AskAIInput, AskAIResult, CancelAIRequestInput, DeleteAIConnectionInput, DetectLocalToolsInput, DiscoverAIModelsInput, SaveAIConnectionInput, SaveAISettingsInput, SetActiveAIConnectionInput, TestAIConnectionInput, TestLocalToolInput, VerifyAIImageCapabilityInput, VerifyAITextCapabilityInput } from './schemas/ai'
 import type { CreateMarkupInput, CreateRegionInput, UpdateRegionInput } from './schemas/annotation'
 import type { GetExaContentInput, OpenExaSourceInput, SaveExaSettingsInput, SearchExaInput } from './schemas/exa'
 import type { SaveZoteroSettingsInput } from './schemas/zotero'
@@ -73,7 +73,7 @@ export interface KnowexApi {
     verifyImageCapability(input: VerifyAIImageCapabilityInput): Promise<CapabilityVerificationPublic>
     detectLocalTools(input?: DetectLocalToolsInput): Promise<LocalToolDetectionPublic[]>
     testLocalTool(input: TestLocalToolInput): Promise<LocalToolTestPublic>
-    ask(input: AskAIInput): Promise<string>
+    ask(input: AskAIInput): Promise<AskAIResult>
     cancel(requestId: CancelAIRequestInput['requestId']): Promise<{ cancelled: boolean }>
   }
   exa: {

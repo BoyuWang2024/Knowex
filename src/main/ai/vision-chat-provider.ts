@@ -1,3 +1,4 @@
+/** Legacy vision-chat adapter; unwraps the new AI result object for older internal callers while preserving AIService's trace-capable contract. */
 import type { AskAIInput } from '../../shared/contracts/ipc'
 import { AIService } from './ai-service'
 
@@ -11,7 +12,8 @@ export interface VisionChatProvider {
 export class OpenAIResponsesProvider implements VisionChatProvider {
   constructor(private readonly service: AIService) {}
 
-  ask(input: AskAIInput): Promise<string> {
-    return this.service.ask(input)
+  async ask(input: AskAIInput): Promise<string> {
+    const result = await this.service.ask(input)
+    return result.answer
   }
 }

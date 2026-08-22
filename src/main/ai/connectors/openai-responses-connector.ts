@@ -3,6 +3,7 @@ import { AIError, isAbortError, providerErrorFromStatus } from '../ai-errors'
 import type { CloudAIProvider } from '../../../shared/domain/models'
 import { assertResolvedEndpointPolicy, isLocalCompatibleServiceUrl } from '../endpoint-policy'
 import { resolveAIEndpoint } from '../endpoint-resolver'
+import { buildFinalUserPromptText } from '../prompt-sections'
 import type { AIConnector } from './ai-connector'
 
 interface OpenAIResponse {
@@ -90,8 +91,8 @@ function buildResponsesInput(request: AIRequest): Array<{ role: ResponseMessageR
       content: [{ type: message.role === 'assistant' ? 'output_text' : 'input_text', text: message.content }]
     }))
   const currentText = currentMessage?.role === 'user' && currentMessage.content.trim()
-    ? currentMessage.content
-    : request.evidenceText
+    ? buildFinalUserPromptText(request)
+    : buildFinalUserPromptText({ ...request, messages: [] })
   const currentContent: Array<Record<string, string>> = [{ type: 'input_text', text: currentText }]
   for (const image of request.images) {
     currentContent.push({ type: 'input_image', image_url: image.dataUrl, detail: 'high' })

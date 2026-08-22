@@ -161,6 +161,10 @@ app.whenReady().then(async () => {
 
   const services = registerIpcHandlers({ config, onLanguageChanged: applyLanguage, onAppSettingsChanged: applyAppSettings })
   await services.maintenance.start()
+  const memorySettings = await services.memorySettings.getSettings().catch(() => undefined)
+  if (memorySettings?.enabled && memorySettings.backgroundExtraction.enabled && !memorySettings.backgroundExtraction.paused && memorySettings.extractionConnectionId) {
+    await services.memoryJobRunner.start().catch((error) => console.warn('Memory extraction startup disabled:', error))
+  }
   openWindow()
   clipboardImages.start()
   const appSettings = await config.getAppSettings()

@@ -17,11 +17,15 @@ Text annotation requests may send the selected text, annotation note, page numbe
 
 Screenshot annotation requests additionally send the current screenshot and PNG images the user explicitly attached.
 
+If Memory and AI injection are both enabled, AI requests may also include a bounded, recalled Memory context section with fact labels. Memory context is treated as untrusted user-controllable context and is separated from annotation evidence in the provider prompt.
+
+Background Memory extraction is disabled by default. When explicitly enabled with a configured extraction connection, it sends bounded persisted annotation, saved conversation, or Zotero-import text to the selected AI connection for strict JSON candidate extraction. The extraction queue stores only locators and hashes, not source text or provider responses.
+
 Knowex does not automatically send the whole PDF, other workspace files, the Zotero database, raw config files, or API keys to the renderer.
 
 ## Custom endpoints and relays
 
-Custom and relay endpoints receive the API key, annotation text, screenshots, current question, and chat history. Official provider presets are limited to their official API origins; third-party relays must be configured as Custom connections so this risk is explicit.
+Custom and relay endpoints receive the API key, annotation text, screenshots, current question, chat history, and optional Memory context or extraction source text when the corresponding Memory features are enabled. Official provider presets are limited to their official API origins; third-party relays must be configured as Custom connections so this risk is explicit.
 
 Remote custom endpoints must use HTTPS and may not target localhost, private networks, link-local, multicast, unspecified, or cloud metadata addresses. Local OpenAI-compatible services must use the explicit localhost HTTP compatible-service path.
 
