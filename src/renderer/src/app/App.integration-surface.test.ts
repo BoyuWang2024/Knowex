@@ -4,6 +4,8 @@ import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 const appSource = readFileSync(resolve('src/renderer/src/app/App.tsx'), 'utf8')
+const regionPanelSource = readFileSync(resolve('src/renderer/src/features/annotations/RegionPanel.tsx'), 'utf8')
+const rememberDialogSource = readFileSync(resolve('src/renderer/src/features/memory/RememberDialog.tsx'), 'utf8')
 
 describe('App product convergence surface', () => {
   it('keeps Memory as a global surface while content mode remains Documents or Video only', () => {
@@ -36,5 +38,19 @@ describe('App product convergence surface', () => {
     expect(appSource).toContain('onSelect: showZoteroInDocuments')
     expect(appSource).toContain("onConfirm={(options) => { setContentMode('documents'); void zotero.open(options) }}")
     expect(appSource).toContain("onOpen={(attachment) => { setContentMode('documents'); void zotero.prepare(attachment) }}")
+  })
+
+  it('preserves the donor Evidence to Remember action on selected annotations', () => {
+    expect(regionPanelSource).toContain('RememberDialog')
+    expect(regionPanelSource).toContain('memoryText.rememberThis')
+    expect(regionPanelSource).toContain('disabled={busy || !memoryEnabled}')
+    expect(regionPanelSource).toContain('documentId={active.asset.anchor.documentId}')
+    expect(regionPanelSource).toContain('regionId={active.note.id}')
+    expect(appSource).toContain('memoryEnabled={memory.settings.enabled}')
+    expect(appSource).toContain('onMemoryChanged={() => void memory.refresh()}')
+    expect(appSource).toContain('onMemoryError={showError}')
+    expect(rememberDialogSource).toContain('window.knowex.memory.remember')
+    expect(rememberDialogSource).not.toContain('id:')
+    expect(rememberDialogSource).not.toContain('provenance:')
   })
 })

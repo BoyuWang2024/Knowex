@@ -21,6 +21,8 @@ Video Ask requests may send the active YouTube video id, canonical URL, title, t
 
 If Memory and AI injection are both enabled, AI requests may also include a bounded, recalled Memory context section with fact labels. Memory context is treated as untrusted user-controllable context and is separated from annotation evidence in the provider prompt.
 
+Manual annotation-to-Memory capture writes to local Markdown through `memory:remember`; it does not call an AI provider.
+
 Background Memory extraction is disabled by default. When explicitly enabled with a configured extraction connection, it sends bounded persisted annotation, saved conversation, or Zotero-import text to the selected AI connection for strict JSON candidate extraction. The extraction queue stores only locators and hashes, not source text or provider responses.
 
 Knowex does not automatically send the whole PDF, other workspace files, the Zotero database, raw config files, or API keys to the renderer.

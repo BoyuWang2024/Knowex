@@ -1,4 +1,4 @@
-/** Backend-only Memory command facade; IPC, renderer controls, and AI extraction are intentionally wired later. */
+/** Backend Memory command facade; callers reach it only through typed IPC, AI context assembly, or background extraction services. */
 import type { CorrectMemoryInput, ForgetMemoryInput, GetMemoryFactInput, MemoryEntityInput, MemoryEntityResult, MemoryFact, MemoryMutationResult, MemoryRecallInput, MemoryRecallResult, MemoryStatusResult, PurgeMemoryInput, RememberMemoryInput, UpdateMemoryNotabilityInput } from '../../shared/domain/memory'
 import type { MemoryEntityService } from './memory-entity-service'
 import type { MemoryIndexPort } from './memory-index'
