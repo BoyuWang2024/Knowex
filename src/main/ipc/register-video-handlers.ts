@@ -1,0 +1,28 @@
+/** Video IPC registrar; validates renderer input, trusts only app frames, and delegates all work to VideoService. */
+import { z } from 'zod'
+import { askVideoInputSchema, captureVideoFrameInputSchema, importTranscriptInputSchema, openVideoInputSchema, updateVideoKnowledgeInputSchema, updateVideoPositionInputSchema } from '../../shared/contracts/ipc'
+import { IPC_CHANNELS } from '../../shared/contracts/channels'
+import type { AppServices } from '../app-services'
+import { registerTrustedHandler } from './trusted-ipc-sender'
+
+export function registerVideoHandlers({ video }: AppServices): void {
+  registerTrustedHandler(IPC_CHANNELS.videoOpen, (_, input: unknown) => video.open(openVideoInputSchema.parse(input)))
+  registerTrustedHandler(IPC_CHANNELS.videoList, () => video.list())
+  registerTrustedHandler(IPC_CHANNELS.videoUpdatePosition, (_, input: unknown) => video.updatePosition(updateVideoPositionInputSchema.parse(input)))
+  registerTrustedHandler(IPC_CHANNELS.videoCaptureFrame, (event, input: unknown) => video.captureFrame(event.sender, captureVideoFrameInputSchema.parse(input)))
+  registerTrustedHandler(IPC_CHANNELS.videoAsk, (_, input: unknown) => video.ask(askVideoInputSchema.parse(input)))
+  registerTrustedHandler(IPC_CHANNELS.videoCancelAsk, (_, input: unknown) => {
+    const { requestId } = z.object({ requestId: z.string().trim().min(1).max(120) }).parse(input)
+    return video.cancel(requestId)
+  })
+  registerTrustedHandler(IPC_CHANNELS.videoKnowledgeList, (_, videoId: unknown) => video.listKnowledge(z.string().trim().min(11).max(32).parse(videoId)))
+  registerTrustedHandler(IPC_CHANNELS.videoKnowledgeUpdate, (_, input: unknown) => video.updateKnowledge(updateVideoKnowledgeInputSchema.parse(input)))
+  registerTrustedHandler(IPC_CHANNELS.videoTranscriptImport, (_, input: unknown) => video.importTranscript(importTranscriptInputSchema.parse(input)))
+  registerTrustedHandler(IPC_CHANNELS.videoTranscriptWindow, (_, input: unknown) => {
+    const parsed = z.object({
+      videoId: z.string().trim().min(11).max(32),
+      timestampSeconds: z.number().min(0).max(24 * 60 * 60)
+    }).parse(input)
+    return video.transcriptWindow(parsed.videoId, parsed.timestampSeconds)
+  })
+}

@@ -1,6 +1,7 @@
 /** AI question service; composes active connections, optional untrusted Memory context, request budgets, cancellation, and provider connectors. */
-import type { AskAIInput } from '../../shared/contracts/ipc'
+import type { AskAIInput, AskVideoInput } from '../../shared/contracts/ipc'
 import type { AskAIResult } from '../../shared/contracts/schemas/ai'
+import type { VideoRecord } from '../../shared/domain/models'
 import type { MemoryUseTrace } from '../../shared/domain/memory'
 import { CredentialStore } from '../storage/credential-store'
 import type { MemoryContextAssembler } from '../memory/memory-context-assembler'
@@ -23,7 +24,22 @@ export class AIService {
   ) {}
 
   async ask(input: AskAIInput): Promise<AskAIResult> {
-    const requestId = input.requestId
+    return this.execute(input.requestId, () => this.promptBuilder.build(input), input.question, input.useMemory !== false)
+  }
+
+  async askVideo(input: AskVideoInput, video: VideoRecord, imageAssetPath?: string): Promise<AskAIResult> {
+    return this.execute(input.requestId, () => this.promptBuilder.buildVideo(input, video, imageAssetPath), input.question, true)
+  }
+
+  cancel(requestId: string): { cancelled: boolean } {
+    const controller = this.activeRequests.get(requestId)
+    if (!controller) return { cancelled: false }
+    controller.abort(new AIError('REQUEST_CANCELLED', 'The AI request was cancelled.'))
+    this.activeRequests.delete(requestId)
+    return { cancelled: true }
+  }
+
+  private async execute(requestId: string | undefined, buildRequest: () => Promise<AIRequest>, query: string, useMemory: boolean): Promise<AskAIResult> {
     const controller = new AbortController()
     let timedOut = false
     if (requestId) this.activeRequests.set(requestId, controller)
@@ -37,7 +53,7 @@ export class AIService {
         if (!connection.model?.trim() && !isLocalTransport(connection.transport)) {
           throw new AIError('MISSING_MODEL', 'Choose a model before asking a question.')
         }
-        const { request, memoryTrace } = await this.applyMemoryContext(await this.promptBuilder.build(input), input)
+        const { request, memoryTrace } = await this.applyMemoryContext(await buildRequest(), query, useMemory)
         assertAIRequestBudget(request)
         if (request.images.length > 0 && !connection.capabilities.vision) {
           throw new AIError('UNSUPPORTED_CAPABILITY', 'The active AI connection does not support image annotations. Switch to a connection that supports images.')
@@ -62,14 +78,6 @@ export class AIService {
     }
   }
 
-  cancel(requestId: string): { cancelled: boolean } {
-    const controller = this.activeRequests.get(requestId)
-    if (!controller) return { cancelled: false }
-    controller.abort(new AIError('REQUEST_CANCELLED', 'The AI request was cancelled.'))
-    this.activeRequests.delete(requestId)
-    return { cancelled: true }
-  }
-
   private async readApiKey(connectionId: string): Promise<string> {
     try {
       return await this.credentials.getAIKey(connectionId)
@@ -78,9 +86,9 @@ export class AIService {
     }
   }
 
-  private async applyMemoryContext(request: AIRequest, input: AskAIInput): Promise<{ request: AIRequest; memoryTrace?: MemoryUseTrace }> {
-    if (input.useMemory === false || !this.memoryContext) return { request }
-    const result = await this.memoryContext.assemble({ query: input.question })
+  private async applyMemoryContext(request: AIRequest, query: string, useMemory: boolean): Promise<{ request: AIRequest; memoryTrace?: MemoryUseTrace }> {
+    if (!useMemory || !this.memoryContext) return { request }
+    const result = await this.memoryContext.assemble({ query })
     return {
       request: result.memoryText ? { ...request, memoryText: result.memoryText } : request,
       memoryTrace: result.trace

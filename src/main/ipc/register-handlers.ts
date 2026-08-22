@@ -6,6 +6,7 @@ import { registerDocumentHandlers } from './register-document-handlers'
 import { registerExaHandlers } from './register-exa-handlers'
 import { registerRegionHandlers } from './register-region-handlers'
 import { registerSettingsHandlers } from './register-settings-handlers'
+import { registerVideoHandlers } from './register-video-handlers'
 import { registerWorkspaceHandlers } from './register-workspace-handlers'
 import { registerZoteroHandlers } from './register-zotero-handlers'
 
@@ -21,6 +22,7 @@ export function registerIpcHandlers({ config, onLanguageChanged, onAppSettingsCh
   registerDocumentHandlers(services)
   registerExaHandlers(services)
   registerRegionHandlers(services)
+  registerVideoHandlers(services)
   registerSettingsHandlers(services, onLanguageChanged, onAppSettingsChanged)
   registerZoteroHandlers(services)
   return services

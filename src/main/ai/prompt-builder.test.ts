@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import type { RegionRecord } from '../../shared/domain/models'
+import type { RegionRecord, VideoRecord } from '../../shared/domain/models'
 import type { LocalAssetStore } from '../assets/local-asset-store'
 import type { WorkspaceRepository } from '../storage/workspace-repository'
 import { PromptBuilder } from './prompt-builder'
@@ -91,5 +91,40 @@ describe('PromptBuilder', () => {
     })
 
     expect(request.images.map((image) => image.dataUrl)).toEqual([extra])
+  })
+
+  it('builds Video evidence without duplicating history into the evidence field', async () => {
+    const video: VideoRecord = {
+      id: 'video-dQw4w9WgXcQ',
+      platform: 'youtube',
+      videoId: 'dQw4w9WgXcQ',
+      title: 'Lecture clip',
+      sourceUrl: 'https://youtu.be/dQw4w9WgXcQ',
+      canonicalUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+      lastPositionSeconds: 0,
+      createdAt: '2026-07-24T00:00:00.000Z',
+      openedAt: '2026-07-24T00:00:00.000Z'
+    }
+
+    const request = await makeBuilder(region('highlight')).buildVideo({
+      videoId: video.videoId,
+      question: 'What is the key step?',
+      timestampSeconds: 75,
+      transcriptText: 'Local transcript context.',
+      ocrText: 'Formula text.',
+      includeImage: true,
+      imageDataUrl: png,
+      history: [{ role: 'user', content: 'Older question' }]
+    }, video, 'assets/video-captures/dQw4w9WgXcQ/2026-07-24/frame.png')
+
+    expect(request.evidenceText).toContain('Video title: Lecture clip')
+    expect(request.evidenceText).toContain('Timestamp: 1:15 (75s)')
+    expect(request.evidenceText).toContain('Local transcript context.')
+    expect(request.evidenceText).not.toContain('Older question')
+    expect(request.messages.map((message) => message.content)).toEqual([
+      'Older question',
+      expect.stringContaining('Current question: What is the key step?')
+    ])
+    expect(request.images).toEqual([{ mimeType: 'image/png', dataUrl: png }])
   })
 })

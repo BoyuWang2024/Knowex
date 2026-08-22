@@ -36,6 +36,7 @@ src/
     notes/                Markdown projection
     shortcuts/            global accelerator lifecycle
     storage/              configuration, credentials, atomic repository, and lifecycle maintenance
+    video/                YouTube record persistence, transcript windows, frame capture, Video Markdown notes, and Video Ask backend orchestration
     zotero/               local transport, field mapping, import, and Web API export
   preload/                narrow context-isolated bridge
   renderer/src/
@@ -70,7 +71,8 @@ src/
 - Zotero sync defaults and per-item overrides belong to `ConfigStore`; collection-tree projection remains a pure renderer mapping over Local API metadata.
 - Annotation chat is shared by screenshot and text annotations and therefore belongs to `features/chat`, not inside a specific editor implementation.
 - Exa remains outside the AI provider registry. `ExaService` is the only use-case facade for its fixed-origin client and separate encrypted settings, while renderer code sees only typed `window.knowex.exa` methods.
-- Memory backend services are composed in `createAppServices`. `MemoryMarkdownStore` writes canonical facts to managed Markdown fences, `PgliteMemoryIndex` and the extraction job queue are derived state under app `userData`, and Stage 3 only adds optional AI context and backend extraction lifecycle. Memory UI/IPC and Video integration are not registered yet.
+- Memory backend services are composed in `createAppServices`. `MemoryMarkdownStore` writes canonical facts to managed Markdown fences, `PgliteMemoryIndex` and the extraction job queue are derived state under app `userData`, and Stage 3 adds optional AI context and backend extraction lifecycle. Memory UI/IPC surfaces are not registered yet.
+- Video backend services are composed in `createAppServices` and exposed through additive `video:*` IPC contracts. `VideoService` accepts only validated YouTube records, writes frame evidence under the workspace, projects Video knowledge into `notes/videos/`, and delegates Video Ask to the existing `AIService` so provider selection, credentials, cancellation, image capability checks, and optional Memory context stay in one AI runtime. Final renderer composition is intentionally deferred.
 
 ## Exa academic search foundation
 
@@ -188,18 +190,20 @@ Before sending a question, `AIService` checks whether the active request include
 ```text
 Workspace/
   assets/regions/YYYY-MM-DD/<asset-id>.png
+  assets/video-captures/<video-id>/YYYY-MM-DD/<capture-id>.png
   memory/workspace.md
   notes/<document-id>.md
+  notes/videos/<video-id>.md
   notes/Zotero/<collection path>/<document-id>.md
   .knowex/index.json
   .knowex/tmp/
   .knowex/imports/*.pdf
 ```
 
-The JSON index is a rebuildable local index, now versioned with a stable `workspaceId`, and contains the 30-day annotation Trash. Markdown and PNG files are the portable record. `memory/workspace.md` stores workspace-level Memory facts; document-level Memory facts share the document Markdown through a separate Memory managed fence, while annotation projection only owns `KNOWEX:REGIONS`. Highlights and underlines retain selected text and normalized rectangles; positioned notes retain a normalized point. Capture bytes are staged atomically through `.knowex/tmp` and can be cleared on exit. Knowex does not modify the source PDF.
+The JSON index is a rebuildable local index, now versioned with a stable `workspaceId`, and contains the 30-day annotation Trash plus additive Video records, transcript segments, and Video knowledge item locators. Markdown and PNG files are the portable record. `memory/workspace.md` stores workspace-level Memory facts; document-level Memory facts share the document Markdown through a separate Memory managed fence, while annotation projection only owns `KNOWEX:REGIONS`. Video knowledge is projected into `notes/videos/<video-id>.md` with a separate `KNOWEX:VIDEO` managed section. Highlights and underlines retain selected text and normalized rectangles; positioned notes retain a normalized point. Capture bytes are staged atomically through `.knowex/tmp` and can be cleared on exit. Knowex does not modify the source PDF.
 
 ## Product boundary
 
-Included: paged and continuous reading, navigation and fuzzy search, themes, read-aloud, split view, static presentation conversion, screenshots, highlights, underlines, page notes, annotation-grounded chat, Markdown projection, Zotero metadata and annotation import, confirmed Zotero child-note export, optional academic-first Exa retrieval with temporary content inspection, and main-process Memory backend persistence with optional AI context assembly and opt-in extraction jobs.
+Included: paged and continuous reading, navigation and fuzzy search, themes, read-aloud, split view, static presentation conversion, screenshots, highlights, underlines, page notes, annotation-grounded chat, Markdown projection, Zotero metadata and annotation import, confirmed Zotero child-note export, optional academic-first Exa retrieval with temporary content inspection, main-process Memory backend persistence with optional AI context assembly and opt-in extraction jobs, and main-process Video backend contracts for YouTube records, transcripts, frame evidence, Video Markdown notes, and Video Ask.
 
-Excluded: OCR, whole-document upload, RAG or vector indexing, Memory renderer UI/IPC surfaces in the current Stage 3 integration state, Video integration, Exa-result persistence or AI summarization, direct Zotero database writes, mutation of embedded PDF annotations, cloud accounts, collaboration, and a second literature-management database.
+Excluded: OCR, whole-document upload, RAG or vector indexing, Memory renderer UI/IPC surfaces, final Video renderer composition in the current Stage 4 integration state, Exa-result persistence or AI summarization, direct Zotero database writes, mutation of embedded PDF annotations, cloud accounts, collaboration, and a second literature-management database.

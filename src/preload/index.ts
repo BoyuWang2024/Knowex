@@ -26,6 +26,18 @@ const api: KnowexApi = {
     restore: (regionId) => ipcRenderer.invoke(IPC_CHANNELS.regionRestore, regionId),
     purge: (regionId) => ipcRenderer.invoke(IPC_CHANNELS.regionPurge, regionId)
   },
+  video: {
+    open: (input) => ipcRenderer.invoke(IPC_CHANNELS.videoOpen, input),
+    list: () => ipcRenderer.invoke(IPC_CHANNELS.videoList),
+    updatePosition: (input) => ipcRenderer.invoke(IPC_CHANNELS.videoUpdatePosition, input),
+    captureFrame: (input) => ipcRenderer.invoke(IPC_CHANNELS.videoCaptureFrame, input),
+    ask: (input) => ipcRenderer.invoke(IPC_CHANNELS.videoAsk, input),
+    cancel: (requestId) => ipcRenderer.invoke(IPC_CHANNELS.videoCancelAsk, { requestId }),
+    listKnowledge: (videoId) => ipcRenderer.invoke(IPC_CHANNELS.videoKnowledgeList, videoId),
+    updateKnowledge: (input) => ipcRenderer.invoke(IPC_CHANNELS.videoKnowledgeUpdate, input),
+    importTranscript: (input) => ipcRenderer.invoke(IPC_CHANNELS.videoTranscriptImport, input),
+    transcriptWindow: (input) => ipcRenderer.invoke(IPC_CHANNELS.videoTranscriptWindow, input)
+  },
   ai: {
     getSettings: () => ipcRenderer.invoke(IPC_CHANNELS.aiGetSettings),
     listConnections: () => ipcRenderer.invoke(IPC_CHANNELS.aiGetSettings).then((settings) => settings.connections),

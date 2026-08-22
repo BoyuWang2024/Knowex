@@ -29,7 +29,7 @@ Knowex 不替代 Zotero，不自动上传整篇文档，不执行 OCR，也不�
 - JSON 索引管理文档、批注和回收站状态；
 - 工作区可以直接复制、备份和迁移；
 - 索引和笔记采用临时文件加原子替换，降低写入中断造成损坏的风险。
-- 当前整合分支已经包含主进程 Memory 后端基础：Memory facts 以 Markdown 为权威来源，PGLite 只作为可删除、可重建的派生索引；AI 可选注入和后台提取后端已经接入，但对应 Memory UI/IPC 与 Video 尚未开放。
+- 当前整合分支已经包含主进程 Memory 后端基础：Memory facts 以 Markdown 为权威来源，PGLite 只作为可删除、可重建的派生索引；AI 可选注入和后台提取后端已经接入。Video 后端与 IPC 契约已经恢复到主进程层，可记录 YouTube、字幕、截图证据和 Video Ask 结果；最终 Video 界面入口仍留到后续整合阶段。
 
 ### AI 只处理用户明确提交的证据
 
@@ -247,8 +247,10 @@ Knowex 通过 `http://localhost:23119/api/` 检查 Zotero Local API。`403 Forbi
 ```text
 Workspace/
 ├─ assets/regions/YYYY-MM-DD/<asset-id>.png
+├─ assets/video-captures/<video-id>/YYYY-MM-DD/<capture-id>.png
 ├─ memory/workspace.md
 ├─ notes/<document-id>.md
+├─ notes/videos/<video-id>.md
 ├─ notes/Zotero/<collection path>/<document-id>.md
 └─ .knowex/
    ├─ index.json
@@ -259,6 +261,8 @@ Workspace/
 - `notes/`：面向用户的 Markdown 笔记；
 - `memory/workspace.md`：工作区级 Memory facts 的 canonical Markdown；文档级 facts 会写入对应文档 Markdown 的独立 managed fence；
 - `assets/regions/`：截图证据；
+- `assets/video-captures/`：Video Ask 显式截图证据，经过 `.knowex/tmp` 原子暂存后写入；
+- `notes/videos/`：Video knowledge 的 Markdown 投影，使用独立 `KNOWEX:VIDEO` managed section；
 - `.knowex/index.json`：可重建的本地索引、稳定 `workspaceId` 和回收站元数据；
 - `.knowex/imports/`：从 Zotero 导入的 PDF 副本，以及演示文稿的转换结果；
 - `.knowex/tmp/`：截图等临时文件的原子写入暂存区。
@@ -361,6 +365,7 @@ Knowex/
 │  │  ├─ notes/          # Markdown 投影
 │  │  ├─ shortcuts/      # 全局截图快捷键生命周期
 │  │  ├─ storage/        # 配置、凭据、工作区索引和维护
+│  │  ├─ video/          # YouTube 记录、字幕窗口、截图证据、Video Markdown 和 Video Ask 后端
 │  │  └─ zotero/         # Local API、数据映射、导入和 Web API 导出
 │  ├─ preload/           # 最小化 contextBridge，不承载业务逻辑
 │  ├─ renderer/src/
@@ -393,6 +398,7 @@ Knowex/
 - `src/main/ai/` 通过 Provider Registry 和不同 connector 隔离云端协议与本地 CLI。
 - `src/main/exa/` 是独立检索边界，不进入 AI Provider Registry；其他模块只使用经过映射的公开来源 DTO。
 - `src/main/memory/` 在主进程内维护 Memory 后端；Markdown 是事实权威来源，PGLite 只做派生检索投影和后台 extraction job 队列，AI 注入通过独立 context assembler 接入，当前尚未暴露 Memory renderer/IPC 能力。
+- `src/main/video/` 在主进程内维护 Video 后端；YouTube URL、截图 ROI、字幕窗口和 Video Ask 通过 shared schemas 校验，AI 调用复用现有 `AIService`，当前尚未接入最终 App UI。
 - `src/main/zotero/` 将 HTTP、纯数据映射、导入流程和显式写回拆分为独立职责。
 - `scripts/environment-utils.mjs` 是维护脚本的统一环境规则来源，避免配置、诊断和 Electron 修复产生版本分叉。
 

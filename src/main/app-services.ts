@@ -46,6 +46,7 @@ import { ConfigStore } from './storage/config-store'
 import { CredentialStore } from './storage/credential-store'
 import { WorkspaceMaintenance } from './storage/workspace-maintenance'
 import { WorkspaceRepository } from './storage/workspace-repository'
+import { VideoService } from './video/video-service'
 import { ZoteroLocalApi } from './zotero/zotero-local-api'
 import { ZoteroWebApi } from './zotero/zotero-web-api'
 
@@ -58,6 +59,7 @@ export interface AppServices {
   credentials: CredentialStore
   aiConnections: AIConnectionService
   ai: AIService
+  video: VideoService
   exa: ExaService
   localTools: LocalToolDetectionService
   memory: MemoryProtocolService
@@ -178,6 +180,7 @@ export function createAppServices(config: ConfigStore): AppServices {
     aiConnections,
     localTools,
     ai,
+    video: new VideoService(repository, ai),
     exa,
     memory,
     memorySettings,

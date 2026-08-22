@@ -16,7 +16,12 @@ import type {
   OnboardingStatus,
   OpenDocumentResult,
   RegionRecord,
+  AskVideoResult,
+  CapturedFrame,
   TrashedRegionRecord,
+  TranscriptSegment,
+  VideoKnowledgeItem,
+  VideoRecord,
   WorkspacePaths,
   WorkspaceStatus,
   LocalToolDetectionPublic,
@@ -35,6 +40,7 @@ import type { CreateMarkupInput, CreateRegionInput, UpdateRegionInput } from './
 import type { GetExaContentInput, OpenExaSourceInput, SaveExaSettingsInput, SearchExaInput } from './schemas/exa'
 import type { SaveZoteroSettingsInput } from './schemas/zotero'
 import type { SaveAppSettingsInput } from './schemas/settings'
+import type { AskVideoInput, CaptureVideoFrameInput, ImportTranscriptInput, OpenVideoInput, UpdateVideoKnowledgeInput, UpdateVideoPositionInput } from './schemas/video'
 
 export interface KnowexApi {
   workspace: {
@@ -58,6 +64,18 @@ export interface KnowexApi {
     listTrash(documentId?: string): Promise<TrashedRegionRecord[]>
     restore(regionId: string): Promise<RegionRecord>
     purge(regionId: string): Promise<void>
+  }
+  video: {
+    open(input: OpenVideoInput): Promise<VideoRecord>
+    list(): Promise<VideoRecord[]>
+    updatePosition(input: UpdateVideoPositionInput): Promise<VideoRecord>
+    captureFrame(input: CaptureVideoFrameInput): Promise<CapturedFrame>
+    ask(input: AskVideoInput): Promise<AskVideoResult>
+    cancel(requestId: CancelAIRequestInput['requestId']): Promise<{ cancelled: boolean }>
+    listKnowledge(videoId: string): Promise<VideoKnowledgeItem[]>
+    updateKnowledge(input: UpdateVideoKnowledgeInput): Promise<VideoKnowledgeItem>
+    importTranscript(input: ImportTranscriptInput): Promise<number>
+    transcriptWindow(input: { videoId: string; timestampSeconds: number }): Promise<TranscriptSegment[]>
   }
   ai: {
     getSettings(): Promise<AISettingsPublic>

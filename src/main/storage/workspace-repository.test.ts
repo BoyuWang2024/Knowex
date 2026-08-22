@@ -3,7 +3,7 @@ import { access, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promise
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import type { RegionRecord } from '../../shared/domain/models'
+import type { RegionRecord, VideoKnowledgeItem, VideoRecord } from '../../shared/domain/models'
 import { LocalAssetStore } from '../assets/local-asset-store'
 import type { ConfigStore } from './config-store'
 import { WorkspaceRepository } from './workspace-repository'
@@ -52,6 +52,17 @@ afterEach(async () => {
 })
 
 describe('workspace lifecycle', () => {
+  it('initializes additive Video defaults in new workspaces', async () => {
+    const { path } = await makeRepository()
+    const created = await readRawIndex(path)
+
+    expect(created.videos).toEqual([])
+    expect(created.videoKnowledgeItems).toEqual([])
+    expect(created.transcriptSegments).toEqual([])
+    await expect(access(join(path, 'assets', 'video-captures'))).resolves.toBeUndefined()
+    await expect(access(join(path, 'notes', 'videos'))).resolves.toBeUndefined()
+  })
+
   it('keeps deleted annotations restorable until the retention period expires', async () => {
     const { repository } = await makeRepository()
     await repository.addRegion(region('note-1'))
@@ -114,9 +125,52 @@ describe('workspace lifecycle', () => {
     expect(migrated.documents).toEqual([legacyDocument])
     expect(migrated.regions).toEqual([legacyRegion])
     expect(migrated.trash).toEqual([legacyTrash])
+    expect(migrated.videos).toEqual([])
+    expect(migrated.videoKnowledgeItems).toEqual([])
+    expect(migrated.transcriptSegments).toEqual([])
 
     const reopened = new WorkspaceRepository({ getWorkspacePath: async () => path } as unknown as ConfigStore)
     expect((await reopened.getWorkspaceIdentity()).workspaceId).toBe(firstIdentity.workspaceId)
+  })
+
+  it('preserves donor-era Video arrays while migrating v1 workspace identity', async () => {
+    const video: VideoRecord = {
+      id: 'video-dQw4w9WgXcQ',
+      platform: 'youtube',
+      videoId: 'dQw4w9WgXcQ',
+      title: 'Legacy video',
+      sourceUrl: 'https://youtu.be/dQw4w9WgXcQ',
+      canonicalUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+      lastPositionSeconds: 12,
+      createdAt: '2026-07-23T00:00:00.000Z',
+      openedAt: '2026-07-24T00:00:00.000Z'
+    }
+    const item: VideoKnowledgeItem = {
+      id: 'vk-legacy',
+      videoId: video.videoId,
+      timestampSeconds: 12,
+      question: 'What happens here?',
+      answer: 'A persisted answer.',
+      status: 'unresolved',
+      important: false,
+      createdAt: '2026-07-24T00:00:00.000Z',
+      updatedAt: '2026-07-24T00:00:00.000Z'
+    }
+    const { repository } = await makeRepositoryWithIndex({
+      version: 1,
+      documents: [],
+      regions: [],
+      videos: [video],
+      videoKnowledgeItems: [item],
+      transcriptSegments: [{ videoId: video.videoId, startTimeSeconds: 10, endTimeSeconds: 14, text: 'Legacy transcript.' }],
+      updatedAt: '2026-07-23T00:00:00.000Z'
+    })
+
+    const index = await repository.readIndex()
+    expect(index.version).toBe(2)
+    expect(index.videos).toEqual([video])
+    expect(index.videoKnowledgeItems).toEqual([item])
+    expect(index.transcriptSegments).toEqual([{ videoId: video.videoId, startTimeSeconds: 10, endTimeSeconds: 14, text: 'Legacy transcript.' }])
   })
 
   it('creates new workspaces as v2 and rejects unsupported future workspace versions', async () => {

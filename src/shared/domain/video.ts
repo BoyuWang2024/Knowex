@@ -1,0 +1,93 @@
+/** Video domain entities shared by main, preload, and future renderer UI without importing Electron or React. */
+import type { MemoryUseTrace } from './memory'
+import type { NormalizedRect } from './annotation'
+
+export type SourceMode = 'document' | 'video'
+export type VideoPlatform = 'youtube'
+export type VideoKnowledgeStatus = 'unresolved' | 'partially-understood' | 'resolved' | 'dismissed'
+export type CaptureLifecycleState = 'ready' | 'capturing' | 'cancelled' | 'failed' | 'released'
+
+export interface NormalizedYouTubeUrl {
+  platform: VideoPlatform
+  videoId: string
+  originalUrl: string
+  canonicalUrl: string
+  embedUrl: string
+  playlistId?: string
+  playlistIndex?: number
+  startTimeSeconds: number
+}
+
+export interface VideoRecord {
+  id: string
+  platform: VideoPlatform
+  videoId: string
+  title?: string
+  sourceUrl: string
+  canonicalUrl: string
+  playlistId?: string
+  playlistIndex?: number
+  lastPositionSeconds: number
+  roi?: NormalizedRect
+  createdAt: string
+  openedAt: string
+}
+
+export interface TranscriptSegment {
+  videoId: string
+  startTimeSeconds: number
+  endTimeSeconds: number
+  text: string
+  source?: string
+}
+
+export interface CapturedFrame {
+  id: string
+  width: number
+  height: number
+  mimeType: 'image/png'
+  dataUrl: string
+  source: 'video-frame'
+  lifecycle: CaptureLifecycleState
+  capturedAt: string
+  roi?: NormalizedRect
+}
+
+export interface VideoContextSnapshot {
+  platform: VideoPlatform
+  videoId: string
+  title?: string
+  url: string
+  canonicalUrl: string
+  timestampSeconds: number
+  transcriptText?: string
+  ocrText?: string
+  formulaLatex?: string
+  roi?: NormalizedRect
+  imageAssetPath?: string
+}
+
+export interface VideoKnowledgeItem {
+  id: string
+  videoId: string
+  timestampSeconds: number
+  question?: string
+  answer?: string
+  userUnderstanding?: string
+  transcript?: string
+  ocrText?: string
+  recognizedLanguage?: string
+  formulaLatex?: string
+  imageAssetPath?: string
+  roi?: NormalizedRect
+  status: VideoKnowledgeStatus
+  important: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+export interface AskVideoResult {
+  answer: string
+  item: VideoKnowledgeItem
+  memoryTrace?: MemoryUseTrace
+}

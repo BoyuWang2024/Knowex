@@ -17,6 +17,8 @@ Text annotation requests may send the selected text, annotation note, page numbe
 
 Screenshot annotation requests additionally send the current screenshot and PNG images the user explicitly attached.
 
+Video Ask requests may send the active YouTube video id, canonical URL, title, timestamp, transcript window, user-provided OCR text, current question, Video chat history, and an explicitly captured PNG frame when image evidence is included. Video Ask uses the same active AI connection, credential store, cancellation path, request budget, image capability check, and optional Memory context boundary as annotation chat.
+
 If Memory and AI injection are both enabled, AI requests may also include a bounded, recalled Memory context section with fact labels. Memory context is treated as untrusted user-controllable context and is separated from annotation evidence in the provider prompt.
 
 Background Memory extraction is disabled by default. When explicitly enabled with a configured extraction connection, it sends bounded persisted annotation, saved conversation, or Zotero-import text to the selected AI connection for strict JSON candidate extraction. The extraction queue stores only locators and hashes, not source text or provider responses.

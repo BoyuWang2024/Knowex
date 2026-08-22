@@ -1,0 +1,256 @@
+/** Video backend service; owns YouTube records, transcript windows, frame captures, Markdown notes, and Video Ask orchestration. */
+import { randomUUID } from 'node:crypto'
+import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import type { WebContents } from 'electron'
+import type { AskVideoInput, CaptureVideoFrameInput, ImportTranscriptInput, OpenVideoInput, UpdateVideoKnowledgeInput, UpdateVideoPositionInput } from '../../shared/contracts/ipc'
+import type { AskVideoResult, CapturedFrame, TranscriptSegment, VideoKnowledgeItem, VideoRecord } from '../../shared/domain/models'
+import { clampNormalizedRect, normalizedToPixels } from '../../shared/video/capture-geometry'
+import { formatTimestamp, formatTranscriptWindow, selectTranscriptWindow } from '../../shared/video/transcript'
+import { normalizeYouTubeUrl } from '../../shared/video/youtube-url'
+import type { AIService } from '../ai/ai-service'
+import { WorkspaceRepository } from '../storage/workspace-repository'
+
+const VIDEO_NOTE_START = '<!-- KNOWEX:VIDEO:START -->'
+const VIDEO_NOTE_END = '<!-- KNOWEX:VIDEO:END -->'
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+
+export class VideoService {
+  constructor(
+    private readonly repository: WorkspaceRepository,
+    private readonly ai: AIService
+  ) {}
+
+  async open(input: OpenVideoInput): Promise<VideoRecord> {
+    const normalized = normalizeYouTubeUrl(input.url)
+    if (!normalized) throw new Error('Only YouTube watch, embed, shorts, live, and youtu.be links over HTTPS are supported.')
+    const now = new Date().toISOString()
+    const existing = await this.repository.getVideo(normalized.videoId).catch(() => undefined)
+    const record: VideoRecord = {
+      id: existing?.id ?? `video-${normalized.videoId}`,
+      platform: 'youtube',
+      videoId: normalized.videoId,
+      title: input.title?.trim() || existing?.title || `YouTube ${normalized.videoId}`,
+      sourceUrl: normalized.originalUrl,
+      canonicalUrl: normalized.canonicalUrl,
+      playlistId: normalized.playlistId,
+      playlistIndex: normalized.playlistIndex,
+      lastPositionSeconds: normalized.startTimeSeconds || existing?.lastPositionSeconds || 0,
+      roi: existing?.roi,
+      createdAt: existing?.createdAt ?? now,
+      openedAt: now
+    }
+    await this.repository.upsertVideo(record)
+    await this.syncVideoNote(record.videoId)
+    return record
+  }
+
+  list(): Promise<VideoRecord[]> {
+    return this.repository.listVideos()
+  }
+
+  async updatePosition(input: UpdateVideoPositionInput): Promise<VideoRecord> {
+    const current = await this.repository.getVideo(input.videoId)
+    const updated: VideoRecord = {
+      ...current,
+      lastPositionSeconds: Math.max(0, Math.floor(input.lastPositionSeconds)),
+      roi: input.clearRoi ? undefined : input.roi ? clampNormalizedRect(input.roi) : current.roi,
+      openedAt: new Date().toISOString()
+    }
+    await this.repository.upsertVideo(updated)
+    return updated
+  }
+
+  async captureFrame(webContents: WebContents, input: CaptureVideoFrameInput): Promise<CapturedFrame> {
+    await this.repository.getVideo(input.videoId)
+    const timeoutMs = input.timeoutMs ?? 3000
+    const image = await withTimeout(webContents.capturePage({
+      x: Math.floor(input.bounds.x),
+      y: Math.floor(input.bounds.y),
+      width: Math.floor(input.bounds.width),
+      height: Math.floor(input.bounds.height)
+    }), timeoutMs)
+    const cropped = input.roi ? image.crop(normalizedToPixels(input.roi, image.getSize().width, image.getSize().height)) : image
+    const size = cropped.getSize()
+    if (size.width <= 0 || size.height <= 0) throw new Error('Video frame capture returned an empty image.')
+    return {
+      id: `frame-${randomUUID()}`,
+      width: size.width,
+      height: size.height,
+      mimeType: 'image/png',
+      dataUrl: cropped.toDataURL(),
+      source: 'video-frame',
+      lifecycle: 'ready',
+      capturedAt: new Date().toISOString(),
+      roi: input.roi ? clampNormalizedRect(input.roi) : undefined
+    }
+  }
+
+  async ask(input: AskVideoInput): Promise<AskVideoResult> {
+    const video = await this.repository.getVideo(input.videoId)
+    const transcriptText = input.transcriptText?.trim() || formatTranscriptWindow(selectTranscriptWindow(
+      await this.repository.listTranscriptSegments(video.videoId),
+      input.timestampSeconds
+    ))
+    let imageAssetPath: string | undefined
+    try {
+      imageAssetPath = input.includeImage && input.imageDataUrl ? await this.saveVideoCapture(input.imageDataUrl, video.videoId) : undefined
+      const result = await this.ai.askVideo({ ...input, transcriptText, imageDataUrl: input.includeImage ? input.imageDataUrl : undefined }, video, imageAssetPath)
+      const now = new Date().toISOString()
+      const item: VideoKnowledgeItem = {
+        id: `vk-${randomUUID()}`,
+        videoId: video.videoId,
+        timestampSeconds: Math.floor(input.timestampSeconds),
+        question: input.question.trim(),
+        answer: result.answer,
+        transcript: transcriptText || undefined,
+        ocrText: input.ocrText?.trim() || undefined,
+        imageAssetPath,
+        roi: input.roi ? clampNormalizedRect(input.roi) : video.roi,
+        status: 'unresolved',
+        important: false,
+        createdAt: now,
+        updatedAt: now
+      }
+      await this.repository.addVideoKnowledge(item)
+      await this.syncVideoNote(video.videoId)
+      return { answer: result.answer, item, memoryTrace: result.memoryTrace }
+    } catch (error) {
+      if (imageAssetPath) await this.deleteWorkspaceAsset(imageAssetPath).catch(() => undefined)
+      throw error
+    }
+  }
+
+  cancel(requestId: string): { cancelled: boolean } {
+    return this.ai.cancel(requestId)
+  }
+
+  listKnowledge(videoId: string): Promise<VideoKnowledgeItem[]> {
+    return this.repository.listVideoKnowledge(videoId)
+  }
+
+  async updateKnowledge(input: UpdateVideoKnowledgeInput): Promise<VideoKnowledgeItem> {
+    const current = await this.repository.getVideoKnowledge(input.id)
+    const updated: VideoKnowledgeItem = {
+      ...current,
+      userUnderstanding: input.userUnderstanding?.trim() ?? current.userUnderstanding,
+      status: input.status ?? current.status,
+      important: input.important ?? current.important,
+      updatedAt: new Date().toISOString()
+    }
+    await this.repository.updateVideoKnowledge(updated)
+    await this.syncVideoNote(updated.videoId)
+    return updated
+  }
+
+  async importTranscript(input: ImportTranscriptInput): Promise<number> {
+    await this.repository.getVideo(input.videoId)
+    const segments: TranscriptSegment[] = input.segments
+      .map((segment) => ({
+        videoId: input.videoId,
+        startTimeSeconds: Math.floor(segment.startTimeSeconds),
+        endTimeSeconds: Math.max(Math.floor(segment.endTimeSeconds), Math.floor(segment.startTimeSeconds)),
+        text: segment.text.trim(),
+        source: segment.source
+      }))
+      .filter((segment) => segment.text.length > 0)
+    await this.repository.upsertTranscriptSegments(input.videoId, segments)
+    return segments.length
+  }
+
+  async transcriptWindow(videoId: string, timestampSeconds: number): Promise<TranscriptSegment[]> {
+    return selectTranscriptWindow(await this.repository.listTranscriptSegments(videoId), timestampSeconds)
+  }
+
+  private async saveVideoCapture(dataUrl: string, videoId: string): Promise<string> {
+    const match = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl)
+    if (!match) throw new Error('Video capture evidence must be a PNG data URL.')
+    const bytes = Buffer.from(match[1], 'base64')
+    if (bytes.length < 24 || bytes.length > 25 * 1024 * 1024 || !bytes.subarray(0, PNG_SIGNATURE.length).equals(PNG_SIGNATURE)) {
+      throw new Error('Video capture evidence is empty, not a PNG, or exceeds the 25 MB limit.')
+    }
+    const workspacePath = await this.repository.ensureWorkspace()
+    const date = new Date().toISOString().slice(0, 10)
+    const id = `VC-${date.replaceAll('-', '')}-${randomUUID().slice(0, 8)}`
+    const relativePath = `assets/video-captures/${videoId}/${date}/${id}.png`
+    const absolutePath = resolve(workspacePath, ...relativePath.split('/'))
+    const temporaryPath = resolve(workspacePath, '.knowex', 'tmp', `${id}.png`)
+    await mkdir(dirname(absolutePath), { recursive: true })
+    await mkdir(dirname(temporaryPath), { recursive: true })
+    try {
+      await writeFile(temporaryPath, bytes, { flag: 'wx' })
+      await rename(temporaryPath, absolutePath)
+    } catch (error) {
+      await rm(temporaryPath, { force: true }).catch(() => undefined)
+      throw error
+    }
+    return relativePath
+  }
+
+  private async deleteWorkspaceAsset(relativePath: string): Promise<void> {
+    await rm(await this.safeWorkspacePath(relativePath), { force: true })
+  }
+
+  private async safeWorkspacePath(relativePath: string): Promise<string> {
+    if (isAbsolute(relativePath)) throw new Error('Workspace assets must use relative paths.')
+    const workspacePath = await this.repository.ensureWorkspace()
+    const absolutePath = resolve(workspacePath, relativePath)
+    const fromWorkspace = relative(workspacePath, absolutePath)
+    if (isAbsolute(fromWorkspace) || fromWorkspace.startsWith(`..${sep}`) || fromWorkspace === '..') {
+      throw new Error('Video asset path escapes the selected workspace.')
+    }
+    return absolutePath
+  }
+
+  private async syncVideoNote(videoId: string): Promise<void> {
+    const [video, items, workspacePath] = await Promise.all([
+      this.repository.getVideo(videoId),
+      this.repository.listVideoKnowledge(videoId),
+      this.repository.ensureWorkspace()
+    ])
+    const notePath = join(workspacePath, 'notes', 'videos', `${video.videoId}.md`)
+    const managed = renderVideoKnowledge(video, items, (assetPath) => relative(dirname(notePath), join(workspacePath, ...assetPath.split('/'))).replaceAll('\\', '/'))
+    await mkdir(dirname(notePath), { recursive: true })
+    const markdown = `${renderVideoFrontmatter(video)}\n# ${video.title ?? video.videoId}\n\nSource: ${video.canonicalUrl}\nVideo ID: ${video.videoId}\n\n${VIDEO_NOTE_START}\n${managed}${VIDEO_NOTE_END}\n`
+    const temporaryPath = `${notePath}.tmp`
+    await writeFile(temporaryPath, markdown, 'utf8')
+    await rename(temporaryPath, notePath)
+  }
+}
+
+function renderVideoKnowledge(video: VideoRecord, items: VideoKnowledgeItem[], assetHref: (path: string) => string): string {
+  if (!items.length) return '_No video records yet._\n'
+  return `${items.map((item) => {
+    const image = item.imageAssetPath ? `\n![Video evidence](${assetHref(item.imageAssetPath)})\n` : ''
+    return `## ${formatTimestamp(item.timestampSeconds)}\n\n` +
+      `- Record ID: \`${item.id}\`\n` +
+      `- Video: [${video.videoId}](${video.canonicalUrl}&t=${Math.floor(item.timestampSeconds)}s)\n` +
+      `- Status: ${item.status}\n` +
+      `- Important: ${item.important ? 'yes' : 'no'}\n\n` +
+      `### Question\n\n${item.question ?? '(none)'}\n\n` +
+      `### AI Answer\n\n${item.answer ?? '(none)'}\n\n` +
+      `### My Understanding\n\n${item.userUnderstanding ?? '(none)'}\n\n` +
+      `### Evidence\n\nTranscript:\n\n${item.transcript ?? '(unavailable)'}\n\nOCR:\n\n${item.ocrText ?? '(unavailable)'}\n${image}`
+  }).join('\n---\n\n')}\n`
+}
+
+function renderVideoFrontmatter(video: VideoRecord): string {
+  return `---\nknowex_video_id: "${video.videoId}"\nsource: "video"\nplatform: "${video.platform}"\nsource_url: "${escapeYaml(video.canonicalUrl)}"\n---\n`
+}
+
+function escapeYaml(value: string): string {
+  return value.replaceAll('\\', '\\\\').replaceAll('"', '\\"').replaceAll('\n', ' ')
+}
+
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('Video frame capture timed out.')), timeoutMs)
+    promise.then((value) => {
+      clearTimeout(timer)
+      resolve(value)
+    }, (error) => {
+      clearTimeout(timer)
+      reject(error)
+    })
+  })
+}
