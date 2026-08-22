@@ -1,0 +1,87 @@
+/** Regression coverage for the Stage 1 Memory Foundation donor port and its canonical Markdown invariants. */
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { describe, expect, it } from 'vitest'
+import type { MemoryFact } from '../../shared/domain/memory'
+import { PgliteMemoryIndex } from './pglite-memory-index'
+
+async function withTempDir<T>(fn: (dir: string) => Promise<T>): Promise<T> {
+  const dir = await mkdtemp(join(tmpdir(), 'knowex-pglite-memory-index-'))
+  try {
+    return await fn(dir)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+}
+
+const fact: MemoryFact = {
+  id: 'mem_123e4567-e89b-12d3-a456-426614174000',
+  layer: 'workspace',
+  sourceId: 'ws_123e4567-e89b-12d3-a456-426614174000',
+  claim: 'Transformer attention uses lexical memory.',
+  kind: 'fact',
+  entitySlugs: ['transformer', 'memory'],
+  confidence: 0.9,
+  notability: 'high',
+  visibility: 'source',
+  state: 'active',
+  evidenceLevel: 'user_assertion',
+  validFrom: '2026-08-15T00:00:00.000Z',
+  provenance: {
+    type: 'manual',
+    sourceId: 'ws_123e4567-e89b-12d3-a456-426614174000',
+    evidenceSha256: 'a'.repeat(64)
+  },
+  createdAt: '2026-08-15T00:00:00.000Z'
+}
+
+describe('PgliteMemoryIndex', () => {
+  it('transactionally replaces a file projection and stamps freshness metadata', async () => {
+    await withTempDir(async (dir) => {
+      const index = new PgliteMemoryIndex({ dataDir: join(dir, 'pglite'), brainId: 'brain_123e4567-e89b-12d3-a456-426614174000' })
+      await index.initialize()
+      try {
+        await index.replaceFileProjection({
+          sourceId: fact.sourceId,
+          filePath: join(dir, 'memory.md'),
+          fileSha256: 'b'.repeat(64),
+          fenceVersion: 1,
+          facts: [fact],
+          snippets: [{ id: 'snippet-1', text: 'attention memory', terms: ['attention', 'memory'], factId: fact.id }]
+        })
+        expect(await index.getFact(fact.id)).toMatchObject({ id: fact.id, claim: fact.claim })
+        expect(await index.isFresh({ factId: fact.id, fileSha256: 'b'.repeat(64) })).toBe(true)
+        expect(await index.isFresh({ factId: fact.id, fileSha256: 'c'.repeat(64) })).toBe(false)
+
+        await index.replaceFileProjection({
+          sourceId: fact.sourceId,
+          filePath: join(dir, 'memory.md'),
+          fileSha256: 'c'.repeat(64),
+          fenceVersion: 1,
+          facts: [],
+          snippets: []
+        })
+        expect(await index.getFact(fact.id)).toBeUndefined()
+      } finally {
+        await index.close()
+      }
+    })
+  }, 60_000)
+
+  it('can delete and recreate derived data without touching canonical Markdown', async () => {
+    await withTempDir(async (dir) => {
+      const markdown = join(dir, 'memory.md')
+      await writeFile(markdown, 'canonical markdown', 'utf8')
+      const index = new PgliteMemoryIndex({ dataDir: join(dir, 'pglite'), brainId: 'brain_123e4567-e89b-12d3-a456-426614174000' })
+      await index.replaceFileProjection({ sourceId: fact.sourceId, filePath: markdown, fileSha256: 'd'.repeat(64), fenceVersion: 1, facts: [fact], snippets: [] })
+      expect(await index.listFacts()).toHaveLength(1)
+      await index.deleteDerivedIndex()
+      expect(await index.listFacts()).toEqual([])
+      expect(await readFile(markdown, 'utf8')).toBe('canonical markdown')
+      await index.replaceFileProjection({ sourceId: fact.sourceId, filePath: markdown, fileSha256: 'd'.repeat(64), fenceVersion: 1, facts: [fact], snippets: [] })
+      expect(await index.listFacts()).toHaveLength(1)
+      await index.close()
+    })
+  }, 60_000)
+})
