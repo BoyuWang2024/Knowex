@@ -64,12 +64,17 @@ export function App(): React.JSX.Element {
   const activeAIConnection = aiSettings.connections.find((connection) => connection.active) ?? aiSettings.connections[0]
   const activeRegion = session.regions.find((region) => region.note.id === session.activeRegionId)
   // Exa treats selected paper text as evidence context, never as if it were the user's instruction.
-  const exaInitialContext = activeRegion?.asset.selectedText
-  const exaInitialInstruction = activeRegion?.note.title || activeRegion?.note.annotation
+  const exaInitialContext = contentMode === 'documents' ? activeRegion?.asset.selectedText : undefined
+  const exaInitialInstruction = contentMode === 'documents' ? activeRegion?.note.title || activeRegion?.note.annotation : undefined
 
   const openSettings = (section: typeof settingsSection = 'general'): void => {
     setSettingsSection(section)
     setSettingsOpen(true)
+  }
+
+  const showZoteroInDocuments = (): void => {
+    setContentMode('documents')
+    zotero.show()
   }
 
   const openLocalOrChooseWorkspace = (): void => {
@@ -167,7 +172,7 @@ export function App(): React.JSX.Element {
 
   useEffect(() => window.knowex.menu.onCommand((command) => {
     if (command === 'open-file') openLocalOrChooseWorkspace()
-    if (command === 'open-zotero') { setContentMode('documents'); zotero.show() }
+    if (command === 'open-zotero') showZoteroInDocuments()
     if (command === 'choose-workspace') void session.chooseWorkspace()
     if (command === 'capture-region' && contentMode === 'documents' && session.current && !session.busy) {
       session.setActiveTool((value) => value === 'capture' ? 'none' : 'capture')
@@ -239,9 +244,9 @@ export function App(): React.JSX.Element {
             label={t('app.research')}
             icon={<Search size={16} />}
             items={[
-              { id: 'zotero', label: t('app.openZotero'), icon: <BookOpen size={16} />, onSelect: zotero.show },
+              { id: 'zotero', label: t('app.openZotero'), icon: <BookOpen size={16} />, onSelect: showZoteroInDocuments },
               { id: 'exa', label: t('app.openExa'), icon: <Search size={16} />, onSelect: () => setExaOpen(true) },
-              { id: 'export-zotero', label: t('zotero.exportCurrent'), icon: <CloudUpload size={16} />, disabled: session.current?.document.source !== 'zotero' || session.busy, separatorBefore: true, onSelect: () => void exportCurrentToZotero() }
+              { id: 'export-zotero', label: t('zotero.exportCurrent'), icon: <CloudUpload size={16} />, disabled: contentMode !== 'documents' || session.current?.document.source !== 'zotero' || session.busy, separatorBefore: true, onSelect: () => void exportCurrentToZotero() }
             ]}
           />
           {contentMode === 'documents' && <button type="button" className={`button capture-button ${session.activeTool === 'capture' ? 'active' : ''}`} disabled={!session.current || session.busy} onClick={() => session.setActiveTool((value) => value === 'capture' ? 'none' : 'capture')}><Scan size={16} />{session.activeTool === 'capture' ? t('app.cancelCapture') : t('app.capture')}</button>}
@@ -262,7 +267,7 @@ export function App(): React.JSX.Element {
         rightOpen={rightOpen}
         onToggleLeft={() => setLeftOpen((value) => !value)}
         onToggleRight={() => setRightOpen((value) => !value)}
-        left={contentMode === 'documents' ? <LibraryPanel documents={session.documents} zoteroAttachments={zotero.attachments} activeDocumentId={session.current?.document.id} onOpen={(id) => { setContentMode('documents'); void session.openRecent(id) }} onOpenZotero={zotero.show} onOpenZoteroAttachment={(attachment) => { setContentMode('documents'); void zotero.prepare(attachment) }} onConfigureZoteroAttachment={(attachment) => void zotero.configure(attachment)} /> : <VideoLibraryPanel videos={video.videos} activeVideoId={video.current?.videoId} busy={video.busy} onOpen={video.open} onOpenRecent={video.openRecent} />}
+        left={contentMode === 'documents' ? <LibraryPanel documents={session.documents} zoteroAttachments={zotero.attachments} activeDocumentId={session.current?.document.id} onOpen={(id) => { setContentMode('documents'); void session.openRecent(id) }} onOpenZotero={showZoteroInDocuments} onOpenZoteroAttachment={(attachment) => { setContentMode('documents'); void zotero.prepare(attachment) }} onConfigureZoteroAttachment={(attachment) => void zotero.configure(attachment)} /> : <VideoLibraryPanel videos={video.videos} activeVideoId={video.current?.videoId} busy={video.busy} onOpen={video.open} onOpenRecent={video.openRecent} />}
         center={contentMode === 'documents' ? documentCenter : videoCenter}
         right={contentMode === 'documents' ? documentRight : videoRight}
       />
@@ -275,14 +280,14 @@ export function App(): React.JSX.Element {
       </footer>
 
       {notice && <div className={`toast ${notice.kind}`}>{notice.kind === 'error' ? <TriangleAlert size={17} /> : <CheckCircle2 size={17} />}{notice.text}</div>}
-      <ZoteroSyncDialog attachment={zotero.pendingAttachment} webConfigured={zotero.webConfigured} loading={zotero.loading} initialOptions={zotero.pendingOptions} preferenceScope={zotero.preferenceScope} onCancel={() => zotero.setPendingAttachment(undefined)} onConfigure={() => openSettings('zotero')} onConfirm={(options) => void zotero.open(options)} />
+      <ZoteroSyncDialog attachment={zotero.pendingAttachment} webConfigured={zotero.webConfigured} loading={zotero.loading} initialOptions={zotero.pendingOptions} preferenceScope={zotero.preferenceScope} onCancel={() => zotero.setPendingAttachment(undefined)} onConfigure={() => openSettings('zotero')} onConfirm={(options) => { setContentMode('documents'); void zotero.open(options) }} />
       <SettingsDialog open={settingsOpen} initialSection={settingsSection} settings={aiSettings} providerPresets={providerPresets} memorySettings={memory.settings} zoteroSettings={zoteroWebSettings} appSettings={appSettings} onClose={() => setSettingsOpen(false)} onAISettingsChanged={(next) => { setAISettings(next); flash('success', t('notice.settingsSaved')) }} onMemorySettingsChanged={() => { void memory.refresh(); flash('success', t('notice.settingsSaved')) }} onError={showError} onSaveApp={async (input) => { try { setAppSettings(await window.knowex.preferences.save(input)) } catch (error) { showError(error); throw error } }} onSaveZotero={async (input) => { try { setZoteroWebSettings(await window.knowex.zotero.saveSettings(input)) } catch (error) { showError(error); throw error } }} />
       <MemoryCenterDialog open={memoryOpen} memory={memory} documentId={session.current?.document.id} onClose={() => setMemoryOpen(false)} />
       <ExaResearchDialog open={exaOpen} initialContext={exaInitialContext} initialInstruction={exaInitialInstruction} documentTitle={session.current?.document.title} onClose={() => setExaOpen(false)} onConfigure={() => { setExaOpen(false); openSettings('exa') }} />
       <StoragePathsDialog open={storagePathsOpen} documentId={session.current?.document.id} onClose={() => setStoragePathsOpen(false)} onError={showError} />
       <TrashDialog open={trashDialogOpen} documents={session.documents} onClose={() => setTrashDialogOpen(false)} onChanged={async (documentId) => { if (session.current?.document.id === documentId) await session.refreshRegions() }} onError={showError} />
       <DeleteAnnotationDialog open={Boolean(deleteCandidate)} busy={session.busy} onCancel={() => setDeleteCandidate(undefined)} onConfirm={confirmDelete} />
-      <ZoteroDialog open={zotero.dialogOpen} loading={zotero.loading} status={zotero.status} attachments={zotero.attachments} error={zotero.error} onClose={() => zotero.setDialogOpen(false)} onRefresh={() => void zotero.load()} onOpen={(attachment) => void zotero.prepare(attachment)} onConfigure={(attachment) => void zotero.configure(attachment)} />
+      <ZoteroDialog open={zotero.dialogOpen} loading={zotero.loading} status={zotero.status} attachments={zotero.attachments} error={zotero.error} onClose={() => zotero.setDialogOpen(false)} onRefresh={() => void zotero.load()} onOpen={(attachment) => { setContentMode('documents'); void zotero.prepare(attachment) }} onConfigure={(attachment) => void zotero.configure(attachment)} />
       <OnboardingDialog open={onboardingOpen} workspaceReady={session.workspace.ready} captureShortcut={appSettings.captureShortcut} isUpdate={onboardingIsUpdate} onChooseWorkspace={() => void session.chooseWorkspace()} onSaveShortcut={async (captureShortcut) => { const saved = await window.knowex.preferences.save({ ...appSettings, captureShortcut }); setAppSettings(saved) }} onFinish={() => void finishOnboarding()} />
     </div>
   )

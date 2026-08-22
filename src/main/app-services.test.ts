@@ -11,8 +11,8 @@ vi.mock('electron', () => ({
 
 const { createAppServices } = await import('./app-services')
 
-describe('createAppServices Memory extraction lifecycle', () => {
-  it('adds Memory job services without replacing AI, Exa, or Zotero composition', () => {
+describe('createAppServices cross-feature composition', () => {
+  it('adds Memory and Video services without replacing AI, Exa, or Zotero composition', () => {
     const services = createAppServices({} as ConfigStore)
 
     expect(services.memoryJobRunner).toMatchObject({
@@ -22,6 +22,11 @@ describe('createAppServices Memory extraction lifecycle', () => {
       resume: expect.any(Function),
       dispose: expect.any(Function)
     })
+    expect(services.memoryBackfill).toBeDefined()
+    expect(services.memorySynthesis).toBeDefined()
+    expect(services.memoryDiagnostics).toBeDefined()
+    expect(services.memory).toBeDefined()
+    expect(services.video).toBeDefined()
     expect(services.ai).toBeDefined()
     expect(services.exa).toBeDefined()
     expect(services.zotero).toBeDefined()

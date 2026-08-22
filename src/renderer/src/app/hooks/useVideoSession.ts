@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CapturedFrame, ChatMessage, NormalizedRect, TranscriptSegment, VideoKnowledgeItem, VideoRecord } from '@shared/domain/models'
 import { formatTimestamp } from '@shared/video/transcript'
 import { normalizeYouTubeUrl } from '@shared/video/youtube-url'
+import { useI18n } from '../../i18n/I18nProvider'
 import type { AppNotice } from './useNotice'
 
 interface Options {
@@ -11,6 +12,7 @@ interface Options {
 }
 
 export function useVideoSession({ flash, showError }: Options) {
+  const { t } = useI18n()
   const [videos, setVideos] = useState<VideoRecord[]>([])
   const [current, setCurrent] = useState<VideoRecord | null>(null)
   const [timestampSeconds, setTimestampSeconds] = useState(0)
@@ -63,7 +65,7 @@ export function useVideoSession({ flash, showError }: Options) {
       setCapturedFrame(undefined)
       await refreshVideos()
       await refreshCurrentContext(record.videoId, record.lastPositionSeconds)
-      flash('success', `Video opened at ${formatTimestamp(record.lastPositionSeconds)}.`)
+      flash('success', t('notice.videoOpened', { time: formatTimestamp(record.lastPositionSeconds) }))
     } catch (error) {
       if (sequence === openSequence.current) showError(error)
     } finally {
@@ -107,7 +109,7 @@ export function useVideoSession({ flash, showError }: Options) {
       })
       if (sequence !== captureSequence.current || currentVideoId.current !== videoId) return
       setCapturedFrame(frame)
-      flash('success', `Captured ${frame.width}x${frame.height} video evidence.`)
+      flash('success', t('notice.videoFrameCaptured', { width: frame.width, height: frame.height }))
     } catch (error) {
       if (sequence === captureSequence.current && currentVideoId.current === videoId) showError(error)
     } finally {
@@ -116,7 +118,7 @@ export function useVideoSession({ flash, showError }: Options) {
   }
 
   const ask = async (question: string, history: ChatMessage[], includeImage: boolean): Promise<string> => {
-    if (!current) throw new Error('Open a video before asking.')
+    if (!current) throw new Error(t('notice.videoOpenBeforeAsk'))
     const videoId = current.videoId
     const timestampSnapshot = timestampSeconds
     const transcriptSnapshot = transcript

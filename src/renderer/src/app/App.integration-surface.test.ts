@@ -10,6 +10,7 @@ describe('App product convergence surface', () => {
     expect(appSource).toContain("type ContentMode = 'documents' | 'video'")
     expect(appSource).toContain('MemoryCenterDialog')
     expect(appSource).toContain("setMemoryOpen(true)")
+    expect(appSource.indexOf('<MemoryCenterDialog')).toBeGreaterThan(appSource.indexOf('<ResizableLayout'))
     expect(appSource).not.toContain("type ContentMode = 'documents' | 'video' | 'memory'")
   })
 
@@ -22,5 +23,18 @@ describe('App product convergence surface', () => {
     expect(appSource).toContain('VideoLibraryPanel')
     expect(appSource).toContain('VideoViewer')
     expect(appSource).toContain('VideoContextPanel')
+  })
+
+  it('keeps document evidence scoped to Documents mode when opening global Exa research', () => {
+    expect(appSource).toContain("const exaInitialContext = contentMode === 'documents' ? activeRegion?.asset.selectedText : undefined")
+    expect(appSource).toContain("const exaInitialInstruction = contentMode === 'documents' ? activeRegion?.note.title || activeRegion?.note.annotation : undefined")
+  })
+
+  it('switches Zotero document-opening flows back to Documents mode from Video mode', () => {
+    expect(appSource).toContain('const showZoteroInDocuments = (): void =>')
+    expect(appSource).toContain("if (command === 'open-zotero') showZoteroInDocuments()")
+    expect(appSource).toContain('onSelect: showZoteroInDocuments')
+    expect(appSource).toContain("onConfirm={(options) => { setContentMode('documents'); void zotero.open(options) }}")
+    expect(appSource).toContain("onOpen={(attachment) => { setContentMode('documents'); void zotero.prepare(attachment) }}")
   })
 })

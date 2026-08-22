@@ -1,4 +1,4 @@
-/** Main-process Memory settings facade; it validates extraction opt-in without exposing settings through IPC yet. */
+/** Main-process Memory settings facade; IPC callers can save only validated opt-in settings and never receive credentials. */
 import type { MemorySettings } from '../../shared/domain/memory'
 import type { AISettingsPublic } from '../../shared/domain/models'
 
