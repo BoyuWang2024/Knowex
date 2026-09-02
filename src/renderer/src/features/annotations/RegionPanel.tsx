@@ -5,7 +5,7 @@
  */
 import { ArrowLeft, BookOpen, Bot, Brain, CheckCircle2, ChevronRight, FileText, Highlighter, Image, MapPin, NotebookPen, Pencil, RotateCcw, Save, Trash2, XCircle } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { annotationKind, type AnnotationColor, type ChatMessage, type RegionRecord, type TrashedRegionRecord } from '@shared/domain/models'
+import { annotationKind, type AITransport, type AnnotationColor, type ChatMessage, type RegionRecord, type TrashedRegionRecord } from '@shared/domain/models'
 import { useI18n } from '../../i18n/I18nProvider'
 import { ContextActionMenu } from '../../components/ContextActionMenu'
 import { AnnotationChat, type TransientChatImage } from '../chat/AnnotationChat'
@@ -36,6 +36,7 @@ interface Props {
   toolRequest?: AnnotationToolRequest
   busy: boolean
   memoryEnabled: boolean
+  aiTransport?: AITransport
   onSelect(region: RegionRecord): void
   onCloseEditor(): void
   onConfigureExa(): void
@@ -50,7 +51,7 @@ interface Props {
   onMemoryError(error: unknown): void
 }
 
-export function RegionPanel({ regions, trash, transientImages, activeRegionId, toolRequest, busy, memoryEnabled, onSelect, onCloseEditor, onConfigureExa, onSave, onDelete, onRestore, onPurge, onRemoveTransientImage, onAsk, onCancelAsk, onMemoryChanged, onMemoryError }: Props): React.JSX.Element {
+export function RegionPanel({ regions, trash, transientImages, activeRegionId, toolRequest, busy, memoryEnabled, aiTransport, onSelect, onCloseEditor, onConfigureExa, onSave, onDelete, onRestore, onPurge, onRemoveTransientImage, onAsk, onCancelAsk, onMemoryChanged, onMemoryError }: Props): React.JSX.Element {
   const { t, language } = useI18n()
   const memoryText = MEMORY_TEXT[language]
   const active = useMemo(() => regions.find((region) => region.note.id === activeRegionId), [regions, activeRegionId])
@@ -160,7 +161,7 @@ export function RegionPanel({ regions, trash, transientImages, activeRegionId, t
               <ExaSearchPanel key={active.note.id} context={exaContext} compact onConfigure={onConfigureExa} />
             </AnnotationToolAccordion>
             <AnnotationToolAccordion title={t('region.aiResearch')} description={t('region.aiResearchHint')} icon={<Bot size={17} />} open={openSection === 'ai'} onToggle={() => setOpenSection((value) => value === 'ai' ? null : 'ai')}>
-              <AnnotationChat region={active} annotationContext={draft.annotation} conversation={draft.conversation} transientImages={transientImages} questionRequest={toolRequest?.regionId === active.note.id && toolRequest.tool === 'ai' ? { id: toolRequest.requestId, question: toolRequest.initialQuestion ?? '' } : undefined} onRemoveTransientImage={onRemoveTransientImage} onConversationChange={(conversation) => updateDraft((value) => ({ ...value, conversation }))} onAsk={onAsk} onCancelAsk={onCancelAsk} />
+              <AnnotationChat region={active} annotationContext={draft.annotation} conversation={draft.conversation} transientImages={transientImages} questionRequest={toolRequest?.regionId === active.note.id && toolRequest.tool === 'ai' ? { id: toolRequest.requestId, question: toolRequest.initialQuestion ?? '' } : undefined} aiTransport={aiTransport} onRemoveTransientImage={onRemoveTransientImage} onConversationChange={(conversation) => updateDraft((value) => ({ ...value, conversation }))} onAsk={onAsk} onCancelAsk={onCancelAsk} onError={onMemoryError} />
             </AnnotationToolAccordion>
           </div>
           <div className="editor-actions">
