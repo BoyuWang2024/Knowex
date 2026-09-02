@@ -3,9 +3,12 @@ import { app } from 'electron'
 import { join } from 'node:path'
 import { AIConnectionService } from './ai/ai-connection-service'
 import { AIService } from './ai/ai-service'
+import { ClaudeStreamJsonBackend } from './agent/claude/claude-stream-json-backend'
+import { CodexAppServerBackend } from './agent/codex/codex-app-server-backend'
+import { LocalAgentRuntime } from './agent/runtime/local-agent-runtime'
+import { NodeLocalProcessRuntime } from './agent/runtime/local-process-runtime'
 import { AnthropicMessagesConnector } from './ai/connectors/anthropic-messages-connector'
-import { ClaudeCodeCliConnector } from './ai/connectors/claude-code-cli-connector'
-import { CodexCliConnector } from './ai/connectors/codex-cli-connector'
+import { AgentBackedAIConnector } from './ai/connectors/agent-backed-ai-connector'
 import { OpenAIChatConnector } from './ai/connectors/openai-chat-connector'
 import { OpenAIResponsesConnector } from './ai/connectors/openai-responses-connector'
 import { LocalToolDetectionService } from './ai/local-tool-detection-service'
@@ -133,11 +136,15 @@ export function createAppServices(config: ConfigStore): AppServices {
   const credentials = new CredentialStore(config)
   const registry = new ProviderRegistry()
   const processRunner = new SecureProcessRunner()
+  const localProcessRuntime = new NodeLocalProcessRuntime()
+  const localAgentRuntime = new LocalAgentRuntime()
+  localAgentRuntime.register('codex', new CodexAppServerBackend(localProcessRuntime, processRunner))
+  localAgentRuntime.register('claude-code', new ClaudeStreamJsonBackend(localProcessRuntime, processRunner))
   registry.register(new OpenAIResponsesConnector())
   registry.register(new OpenAIChatConnector())
   registry.register(new AnthropicMessagesConnector())
-  registry.register(new CodexCliConnector(processRunner))
-  registry.register(new ClaudeCodeCliConnector(processRunner))
+  registry.register(new AgentBackedAIConnector('codex-cli', 'codex', localAgentRuntime))
+  registry.register(new AgentBackedAIConnector('claude-code-cli', 'claude-code', localAgentRuntime))
   const aiConnections = new AIConnectionService(config, credentials, registry)
   const extraction = new MemoryExtractionService(aiConnections, {
     ask: async (request, context) => {
