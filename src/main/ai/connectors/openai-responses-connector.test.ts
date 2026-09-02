@@ -124,6 +124,27 @@ describe('OpenAIResponsesConnector', () => {
     }])
   })
 
+  it('injects Memory only into the current Responses user message', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ output_text: 'answer' }), { status: 200 }))
+    const connector = new OpenAIResponsesConnector(fetchMock as typeof fetch)
+
+    await connector.ask({
+      systemPrompt: 'system',
+      evidenceText: 'evidence says B',
+      memoryText: '[M1] stale memory says A',
+      messages: [
+        { role: 'user', content: 'old question' },
+        { role: 'assistant', content: 'old answer' },
+        { role: 'user', content: 'current evidence' }
+      ],
+      images: []
+    }, { connection, apiKey: 'test-key-not-real' })
+
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body)
+    expect(JSON.stringify(body.input[0])).not.toContain('[M1]')
+    expect(body.input.at(-1).content[0].text).toContain('KNOWEX_MEMORY_CONTEXT')
+  })
+
   it('parses nested Responses output text', async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({
       output: [{ content: [{ type: 'output_text', text: 'nested answer' }] }]

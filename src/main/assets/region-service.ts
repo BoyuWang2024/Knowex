@@ -1,3 +1,4 @@
+/** Region application service; persists annotation records, syncs Markdown, and emits optional locator-only Memory extraction signals after successful saves. */
 import { randomUUID } from 'node:crypto'
 import type { CreateMarkupInput, CreateRegionInput, UpdateRegionInput } from '../../shared/contracts/ipc'
 import type { RegionRecord, TrashedRegionRecord } from '../../shared/domain/models'
@@ -5,12 +6,14 @@ import { MarkdownNoteService } from '../notes/markdown-note-service'
 import { WorkspaceRepository } from '../storage/workspace-repository'
 import { LocalAssetStore } from './local-asset-store'
 import type { ZoteroImportedRecord } from '../zotero/zotero-local-api'
+import type { MemorySignalService } from '../memory/memory-signal-service'
 
 export class RegionService {
   constructor(
     private readonly repository: WorkspaceRepository,
     private readonly assets: LocalAssetStore,
-    private readonly notes: MarkdownNoteService
+    private readonly notes: MarkdownNoteService,
+    private readonly memorySignals?: MemorySignalService
   ) {}
 
   async create(input: CreateRegionInput): Promise<RegionRecord> {
@@ -107,6 +110,7 @@ export class RegionService {
     }
     await this.repository.updateRegion(updated)
     await this.syncDocument(region.asset.anchor.documentId)
+    await this.memorySignals?.publishRegionUpdate(region, updated).catch(() => undefined)
     return this.withPreview(updated)
   }
 
@@ -177,7 +181,10 @@ export class RegionService {
       }
     })
     await this.repository.addRegions(records)
-    if (records.length) await this.syncDocument(documentId)
+    if (records.length) {
+      await this.syncDocument(documentId)
+      await this.memorySignals?.publishZoteroImports(records).catch(() => undefined)
+    }
     return records.length
   }
 

@@ -16,7 +16,12 @@ import type {
   OnboardingStatus,
   OpenDocumentResult,
   RegionRecord,
+  AskVideoResult,
+  CapturedFrame,
   TrashedRegionRecord,
+  TranscriptSegment,
+  VideoKnowledgeItem,
+  VideoRecord,
   WorkspacePaths,
   WorkspaceStatus,
   LocalToolDetectionPublic,
@@ -30,11 +35,15 @@ import type {
   ZoteroSyncPreference,
   ZoteroWebSettingsPublic
 } from '../domain/models'
-import type { AskAIInput, CancelAIRequestInput, DeleteAIConnectionInput, DetectLocalToolsInput, DiscoverAIModelsInput, SaveAIConnectionInput, SaveAISettingsInput, SetActiveAIConnectionInput, TestAIConnectionInput, TestLocalToolInput, VerifyAIImageCapabilityInput, VerifyAITextCapabilityInput } from './schemas/ai'
+import type { CorrectMemoryInput, ForgetMemoryInput, GetMemoryFactInput, MemoryActivityItem, MemoryBackfillPreview, MemoryBackfillPreviewInput, MemoryBackfillRun, MemoryBackfillStartInput, MemoryDiagnosticsReport, MemoryEntityInput, MemoryEntityResult, MemoryFact, MemoryJobState, MemoryMutationResult, MemoryRecallInput, MemoryRecallResult, MemorySettings, MemoryStatusResult, MemorySynthesizeInput, MemorySynthesizeResult, PurgeMemoryInput, RememberMemoryInput, UpdateMemoryNotabilityInput } from '../domain/memory'
+import type { AskAIInput, AskAIResult, CancelAIRequestInput, DeleteAIConnectionInput, DetectLocalToolsInput, DiscoverAIModelsInput, SaveAIConnectionInput, SaveAISettingsInput, SetActiveAIConnectionInput, TestAIConnectionInput, TestLocalToolInput, VerifyAIImageCapabilityInput, VerifyAITextCapabilityInput } from './schemas/ai'
+import type { AgentCancelInput, AgentCancelResult, AgentIPCEvent, AgentStartInput, AgentStartResult } from './schemas/agent'
 import type { CreateMarkupInput, CreateRegionInput, UpdateRegionInput } from './schemas/annotation'
 import type { GetExaContentInput, OpenExaSourceInput, SaveExaSettingsInput, SearchExaInput } from './schemas/exa'
+import type { GetUserGuideInput } from './schemas/help'
 import type { SaveZoteroSettingsInput } from './schemas/zotero'
 import type { SaveAppSettingsInput } from './schemas/settings'
+import type { AskVideoInput, CaptureVideoFrameInput, CompleteVideoAgentAskInput, ImportTranscriptInput, OpenVideoInput, UpdateVideoKnowledgeInput, UpdateVideoPositionInput, VideoAgentAskInput } from './schemas/video'
 
 export interface KnowexApi {
   workspace: {
@@ -59,6 +68,50 @@ export interface KnowexApi {
     restore(regionId: string): Promise<RegionRecord>
     purge(regionId: string): Promise<void>
   }
+  memory: {
+    getSettings(): Promise<MemorySettings>
+    saveSettings(input: MemorySettings): Promise<MemorySettings>
+    getStatus(): Promise<MemoryStatusResult>
+    remember(input: RememberMemoryInput): Promise<MemoryMutationResult>
+    getFact(input: GetMemoryFactInput): Promise<MemoryFact | undefined>
+    listFacts(): Promise<MemoryFact[]>
+    recall(input: MemoryRecallInput): Promise<MemoryRecallResult>
+    entity(input: MemoryEntityInput): Promise<MemoryEntityResult>
+    correct(input: CorrectMemoryInput): Promise<MemoryMutationResult>
+    updateNotability(input: UpdateMemoryNotabilityInput): Promise<MemoryMutationResult>
+    forget(input: ForgetMemoryInput): Promise<MemoryMutationResult>
+    purge(input: PurgeMemoryInput): Promise<MemoryMutationResult>
+    checkConsistency(): Promise<unknown>
+    rebuildIndex(input?: { reason?: string }): Promise<unknown>
+    deleteDerivedIndex(): Promise<{ deleted: boolean }>
+    revealSource(input: GetMemoryFactInput): Promise<{ factId: string; sourceId: string; documentId?: string }>
+    listActivity(): Promise<MemoryActivityItem[]>
+    activitySummary(): Promise<Partial<Record<MemoryJobState, number>>>
+    retryActivity(jobId: string): Promise<MemoryActivityItem | undefined>
+    clearActivity(): Promise<{ cleared: number }>
+    synthesize(input: MemorySynthesizeInput): Promise<MemorySynthesizeResult>
+    previewBackfill(input?: MemoryBackfillPreviewInput): Promise<MemoryBackfillPreview>
+    startBackfill(input: MemoryBackfillStartInput): Promise<MemoryBackfillRun>
+    pauseBackfill(): Promise<MemoryBackfillRun>
+    cancelBackfill(): Promise<MemoryBackfillRun>
+    diagnostics(): Promise<MemoryDiagnosticsReport>
+    onChanged(listener: () => void): () => void
+    onActivityChanged(listener: () => void): () => void
+  }
+  video: {
+    open(input: OpenVideoInput): Promise<VideoRecord>
+    list(): Promise<VideoRecord[]>
+    updatePosition(input: UpdateVideoPositionInput): Promise<VideoRecord>
+    captureFrame(input: CaptureVideoFrameInput): Promise<CapturedFrame>
+    ask(input: AskVideoInput): Promise<AskVideoResult>
+    startAgentAsk(input: VideoAgentAskInput): Promise<AgentStartResult>
+    completeAgentAsk(input: CompleteVideoAgentAskInput): Promise<AskVideoResult>
+    cancel(requestId: CancelAIRequestInput['requestId']): Promise<{ cancelled: boolean }>
+    listKnowledge(videoId: string): Promise<VideoKnowledgeItem[]>
+    updateKnowledge(input: UpdateVideoKnowledgeInput): Promise<VideoKnowledgeItem>
+    importTranscript(input: ImportTranscriptInput): Promise<number>
+    transcriptWindow(input: { videoId: string; timestampSeconds: number }): Promise<TranscriptSegment[]>
+  }
   ai: {
     getSettings(): Promise<AISettingsPublic>
     listConnections(): Promise<AIConnectionPublic[]>
@@ -73,8 +126,13 @@ export interface KnowexApi {
     verifyImageCapability(input: VerifyAIImageCapabilityInput): Promise<CapabilityVerificationPublic>
     detectLocalTools(input?: DetectLocalToolsInput): Promise<LocalToolDetectionPublic[]>
     testLocalTool(input: TestLocalToolInput): Promise<LocalToolTestPublic>
-    ask(input: AskAIInput): Promise<string>
+    ask(input: AskAIInput): Promise<AskAIResult>
     cancel(requestId: CancelAIRequestInput['requestId']): Promise<{ cancelled: boolean }>
+    agent: {
+      start(input: AgentStartInput): Promise<AgentStartResult>
+      cancel(requestId: AgentCancelInput['requestId']): Promise<AgentCancelResult>
+      subscribe(listener: (event: AgentIPCEvent) => void): () => void
+    }
   }
   exa: {
     getSettings(): Promise<ExaSettingsPublic>
@@ -101,6 +159,10 @@ export interface KnowexApi {
   onboarding: {
     get(): Promise<OnboardingStatus>
     complete(): Promise<OnboardingStatus>
+  }
+  help: {
+    getUserGuide(language: GetUserGuideInput['language']): Promise<string>
+    showAbout(): Promise<void>
   }
   language: {
     get(): Promise<AppLanguage>

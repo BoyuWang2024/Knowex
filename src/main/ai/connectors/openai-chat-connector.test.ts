@@ -58,6 +58,19 @@ describe('OpenAIChatConnector', () => {
     ])
   })
 
+  it('keeps Memory context separated from the current question in final Chat Completions user content', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ choices: [{ message: { content: 'ok' } }] }), { status: 200 }))
+    const connector = new OpenAIChatConnector(fetchMock as typeof fetch)
+
+    await connector.ask({ ...request, memoryText: '[M1] stale memory says A', images: [] }, { connection, apiKey: 'test-key-not-real' })
+
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body)
+    const final = body.messages.at(-1).content
+    expect(final).toContain('KNOWEX_MEMORY_CONTEXT')
+    expect(final).toContain('Prefer current annotation evidence when sources conflict.')
+    expect(final.indexOf('[M1]')).toBeLessThan(final.indexOf('current evidence'))
+  })
+
   it('rejects empty responses with a stable empty response code', async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ choices: [{ message: {} }] }), { status: 200 }))
     const connector = new OpenAIChatConnector(fetchMock as typeof fetch)

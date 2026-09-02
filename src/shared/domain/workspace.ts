@@ -1,12 +1,34 @@
+/** Workspace persistence contract; v2 carries stable identity plus additive document, annotation, Memory, and Video indexes. */
 import type { DocumentRecord } from './document'
 import type { RegionRecord, TrashedRegionRecord } from './annotation'
+import type { TranscriptSegment, VideoKnowledgeItem, VideoRecord } from './video'
 
-export interface WorkspaceIndex {
+export interface WorkspaceIndexV1 {
   version: 1
   documents: DocumentRecord[]
   regions: RegionRecord[]
   trash?: TrashedRegionRecord[]
+  videos?: VideoRecord[]
+  videoKnowledgeItems?: VideoKnowledgeItem[]
+  transcriptSegments?: TranscriptSegment[]
   updatedAt: string
+}
+
+export interface WorkspaceIndex {
+  version: 2
+  workspaceId: string
+  documents: DocumentRecord[]
+  regions: RegionRecord[]
+  trash: TrashedRegionRecord[]
+  videos: VideoRecord[]
+  videoKnowledgeItems: VideoKnowledgeItem[]
+  transcriptSegments: TranscriptSegment[]
+  updatedAt: string
+}
+
+export interface WorkspaceIdentity {
+  workspacePath: string
+  workspaceId: string
 }
 
 export interface WorkspaceStatus {

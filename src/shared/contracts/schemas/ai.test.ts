@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { saveAIConnectionInputSchema, testAIConnectionInputSchema } from './ai'
+import { askAIInputSchema, saveAIConnectionInputSchema, testAIConnectionInputSchema } from './ai'
 
 const valid = {
   name: 'Custom',
@@ -57,5 +57,15 @@ describe('AI connection schemas', () => {
     expect(() => saveAIConnectionInputSchema.parse({ ...valid, baseUrl: 'http://example.com/v1/chat/completions' })).toThrow()
     const parsed = saveAIConnectionInputSchema.parse({ ...valid, baseUrl: 'http://localhost:11434/v1/chat/completions' })
     expect('baseUrl' in parsed ? parsed.baseUrl : '').toContain('localhost')
+  })
+
+  it('accepts additive Memory opt-in without widening endpoint policy', () => {
+    expect(askAIInputSchema.parse({
+      regionId: 'region-1',
+      question: 'Q',
+      history: [],
+      useMemory: true
+    })).toMatchObject({ useMemory: true })
+    expect(() => saveAIConnectionInputSchema.parse({ ...valid, baseUrl: 'http://192.168.1.20:11434/v1' })).toThrow()
   })
 })

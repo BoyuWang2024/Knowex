@@ -18,7 +18,8 @@ Knowex 不替代 Zotero，不自动上传整篇文档，不执行 OCR，也不�
 - 选中文字后创建高亮或下划线；
 - 在页面任意位置放置页面标签；
 - 编辑标题、批注、颜色和标签；
-- 将针对当前证据的 AI 对话写入同一份 Markdown 记录。
+- 将针对当前证据的 AI 对话写入同一份 Markdown 记录；
+- 在启用 Memory 后，把当前批注明确保存为本地 Memory fact。
 
 批注坐标采用页面归一化数据。改变缩放比例、渲染分辨率或阅读模式时，批注锚点仍能保持稳定。
 
@@ -29,6 +30,7 @@ Knowex 不替代 Zotero，不自动上传整篇文档，不执行 OCR，也不�
 - JSON 索引管理文档、批注和回收站状态；
 - 工作区可以直接复制、备份和迁移；
 - 索引和笔记采用临时文件加原子替换，降低写入中断造成损坏的风险。
+- 当前整合分支已经包含 Memory 与 Video 的基础整合：Memory facts 以 Markdown 为权威来源，PGLite 只作为可删除、可重建的派生索引；AI 可选注入和后台提取后端已经接入。顶部工作模式可在文档与视频之间切换，Memory Center 作为跨模式入口提供检索、实体、综合、回填、活动和诊断能力。
 
 ### AI 只处理用户明确提交的证据
 
@@ -65,12 +67,25 @@ Exa 是与 AI 连接注册表分离的网页检索模块，默认使用学术优
 - 优先检索论文、预印本和学术出版物；
 - 选中文字或框选区域后，可从证据快捷栏直接进入 Exa、AI、翻译或复制；
 - 已有批注中的个人学习笔记、Exa 检索和 AI 问答采用三个可折叠层级；
+- 已有批注可通过显式 **记住这条** 动作写入本地 Markdown Memory；
 - Exa 支持起止年份、文献语言偏好和结果数量筛选；
 - 返回 5、8 或 10 条结果，并把查询相关 highlights 独立显示为“原文引用”；
 - 可以使用系统浏览器打开原文；
 - 可以按需抓取适合阅读的 Markdown 正文。
 
 Exa 只会在用户确认搜索、抓取正文或测试连接时发送请求，不会因右键、展开面板或输入文字而自动搜索。语言筛选是语义偏好而非严格过滤；检索结果和抓取正文只在当前窗口暂存，不写入工作区，也不会自动发送给 AI 总结。
+
+### Video 模式
+
+Video 模式用于围绕 YouTube 视频建立局部证据记录：
+
+- 从左侧视频面板打开经过校验的 YouTube 链接；
+- 保存最近打开的视频、播放时间点和 ROI 区域；
+- 读取当前时间点附近的字幕窗口；
+- 显式截取当前画面作为 Video Ask 的可选图片证据；
+- 将 Video Ask 的问题、回答、状态和用户理解投影到 `notes/videos/` 的 Markdown 中。
+
+嵌入播放器只使用 YouTube origin，播放器消息需要同时通过 `event.origin` 与 `event.source` 校验；向播放器发送命令时使用精确 target origin，不使用 `postMessage('*')`。Knowex 不绕过 YouTube 的嵌入限制，也不会把视频截图发送给 AI，除非用户在 Video Ask 中明确附带。
 
 ## 基本功能
 
@@ -107,7 +122,7 @@ Exa 只会在用户确认搜索、抓取正文或测试连接时发送请求，�
 - Zotero PDF 附件读取和集合树展示；
 - Zotero 元数据、笔记和批注导入；
 - 经确认后向 Zotero 写入一个可持续更新的子笔记；
-- 证据快捷栏，以及批注内可折叠的个人笔记、Exa 检索和 AI 问答工作区。
+- 证据快捷栏，以及批注内可折叠的个人笔记、Exa 检索、AI 问答和显式 Memory 记录动作。
 
 ### 首次引导与界面
 
@@ -118,7 +133,7 @@ Exa 只会在用户确认搜索、抓取正文或测试连接时发送请求，�
 - 阅读主题、分页/连续模式和横向/纵向分屏统一收纳在阅读外观菜单中，常用的缩放与批注工具保持直接可用；
 - 选中文字或框选证据后，复制、Exa、AI 和翻译使用同一组快捷操作；批注中的个人笔记、Exa 与 AI 以独立折叠模块组织；
 - 阅读器和批注记录提供适合对象的右键快捷操作，删除等关键动作仍保留可见入口；
-- 设置按“通用、AI 连接、Exa 搜索、Zotero”分类显示，避免不同作用域的选项混在同一长表单中；
+- 设置按“通用、AI 连接、Exa 搜索、记忆、Zotero”分类显示，避免不同作用域的选项混在同一长表单中；
 - API 凭据保存后会显示已配置状态和上次更新时间；AI 与 Exa 还会保留最近一次脱敏连接测试记录；
 - 支持中文和英文界面；
 - 可调整宽度的三栏桌面布局；
@@ -182,6 +197,8 @@ npm run doctor
 | 云端 AI | 对应服务商的 API Key、可用模型和网络 | 无法进行 AI 问答，不影响本地阅读 |
 | 本地 AI | 已安装并登录的 Codex CLI 或 Claude Code CLI，且可选择直接 `.exe` | 无法使用本地 CLI 问答 |
 | Exa | Exa API Key 和可用额度 | 无法进行学术网页检索和正文抓取 |
+| Memory | 在设置中显式启用本地 Markdown 记忆；后台提取还需要选择已配置 AI 连接 | 未启用时不会写入或注入 Memory facts |
+| Video | 可嵌入播放的 YouTube 链接；Video Ask 需要已配置 AI 连接 | 可打开/记录视频，但无法进行 AI 提问 |
 
 ## 使用流程
 
@@ -190,8 +207,10 @@ npm run doctor
 3. 使用 **框选区域** 保存页面截图，或选择 PDF 文字创建高亮和下划线。
 4. 选中文字或完成框选后，可以直接选择 **复制、用 Exa 检索、询问 AI、翻译**；Knowex 会先保存证据，再打开右侧对应模块。
 5. 在右侧批注中按需展开 **个人学习笔记、Exa 文献检索、AI 问答与翻译**，不需要在多个独立窗口之间重复搬运上下文。
-6. 在个人学习笔记中填写标题、批注、颜色和标签；AI 对话会保存到同一条 Markdown 记录。
+6. 在个人学习笔记中填写标题、批注、颜色和标签；AI 对话会保存到同一条 Markdown 记录。启用 Memory 后，也可以对当前批注执行 **记住这条**，把该证据写入本地 Memory fact。
 7. 可选：在 **设置 → Exa 搜索** 中保存 Exa Key，再从“研究”菜单或当前证据进入检索。
+8. 可选：切换到 **视频** 模式，打开 YouTube 链接，保存时间点、ROI、字幕上下文和显式截取的画面证据。
+9. 可选：在 **设置 → 记忆** 中开启本地 Memory，再通过顶部记忆入口查看、搜索、综合、回填或诊断 Memory facts。
 
 缩放时使用 `Ctrl + 鼠标滚轮` 或触控板捏合。普通滚轮和触控板滚动保留给连续阅读。
 
@@ -246,7 +265,10 @@ Knowex 通过 `http://localhost:23119/api/` 检查 Zotero Local API。`403 Forbi
 ```text
 Workspace/
 ├─ assets/regions/YYYY-MM-DD/<asset-id>.png
+├─ assets/video-captures/<video-id>/YYYY-MM-DD/<capture-id>.png
+├─ memory/workspace.md
 ├─ notes/<document-id>.md
+├─ notes/videos/<video-id>.md
 ├─ notes/Zotero/<collection path>/<document-id>.md
 └─ .knowex/
    ├─ index.json
@@ -255,12 +277,19 @@ Workspace/
 ```
 
 - `notes/`：面向用户的 Markdown 笔记；
+- `memory/workspace.md`：工作区级 Memory facts 的 canonical Markdown；文档级 facts 会写入对应文档 Markdown 的独立 managed fence；
 - `assets/regions/`：截图证据；
-- `.knowex/index.json`：可重建的本地索引和回收站元数据；
+- `assets/video-captures/`：Video Ask 显式截图证据，经过 `.knowex/tmp` 原子暂存后写入；
+- `notes/videos/`：Video knowledge 的 Markdown 投影，使用独立 `KNOWEX:VIDEO` managed section；
+- `.knowex/index.json`：可重建的本地索引、稳定 `workspaceId` 和回收站元数据；
 - `.knowex/imports/`：从 Zotero 导入的 PDF 副本，以及演示文稿的转换结果；
 - `.knowex/tmp/`：截图等临时文件的原子写入暂存区。
 
 Exa Key 不保存在工作区中。它使用 `safeStorage` 加密后单独写入 Electron 应用配置目录下的 `exa.json`。
+
+Memory 的全局 `brainId`、设置和派生 PGLite 索引保存在 Electron 应用配置目录下。PGLite 数据库不是可迁移事实来源，删除后应能从 Markdown facts 重建。
+
+后台 Memory 提取队列同样使用 Electron 应用配置目录下的派生 PGLite 数据库。队列只保存工作区、文档、批注、prompt 版本、状态和内容哈希等定位信息，不保存正文、AI prompt 或服务商返回内容。
 
 ## 注意事项
 
@@ -272,6 +301,8 @@ Exa Key 不保存在工作区中。它使用 `safeStorage` 加密后单独写入
 - 自定义 AI 中转服务可以看到发送给它的 Key、批注、问题和图片；
 - Exa 会收到用户主动提交的研究问题、当前文字证据、筛选条件或来源 URL；框选图片本身不会发送给 Exa；
 - Exa 抓取内容当前只在窗口中暂存，不写入工作区，也不发送给 AI；
+- Memory 默认关闭；启用后 facts 写入本地 Markdown，后台提取和 AI 注入仍需分别开启；
+- Video 模式只接受经过校验的 YouTube 链接；嵌入播放器消息受 origin/source 校验，截图只有在用户明确附带 Video Ask 时才会发给 AI；
 - `.knowex/tmp/` 是临时目录，不应作为长期备份来源；
 - 永久删除或 30 天到期清理会同时删除关联截图。
 
@@ -281,6 +312,8 @@ Exa Key 不保存在工作区中。它使用 `safeStorage` 加密后单独写入
 - Zotero 集成依赖 Zotero Desktop 正在运行并允许本机通信；
 - 云端 AI 依赖账户权限、余额、区域、模型和服务商状态；
 - AI 的“已配置”仅表示本地设置完整，不代表接口一定可用；
+- 启用 Memory AI 注入后，相关 Memory facts 会作为独立、带边界的非可信上下文发送给当前 AI 连接；当前页面证据仍优先于 Memory；
+- 后台 Memory 提取默认关闭，只有在 Memory、后台提取、具体来源开关均启用且选择了提取用 AI 连接时才会排队请求；
 - Exa 搜索、连接测试和正文抓取都可能消耗 Exa 用量；
 - Windows 本地 CLI 当前要求直接指向 `.exe`，`.cmd`、`.bat` 和 `.ps1` 启动脚本会被拒绝；
 - 本地 CLI 当前按文本能力处理，不会自动接收截图图片。
@@ -348,15 +381,17 @@ Knowex/
 │  │  ├─ exa/            # Exa 检索、正文抓取和独立加密设置
 │  │  ├─ ipc/            # 按领域拆分的可信 IPC handlers
 │  │  ├─ menu/           # 原生菜单与渲染器命令
+│  │  ├─ memory/         # Memory Markdown canonical store、AI context、后台 extraction jobs、PGLite 派生索引、scope routing、rebuild 和 reconcile
 │  │  ├─ notes/          # Markdown 投影
 │  │  ├─ shortcuts/      # 全局截图快捷键生命周期
 │  │  ├─ storage/        # 配置、凭据、工作区索引和维护
+│  │  ├─ video/          # YouTube 记录、字幕窗口、截图证据、Video Markdown 和 Video Ask 后端
 │  │  └─ zotero/         # Local API、数据映射、导入和 Web API 导出
 │  ├─ preload/           # 最小化 contextBridge，不承载业务逻辑
 │  ├─ renderer/src/
 │  │  ├─ app/            # 界面组合和应用级 hooks
 │  │  ├─ components/     # 可复用布局、动作菜单和右键菜单
-│  │  ├─ features/       # 阅读器、批注、证据工作流、截图、聊天、Exa、文献库和设置
+│  │  ├─ features/       # 阅读器、批注、证据工作流、截图、聊天、Exa、Memory、Video、文献库和设置
 │  │  ├─ i18n/           # 中英文类型化词典和语言状态
 │  │  └─ styles/         # 基础、外壳、阅读器、批注和对话框样式
 │  └─ shared/
@@ -382,6 +417,8 @@ Knowex/
 - `src/main/assets/`、`src/main/notes/` 与 `src/main/storage/` 共同完成批注、PNG、Markdown 和索引持久化。
 - `src/main/ai/` 通过 Provider Registry 和不同 connector 隔离云端协议与本地 CLI。
 - `src/main/exa/` 是独立检索边界，不进入 AI Provider Registry；其他模块只使用经过映射的公开来源 DTO。
+- `src/main/memory/` 在主进程内维护 Memory 后端；Markdown 是事实权威来源，PGLite 只做派生检索投影和后台 extraction job 队列，AI 注入通过独立 context assembler 接入，renderer 只通过最小化 `memory:*` IPC 管理设置、检索、回填、活动和诊断。
+- `src/main/video/` 在主进程内维护 Video 后端；YouTube URL、截图 ROI、字幕窗口和 Video Ask 通过 shared schemas 校验，AI 调用复用现有 `AIService`，renderer 的 Video 模式只通过 `video:*` preload API 访问这些能力。
 - `src/main/zotero/` 将 HTTP、纯数据映射、导入流程和显式写回拆分为独立职责。
 - `scripts/environment-utils.mjs` 是维护脚本的统一环境规则来源，避免配置、诊断和 Electron 修复产生版本分叉。
 

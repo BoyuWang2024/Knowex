@@ -155,7 +155,8 @@ export function useDocumentSession({ flash, showError }: Options) {
 
   const askAI = async (region: RegionRecord, question: string, history: RegionRecord['note']['conversation'], annotationContext: string, includeRegionImage: boolean, imageDataUrls: string[], requestId: string): Promise<string> => {
     try {
-      return await window.knowex.ai.ask({ requestId, regionId: region.note.id, question, annotationContext, includeRegionImage, imageDataUrls, history: history.map(({ role, content }) => ({ role, content })) })
+      const result = await window.knowex.ai.ask({ requestId, regionId: region.note.id, question, annotationContext, includeRegionImage, imageDataUrls, history: history.map(({ role, content }) => ({ role, content })) })
+      return result.answer
     } catch (error) {
       showError(error)
       throw error

@@ -1,4 +1,6 @@
+/** AI IPC validation and renderer-visible result contracts; endpoint policy remains localhost-only for HTTP while Memory trace is additive metadata. */
 import { z } from 'zod'
+import type { MemoryUseTrace } from '../../domain/memory'
 
 export const aiProviderSchema = z.enum(['openai', 'anthropic', 'deepseek', 'kimi', 'minimax', 'glm', 'custom', 'codex', 'claude-code'])
 
@@ -168,6 +170,7 @@ export const askAIInputSchema = z.object({
   annotationContext: z.string().max(20_000).optional(),
   includeRegionImage: z.boolean().optional(),
   imageDataUrls: z.array(z.string().regex(/^data:image\/png;base64,[A-Za-z0-9+/=]+$/).max(24_000_000)).max(10).optional(),
+  useMemory: z.boolean().optional(),
   history: z.array(z.object({
     role: z.enum(['user', 'assistant']),
     content: z.string().min(1).max(100_000)
@@ -175,3 +178,8 @@ export const askAIInputSchema = z.object({
 })
 
 export type AskAIInput = z.infer<typeof askAIInputSchema>
+
+export interface AskAIResult {
+  answer: string
+  memoryTrace?: MemoryUseTrace
+}

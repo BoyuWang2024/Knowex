@@ -1,3 +1,4 @@
+/** Electron main entry point; lifecycle cleanup must close privileged services before the app quits. */
 import { app, BrowserWindow, shell } from 'electron'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -160,6 +161,10 @@ app.whenReady().then(async () => {
 
   const services = registerIpcHandlers({ config, onLanguageChanged: applyLanguage, onAppSettingsChanged: applyAppSettings })
   await services.maintenance.start()
+  const memorySettings = await services.memorySettings.getSettings().catch(() => undefined)
+  if (memorySettings?.enabled && memorySettings.backgroundExtraction.enabled && !memorySettings.backgroundExtraction.paused && memorySettings.extractionConnectionId) {
+    await services.memoryJobRunner.start().catch((error) => console.warn('Memory extraction startup disabled:', error))
+  }
   openWindow()
   clipboardImages.start()
   const appSettings = await config.getAppSettings()
@@ -167,6 +172,7 @@ app.whenReady().then(async () => {
   cleanupBeforeQuit = async () => {
     captureShortcut.dispose()
     clipboardImages.dispose()
+    await services.dispose()
     await services.maintenance.dispose()
   }
   app.on('activate', () => {

@@ -2,6 +2,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { KnowexApi } from '../shared/contracts/ipc'
 import { IPC_CHANNELS } from '../shared/contracts/channels'
+import { agentIPCEventSchema } from '../shared/contracts/schemas/agent'
 
 const api: KnowexApi = {
   workspace: {
@@ -26,6 +27,58 @@ const api: KnowexApi = {
     restore: (regionId) => ipcRenderer.invoke(IPC_CHANNELS.regionRestore, regionId),
     purge: (regionId) => ipcRenderer.invoke(IPC_CHANNELS.regionPurge, regionId)
   },
+  memory: {
+    getSettings: () => ipcRenderer.invoke(IPC_CHANNELS.memoryGetSettings),
+    saveSettings: (input) => ipcRenderer.invoke(IPC_CHANNELS.memorySaveSettings, input),
+    getStatus: () => ipcRenderer.invoke(IPC_CHANNELS.memoryGetStatus),
+    remember: (input) => ipcRenderer.invoke(IPC_CHANNELS.memoryRemember, input),
+    getFact: (input) => ipcRenderer.invoke(IPC_CHANNELS.memoryGetFact, input),
+    listFacts: () => ipcRenderer.invoke(IPC_CHANNELS.memoryListFacts),
+    recall: (input) => ipcRenderer.invoke(IPC_CHANNELS.memoryRecall, input),
+    entity: (input) => ipcRenderer.invoke(IPC_CHANNELS.memoryEntity, input),
+    correct: (input) => ipcRenderer.invoke(IPC_CHANNELS.memoryCorrect, input),
+    updateNotability: (input) => ipcRenderer.invoke(IPC_CHANNELS.memoryUpdateNotability, input),
+    forget: (input) => ipcRenderer.invoke(IPC_CHANNELS.memoryForget, input),
+    purge: (input) => ipcRenderer.invoke(IPC_CHANNELS.memoryPurge, input),
+    checkConsistency: () => ipcRenderer.invoke(IPC_CHANNELS.memoryCheckConsistency),
+    rebuildIndex: (input) => ipcRenderer.invoke(IPC_CHANNELS.memoryRebuildIndex, input),
+    deleteDerivedIndex: () => ipcRenderer.invoke(IPC_CHANNELS.memoryDeleteDerivedIndex),
+    revealSource: (input) => ipcRenderer.invoke(IPC_CHANNELS.memoryRevealSource, input),
+    listActivity: () => ipcRenderer.invoke(IPC_CHANNELS.memoryActivityList),
+    activitySummary: () => ipcRenderer.invoke(IPC_CHANNELS.memoryActivitySummary),
+    retryActivity: (jobId) => ipcRenderer.invoke(IPC_CHANNELS.memoryActivityRetry, { jobId }),
+    clearActivity: () => ipcRenderer.invoke(IPC_CHANNELS.memoryActivityClear),
+    synthesize: (input) => ipcRenderer.invoke(IPC_CHANNELS.memorySynthesize, input),
+    previewBackfill: (input) => ipcRenderer.invoke(IPC_CHANNELS.memoryBackfillPreview, input),
+    startBackfill: (input) => ipcRenderer.invoke(IPC_CHANNELS.memoryBackfillStart, input),
+    pauseBackfill: () => ipcRenderer.invoke(IPC_CHANNELS.memoryBackfillPause),
+    cancelBackfill: () => ipcRenderer.invoke(IPC_CHANNELS.memoryBackfillCancel),
+    diagnostics: () => ipcRenderer.invoke(IPC_CHANNELS.memoryDiagnostics),
+    onChanged: (listener) => {
+      const handler = (): void => listener()
+      ipcRenderer.on(IPC_CHANNELS.memoryChanged, handler)
+      return () => ipcRenderer.removeListener(IPC_CHANNELS.memoryChanged, handler)
+    },
+    onActivityChanged: (listener) => {
+      const handler = (): void => listener()
+      ipcRenderer.on(IPC_CHANNELS.memoryActivityChanged, handler)
+      return () => ipcRenderer.removeListener(IPC_CHANNELS.memoryActivityChanged, handler)
+    }
+  },
+  video: {
+    open: (input) => ipcRenderer.invoke(IPC_CHANNELS.videoOpen, input),
+    list: () => ipcRenderer.invoke(IPC_CHANNELS.videoList),
+    updatePosition: (input) => ipcRenderer.invoke(IPC_CHANNELS.videoUpdatePosition, input),
+    captureFrame: (input) => ipcRenderer.invoke(IPC_CHANNELS.videoCaptureFrame, input),
+    ask: (input) => ipcRenderer.invoke(IPC_CHANNELS.videoAsk, input),
+    startAgentAsk: (input) => ipcRenderer.invoke(IPC_CHANNELS.videoAgentAskStart, input),
+    completeAgentAsk: (input) => ipcRenderer.invoke(IPC_CHANNELS.videoAgentAskComplete, input),
+    cancel: (requestId) => ipcRenderer.invoke(IPC_CHANNELS.videoCancelAsk, { requestId }),
+    listKnowledge: (videoId) => ipcRenderer.invoke(IPC_CHANNELS.videoKnowledgeList, videoId),
+    updateKnowledge: (input) => ipcRenderer.invoke(IPC_CHANNELS.videoKnowledgeUpdate, input),
+    importTranscript: (input) => ipcRenderer.invoke(IPC_CHANNELS.videoTranscriptImport, input),
+    transcriptWindow: (input) => ipcRenderer.invoke(IPC_CHANNELS.videoTranscriptWindow, input)
+  },
   ai: {
     getSettings: () => ipcRenderer.invoke(IPC_CHANNELS.aiGetSettings),
     listConnections: () => ipcRenderer.invoke(IPC_CHANNELS.aiGetSettings).then((settings) => settings.connections),
@@ -41,7 +94,19 @@ const api: KnowexApi = {
     detectLocalTools: (input) => ipcRenderer.invoke(IPC_CHANNELS.aiDetectLocalTools, input),
     testLocalTool: (input) => ipcRenderer.invoke(IPC_CHANNELS.aiTestLocalTool, input),
     ask: (input) => ipcRenderer.invoke(IPC_CHANNELS.aiAsk, input),
-    cancel: (requestId) => ipcRenderer.invoke(IPC_CHANNELS.aiCancel, { requestId })
+    cancel: (requestId) => ipcRenderer.invoke(IPC_CHANNELS.aiCancel, { requestId }),
+    agent: {
+      start: (input) => ipcRenderer.invoke(IPC_CHANNELS.aiAgentStart, input),
+      cancel: (requestId) => ipcRenderer.invoke(IPC_CHANNELS.aiAgentCancel, { requestId }),
+      subscribe: (listener) => {
+        const handler = (_event: Electron.IpcRendererEvent, payload: unknown): void => {
+          const parsed = agentIPCEventSchema.safeParse(payload)
+          if (parsed.success) listener(parsed.data)
+        }
+        ipcRenderer.on(IPC_CHANNELS.aiAgentEvent, handler)
+        return () => ipcRenderer.removeListener(IPC_CHANNELS.aiAgentEvent, handler)
+      }
+    }
   },
   exa: {
     getSettings: () => ipcRenderer.invoke(IPC_CHANNELS.exaGetSettings),
@@ -68,6 +133,10 @@ const api: KnowexApi = {
   onboarding: {
     get: () => ipcRenderer.invoke(IPC_CHANNELS.onboardingGet),
     complete: () => ipcRenderer.invoke(IPC_CHANNELS.onboardingComplete)
+  },
+  help: {
+    getUserGuide: (language) => ipcRenderer.invoke(IPC_CHANNELS.helpGetUserGuide, { language }),
+    showAbout: () => ipcRenderer.invoke(IPC_CHANNELS.helpShowAbout)
   },
   language: {
     get: () => ipcRenderer.invoke(IPC_CHANNELS.languageGet),

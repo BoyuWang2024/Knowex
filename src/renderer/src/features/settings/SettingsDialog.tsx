@@ -1,32 +1,39 @@
 /**
  * Composes settings as category navigation plus focused panes.
  * Provider editors stay isolated, and the renderer receives non-secret status metadata only.
+ * Memory is added as an opt-in local subsystem without replacing the 0.7 Exa/Zotero panes.
  */
-import { Bot, BookOpen, CheckCircle2, KeyRound, Search, SlidersHorizontal, X } from 'lucide-react'
+import { Bot, BookOpen, Brain, CheckCircle2, CircleHelp, FileText, Info, KeyRound, PlayCircle, Search, SlidersHorizontal, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { AIProviderPresetPublic, AISettingsPublic, AppLanguage, AppSettingsPublic, ZoteroWebSettingsPublic } from '@shared/domain/models'
+import type { MemorySettings } from '@shared/domain/memory'
 import { useI18n } from '../../i18n/I18nProvider'
 import { ExaSettingsPanel } from '../exa/ExaSettingsPanel'
+import { MarkdownPreview } from './MarkdownPreview'
 import { AIConnectionsPanel } from './ai/AIConnectionsPanel'
+import { MemorySettingsPanel } from './MemorySettingsPanel'
 
 interface Props {
   open: boolean
   initialSection?: SettingsSection
   settings: AISettingsPublic
   providerPresets: AIProviderPresetPublic[]
+  memorySettings: MemorySettings
   zoteroSettings: ZoteroWebSettingsPublic
   appSettings: AppSettingsPublic
   onClose(): void
   onAISettingsChanged(settings: AISettingsPublic): void
+  onMemorySettingsChanged(settings: MemorySettings): void
   onSaveZotero(input: { userId: string; apiKey?: string }): Promise<void>
   onSaveApp(input: AppSettingsPublic): Promise<void>
+  onShowGettingStarted(): void
   onError(error: unknown): void
 }
 
-type SettingsSection = 'general' | 'ai' | 'exa' | 'zotero'
+export type SettingsSection = 'general' | 'ai' | 'exa' | 'memory' | 'zotero' | 'help'
 type SaveReceipt = 'general' | 'zotero'
 
-export function SettingsDialog({ open, initialSection = 'general', settings, providerPresets, zoteroSettings, appSettings, onClose, onAISettingsChanged, onSaveZotero, onSaveApp, onError }: Props): React.JSX.Element | null {
+export function SettingsDialog({ open, initialSection = 'general', settings, providerPresets, memorySettings, zoteroSettings, appSettings, onClose, onAISettingsChanged, onMemorySettingsChanged, onSaveZotero, onSaveApp, onShowGettingStarted, onError }: Props): React.JSX.Element | null {
   const { t, language, setLanguage } = useI18n()
   const text = copy(language)
   const [section, setSection] = useState<SettingsSection>(initialSection)
@@ -38,6 +45,9 @@ export function SettingsDialog({ open, initialSection = 'general', settings, pro
   const [cleanupTempOnExit, setCleanupTempOnExit] = useState(appSettings.cleanupTempOnExit)
   const [zoteroAutoSync, setZoteroAutoSync] = useState(appSettings.zoteroAutoSync)
   const [confirmAnnotationDelete, setConfirmAnnotationDelete] = useState(appSettings.confirmAnnotationDelete)
+  const [guideText, setGuideText] = useState('')
+  const [guideLoading, setGuideLoading] = useState(false)
+  const [guideError, setGuideError] = useState<string>()
   const configuredAI = settings.connections.filter((connection) => connection.configured).length
 
   useEffect(() => {
@@ -52,6 +62,16 @@ export function SettingsDialog({ open, initialSection = 'general', settings, pro
     setReceipt(undefined)
     // Only initialize on open; successful saves update parent props while this dialog must keep its receipt visible.
   }, [open, initialSection])
+
+  useEffect(() => {
+    if (!open || section !== 'help') return
+    setGuideLoading(true)
+    setGuideError(undefined)
+    void window.knowex.help.getUserGuide(language)
+      .then(setGuideText)
+      .catch((error: unknown) => setGuideError(error instanceof Error ? error.message : String(error)))
+      .finally(() => setGuideLoading(false))
+  }, [open, section, language])
 
   if (!open) return null
 
@@ -89,7 +109,9 @@ export function SettingsDialog({ open, initialSection = 'general', settings, pro
             <SettingsNavButton active={section === 'general'} icon={<SlidersHorizontal size={17} />} label={text.general} detail={text.generalDetail} onClick={() => setSection('general')} />
             <SettingsNavButton active={section === 'ai'} icon={<Bot size={17} />} label={text.ai} detail={configuredAI ? text.connections(configuredAI) : text.notConfigured} ready={configuredAI > 0} onClick={() => setSection('ai')} />
             <SettingsNavButton active={section === 'exa'} icon={<Search size={17} />} label={text.exa} detail={text.searchDetail} onClick={() => setSection('exa')} />
+            <SettingsNavButton active={section === 'memory'} icon={<Brain size={17} />} label={text.memory} detail={memorySettings.enabled ? text.memoryEnabled : text.memoryDisabled} ready={memorySettings.enabled} onClick={() => setSection('memory')} />
             <SettingsNavButton active={section === 'zotero'} icon={<BookOpen size={17} />} label={text.zotero} detail={zoteroSettings.configured ? text.savedLocally : text.notConfigured} ready={zoteroSettings.configured} onClick={() => setSection('zotero')} />
+            <SettingsNavButton active={section === 'help'} icon={<CircleHelp size={17} />} label={text.help} detail={text.helpDetail} onClick={() => setSection('help')} />
             <div className="settings-nav-security"><KeyRound size={15} /><span>{text.security}</span></div>
           </nav>
 
@@ -127,6 +149,8 @@ export function SettingsDialog({ open, initialSection = 'general', settings, pro
 
             {section === 'exa' && <SettingsPane title={text.exa} description={text.exaDescription}><ExaSettingsPanel onError={onError} /></SettingsPane>}
 
+            {section === 'memory' && <SettingsPane title={text.memory} description={text.memoryDescription}><MemorySettingsPanel settings={memorySettings} connections={settings.connections} onSaved={onMemorySettingsChanged} onError={onError} /></SettingsPane>}
+
             {section === 'zotero' && (
               <SettingsPane title={text.zotero} description={text.zoteroDescription}>
                 <ConnectionReceipt configured={zoteroSettings.configured} updatedAt={zoteroSettings.updatedAt} language={language} configuredText={text.credentialSaved} missingText={text.credentialMissing} />
@@ -137,6 +161,22 @@ export function SettingsDialog({ open, initialSection = 'general', settings, pro
                   <p className="settings-help">{t('settings.zoteroKeyHelp')} <a href="https://www.zotero.org/settings/keys" target="_blank" rel="noreferrer">zotero.org/settings/keys</a></p>
                 </div>
                 <PaneActions saved={receipt === 'zotero'} savedText={text.saved} saving={saving} disabled={!zoteroUserId.trim() || (!zoteroSettings.configured && !zoteroApiKey.trim())} saveText={text.saveZotero} onSave={() => void saveZotero()} />
+              </SettingsPane>
+            )}
+
+            {section === 'help' && (
+              <SettingsPane title={text.help} description={text.helpDescription}>
+                <div className="help-actions">
+                  <button type="button" className="button" onClick={() => { setSection('help'); void window.knowex.help.getUserGuide(language).then(setGuideText).catch((error: unknown) => setGuideError(error instanceof Error ? error.message : String(error))) }}><FileText size={16} />{text.userGuide}</button>
+                  <button type="button" className="button" onClick={onShowGettingStarted}><PlayCircle size={16} />{text.showGettingStarted}</button>
+                  <button type="button" className="button" onClick={() => void window.knowex.help.showAbout()}><Info size={16} />{text.aboutKnowex}</button>
+                </div>
+                <div className="settings-card user-guide-card">
+                  <div className="settings-card-heading"><div><h3>{text.userGuide}</h3><p>{text.userGuideDescription}</p></div></div>
+                  {guideLoading && <div className="help-loading">{text.loadingGuide}</div>}
+                  {guideError && <div className="inline-error">{text.guideError}: {guideError}</div>}
+                  {!guideLoading && !guideError && guideText && <MarkdownPreview markdown={guideText} />}
+                </div>
               </SettingsPane>
             )}
           </main>
@@ -174,7 +214,10 @@ function copy(language: AppLanguage) {
     general: 'General', generalDetail: 'Language, capture & behavior', generalDescription: 'Keep everyday behavior predictable and easy to adjust.', interfaceDescription: 'Choose the language used throughout Knowex.', captureDescription: 'Configure capture and background behavior.',
     ai: 'AI connections', aiDescription: 'Connect cloud APIs or local CLI tools. Saved credentials and test history are shown per connection.', connections: (count: number) => `${count} configured`,
     exa: 'Exa search', searchDetail: 'Academic web search', exaDescription: 'Configure the independent academic search service and verify it explicitly.',
+    memory: 'Memory', memoryEnabled: 'Local Memory enabled', memoryDisabled: 'Disabled by default', memoryDescription: 'Control local Markdown Memory, AI recall, and optional background extraction separately.',
     zotero: 'Zotero', zoteroDescription: 'Configure only the Web API credential used for explicit write-back. Local reading remains separate.',
+    help: 'Help', helpDetail: 'Guide and getting started', helpDescription: 'Read the bundled guide, reopen the first-use tour, or view app information.',
+    userGuide: 'User Guide', showGettingStarted: 'Show Getting Started', aboutKnowex: 'About Knowex', userGuideDescription: 'Bundled local documentation. It is read from the application resources and is not copied into your Workspace.', loadingGuide: 'Loading guide...', guideError: 'Could not load the User Guide',
     notConfigured: 'Needs configuration', savedLocally: 'Credential stored', security: 'API keys are encrypted locally and never displayed again.', setupGuide: 'Connection setup guide', stepProvider: 'Choose provider', stepSave: 'Save securely', stepTest: 'Run a test',
     saved: 'Saved locally', credentialSaved: 'Credential securely stored', credentialMissing: 'Write-back not configured', leaveBlank: 'Leave blank to keep saved key', enterKey: 'Enter API key', saveZotero: 'Save Zotero credential'
   }
@@ -183,7 +226,10 @@ function copy(language: AppLanguage) {
     general: '通用', generalDetail: '语言、截屏与使用习惯', generalDescription: '管理日常使用行为，让操作保持可预期。', interfaceDescription: '选择 Knowex 全局使用的界面语言。', captureDescription: '设置截屏入口、临时文件和自动检查行为。',
     ai: 'AI 连接', aiDescription: '连接云端 API 或本机 CLI；每条连接都会显示密钥状态、更新时间与测试记录。', connections: (count: number) => `已配置 ${count} 个`,
     exa: 'Exa 搜索', searchDetail: '独立的学术网页检索', exaDescription: '配置独立的学术搜索服务；只有明确点击时才会保存或测试。',
+    memory: '记忆', memoryEnabled: '本地记忆已启用', memoryDisabled: '默认关闭', memoryDescription: '分别管理本地 Markdown 记忆、AI 召回和可选后台提取。',
     zotero: 'Zotero', zoteroDescription: '这里只配置显式回写所需的 Web API 凭据；本地只读访问与它相互独立。',
+    help: '帮助', helpDetail: '指南与新手引导', helpDescription: '阅读应用自带指南、重新打开首次使用引导，或查看应用信息。',
+    userGuide: '用户指南', showGettingStarted: '显示新手引导', aboutKnowex: '关于 Knowex', userGuideDescription: '随应用打包的本地文档。它从应用资源读取，不会复制到你的 Workspace。', loadingGuide: '正在加载指南...', guideError: '无法加载用户指南',
     notConfigured: '需要配置', savedLocally: '凭据已保存', security: 'API Key 仅在本机加密保存，之后不会回显。', setupGuide: '连接配置指引', stepProvider: '选择服务商', stepSave: '安全保存', stepTest: '执行测试',
     saved: '已保存到本机', credentialSaved: '凭据已安全保存', credentialMissing: '尚未配置回写', leaveBlank: '留空以保留已保存的 Key', enterKey: '输入 API Key', saveZotero: '保存 Zotero 凭据'
   }

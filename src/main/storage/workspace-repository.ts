@@ -1,13 +1,19 @@
+/** Workspace repository owns index migration and atomic writes while preserving document, annotation, Memory, and Video records. */
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { DocumentRecord, RegionRecord, TrashedRegionRecord, WorkspaceIndex } from '../../shared/domain/models'
+import { isWorkspaceId } from '../../shared/domain/memory'
+import type { DocumentRecord, RegionRecord, TranscriptSegment, TrashedRegionRecord, VideoKnowledgeItem, VideoRecord, WorkspaceIdentity, WorkspaceIndex, WorkspaceIndexV1 } from '../../shared/domain/models'
 import { ConfigStore } from './config-store'
 
 const EMPTY_INDEX = (): WorkspaceIndex => ({
-  version: 1,
+  version: 2,
+  workspaceId: `ws_${crypto.randomUUID()}`,
   documents: [],
   regions: [],
   trash: [],
+  videos: [],
+  videoKnowledgeItems: [],
+  transcriptSegments: [],
   updatedAt: new Date().toISOString()
 })
 
@@ -22,6 +28,8 @@ export class WorkspaceRepository {
       mkdir(join(workspacePath, '.knowex', 'imports'), { recursive: true }),
       mkdir(join(workspacePath, '.knowex', 'tmp'), { recursive: true }),
       mkdir(join(workspacePath, 'assets', 'regions'), { recursive: true }),
+      mkdir(join(workspacePath, 'assets', 'video-captures'), { recursive: true }),
+      mkdir(join(workspacePath, 'notes', 'videos'), { recursive: true }),
       mkdir(join(workspacePath, 'notes'), { recursive: true })
     ])
     const indexPath = this.indexPath(workspacePath)
@@ -37,14 +45,26 @@ export class WorkspaceRepository {
   async readIndex(): Promise<WorkspaceIndex> {
     const workspacePath = await this.ensureWorkspace()
     try {
-      const parsed = JSON.parse(await readFile(this.indexPath(workspacePath), 'utf8')) as WorkspaceIndex
-      if (parsed.version !== 1 || !Array.isArray(parsed.documents) || !Array.isArray(parsed.regions)) {
+      const parsed = JSON.parse(await readFile(this.indexPath(workspacePath), 'utf8')) as WorkspaceIndex | WorkspaceIndexV1 | Record<string, unknown>
+      if (parsed.version === 1) {
+        const migrated = this.migrateV1(parsed as WorkspaceIndexV1)
+        await this.writeIndex(workspacePath, migrated)
+        return migrated
+      }
+      if (parsed.version !== 2 || typeof parsed.workspaceId !== 'string' || !isWorkspaceId(parsed.workspaceId) || !Array.isArray(parsed.documents) || !Array.isArray(parsed.regions)) {
         throw new Error('Unsupported workspace index format.')
       }
-      return { ...parsed, trash: Array.isArray(parsed.trash) ? parsed.trash : [] }
+      const current = parsed as WorkspaceIndex
+      return this.withAdditiveDefaults(current)
     } catch (error) {
       throw new Error('The Knowex workspace index is damaged or unreadable.', { cause: error })
     }
+  }
+
+  async getWorkspaceIdentity(): Promise<WorkspaceIdentity> {
+    const workspacePath = await this.ensureWorkspace()
+    const index = await this.readIndex()
+    return { workspacePath, workspaceId: index.workspaceId }
   }
 
   async listDocuments(): Promise<DocumentRecord[]> {
@@ -161,6 +181,63 @@ export class WorkspaceRepository {
     return purged
   }
 
+  async listVideos(): Promise<VideoRecord[]> {
+    return (await this.readIndex()).videos.sort((a, b) => b.openedAt.localeCompare(a.openedAt))
+  }
+
+  async getVideo(videoId: string): Promise<VideoRecord> {
+    const video = (await this.readIndex()).videos.find((item) => item.videoId === videoId)
+    if (!video) throw new Error('This video is not present in the current workspace.')
+    return video
+  }
+
+  async upsertVideo(video: VideoRecord): Promise<void> {
+    await this.mutate((index) => {
+      index.videos = [video, ...index.videos.filter((item) => item.videoId !== video.videoId)]
+    })
+  }
+
+  async addVideoKnowledge(item: VideoKnowledgeItem): Promise<void> {
+    await this.mutate((index) => {
+      index.videoKnowledgeItems.push(item)
+    })
+  }
+
+  async listVideoKnowledge(videoId: string): Promise<VideoKnowledgeItem[]> {
+    return (await this.readIndex()).videoKnowledgeItems
+      .filter((item) => item.videoId === videoId)
+      .sort((a, b) => a.timestampSeconds - b.timestampSeconds || a.createdAt.localeCompare(b.createdAt))
+  }
+
+  async getVideoKnowledge(id: string): Promise<VideoKnowledgeItem> {
+    const item = (await this.readIndex()).videoKnowledgeItems.find((entry) => entry.id === id)
+    if (!item) throw new Error('The selected video knowledge item no longer exists.')
+    return item
+  }
+
+  async updateVideoKnowledge(item: VideoKnowledgeItem): Promise<void> {
+    await this.mutate((index) => {
+      const position = index.videoKnowledgeItems.findIndex((entry) => entry.id === item.id)
+      if (position < 0) throw new Error('The selected video knowledge item no longer exists.')
+      index.videoKnowledgeItems[position] = item
+    })
+  }
+
+  async upsertTranscriptSegments(videoId: string, segments: TranscriptSegment[]): Promise<void> {
+    await this.mutate((index) => {
+      index.transcriptSegments = [
+        ...index.transcriptSegments.filter((segment) => segment.videoId !== videoId),
+        ...segments
+      ]
+    })
+  }
+
+  async listTranscriptSegments(videoId: string): Promise<TranscriptSegment[]> {
+    return (await this.readIndex()).transcriptSegments
+      .filter((segment) => segment.videoId === videoId)
+      .sort((a, b) => a.startTimeSeconds - b.startTimeSeconds)
+  }
+
   private async mutate(operation: (index: WorkspaceIndex) => void): Promise<void> {
     const task = this.writeQueue.then(async () => {
       const workspacePath = await this.ensureWorkspace()
@@ -188,6 +265,31 @@ export class WorkspaceRepository {
     const temporaryPath = `${indexPath}.tmp`
     await writeFile(temporaryPath, `${JSON.stringify(index, null, 2)}\n`, 'utf8')
     await rename(temporaryPath, indexPath)
+  }
+
+  private migrateV1(index: WorkspaceIndexV1): WorkspaceIndex {
+    if (!Array.isArray(index.documents) || !Array.isArray(index.regions)) {
+      throw new Error('Unsupported workspace index format.')
+    }
+    return {
+      ...index,
+      version: 2,
+      workspaceId: `ws_${crypto.randomUUID()}`,
+      trash: Array.isArray(index.trash) ? index.trash : [],
+      videos: Array.isArray(index.videos) ? index.videos : [],
+      videoKnowledgeItems: Array.isArray(index.videoKnowledgeItems) ? index.videoKnowledgeItems : [],
+      transcriptSegments: Array.isArray(index.transcriptSegments) ? index.transcriptSegments : []
+    }
+  }
+
+  private withAdditiveDefaults(index: WorkspaceIndex): WorkspaceIndex {
+    return {
+      ...index,
+      trash: Array.isArray(index.trash) ? index.trash : [],
+      videos: Array.isArray(index.videos) ? index.videos : [],
+      videoKnowledgeItems: Array.isArray(index.videoKnowledgeItems) ? index.videoKnowledgeItems : [],
+      transcriptSegments: Array.isArray(index.transcriptSegments) ? index.transcriptSegments : []
+    }
   }
 }
 

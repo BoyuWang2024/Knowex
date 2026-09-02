@@ -317,6 +317,14 @@ export class AIConnectionService {
     return connection
   }
 
+  async getConnection(connectionId?: string): Promise<StoredAIConnection> {
+    if (!connectionId) return await this.getActiveConnection()
+    const ai = await this.config.getAIConfig()
+    const connection = ai.connections.find((item) => item.id === connectionId)
+    if (!connection) throw new AIError('CONNECTION_NOT_FOUND', 'The selected AI connection is no longer configured.')
+    return connection
+  }
+
   private connectionFromInput(input: Extract<SaveAIConnectionInput, { provider: CloudAIProvider }>, existing?: StoredAIConnection, modelOverride?: string): StoredAIConnection {
     const now = new Date().toISOString()
     const baseUrl = input.baseUrl ?? existing?.baseUrl

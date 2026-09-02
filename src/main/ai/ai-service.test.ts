@@ -6,11 +6,13 @@ import { ProviderRegistry } from './provider-registry'
 import type { AIConnector } from './connectors/ai-connector'
 import type { AIConnectorContext, AIRequest, AIResponse } from './ai-types'
 import { AIService } from './ai-service'
+import type { MemoryContextAssembler } from '../memory/memory-context-assembler'
+import type { VideoRecord } from '../../shared/domain/models'
 
 const input = { regionId: 'region-1', question: 'Q', history: [], imageDataUrls: [] }
 const oneByOnePng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII='
 
-function makeService(options: { images?: boolean; vision?: boolean; key?: string; secondConnector?: boolean; local?: boolean; slow?: boolean } = {}) {
+function makeService(options: { images?: boolean; vision?: boolean; key?: string; secondConnector?: boolean; local?: boolean; slow?: boolean; memory?: MemoryContextAssembler } = {}) {
   const connection = {
     id: 'active-1',
     name: options.local ? 'Claude' : 'DeepSeek',
@@ -29,12 +31,16 @@ function makeService(options: { images?: boolean; vision?: boolean; key?: string
     if (!options.key) throw new Error('missing')
     return options.key
   }) } as unknown as CredentialStore
-  const promptBuilder = { build: vi.fn().mockResolvedValue({
+  const buildRequest = vi.fn().mockResolvedValue({
     systemPrompt: 'system',
     evidenceText: 'evidence',
     messages: [{ role: 'user', content: 'evidence' }],
     images: options.images ? [{ mimeType: 'image/png', dataUrl: oneByOnePng }] : []
-  }) } as unknown as PromptBuilder
+  })
+  const promptBuilder = {
+    build: buildRequest,
+    buildVideo: buildRequest
+  } as unknown as PromptBuilder
   const registry = new ProviderRegistry()
   const ask = options.slow
     ? vi.fn((_request: AIRequest, context: AIConnectorContext): Promise<AIResponse> => new Promise((resolve, reject) => {
@@ -52,14 +58,26 @@ function makeService(options: { images?: boolean; vision?: boolean; key?: string
   } satisfies AIConnector
   registry.register(activeConnector)
   if (options.secondConnector) registry.register({ transport: 'openai-responses', ask: vi.fn().mockResolvedValue({ text: 'other' }) } satisfies AIConnector)
-  return { service: new AIService(connections, credentials, promptBuilder, registry), activeConnector, connections, credentials }
+  return { service: new AIService(connections, credentials, promptBuilder, registry, options.memory), activeConnector, connections, credentials, promptBuilder }
+}
+
+const video: VideoRecord = {
+  id: 'video-dQw4w9WgXcQ',
+  platform: 'youtube',
+  videoId: 'dQw4w9WgXcQ',
+  title: 'Fixture video',
+  sourceUrl: 'https://youtu.be/dQw4w9WgXcQ',
+  canonicalUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+  lastPositionSeconds: 0,
+  createdAt: '2026-07-24T00:00:00.000Z',
+  openedAt: '2026-07-24T00:00:00.000Z'
 }
 
 describe('AIService', () => {
   it('uses the active connection and selected connector', async () => {
     const { service, activeConnector } = makeService({ key: 'test-key-not-real' })
 
-    await expect(service.ask(input)).resolves.toBe('answer')
+    await expect(service.ask(input)).resolves.toEqual({ answer: 'answer' })
 
     expect(activeConnector.ask).toHaveBeenCalledOnce()
   })
@@ -84,10 +102,24 @@ describe('AIService', () => {
     expect(activeConnector.ask).not.toHaveBeenCalled()
   })
 
+  it('blocks Video image evidence for text-only connections before calling a provider', async () => {
+    const { service, activeConnector } = makeService({ key: 'test-key-not-real', images: true, vision: false, secondConnector: true })
+
+    await expect(service.askVideo({
+      videoId: video.videoId,
+      question: 'Explain this frame.',
+      timestampSeconds: 1,
+      includeImage: true,
+      imageDataUrl: oneByOnePng,
+      history: []
+    }, video)).rejects.toMatchObject({ code: 'UNSUPPORTED_CAPABILITY' })
+    expect(activeConnector.ask).not.toHaveBeenCalled()
+  })
+
   it('uses local CLI connections without reading cloud credentials', async () => {
     const { service, activeConnector, credentials } = makeService({ local: true })
 
-    await expect(service.ask(input)).resolves.toBe('answer')
+    await expect(service.ask(input)).resolves.toEqual({ answer: 'answer' })
 
     expect(activeConnector.ask).toHaveBeenCalledOnce()
     expect(credentials.getAIKey).not.toHaveBeenCalled()
@@ -100,5 +132,63 @@ describe('AIService', () => {
     expect(service.cancel('missing')).toEqual({ cancelled: false })
     expect(service.cancel('request-1')).toEqual({ cancelled: true })
     await expect(promise).rejects.toMatchObject({ code: 'REQUEST_CANCELLED' })
+  })
+
+  it('injects recalled Memory as optional request context and returns a trace', async () => {
+    const memory = { assemble: vi.fn(async () => ({ memoryText: '[M1] User prefers concise answers.', trace: { status: 'used' as const, items: [{ factId: 'mem_123e4567-e89b-12d3-a456-426614174000', label: '[M1]', sourceId: 'brain_123e4567-e89b-12d3-a456-426614174000' }] } })) } as unknown as MemoryContextAssembler
+    const { service, activeConnector } = makeService({ key: 'test-key-not-real', memory })
+
+    await expect(service.ask(input)).resolves.toMatchObject({ answer: 'answer', memoryTrace: { status: 'used' } })
+
+    expect(activeConnector.ask).toHaveBeenCalledWith(expect.objectContaining({ memoryText: expect.stringContaining('[M1]') }), expect.any(Object))
+  })
+
+  it('prepares streaming asks with the same prompt, image, and Memory semantics used by final asks', async () => {
+    const memory = { assemble: vi.fn(async () => ({ memoryText: '[M1] Shared ordering.', trace: { status: 'used' as const, items: [] } })) } as unknown as MemoryContextAssembler
+    const { service, activeConnector } = makeService({ local: true, memory })
+
+    const prepared = await service.prepareAsk(input)
+    await service.ask(input)
+
+    expect(activeConnector.ask).toHaveBeenCalledWith(prepared.request, expect.any(Object))
+    expect(prepared.memoryTrace).toEqual({ status: 'used', items: [] })
+    expect(prepared.request).toEqual(expect.objectContaining({
+      systemPrompt: 'system',
+      evidenceText: 'evidence',
+      memoryText: '[M1] Shared ordering.',
+      messages: [{ role: 'user', content: 'evidence' }],
+      images: []
+    }))
+  })
+
+  it('keeps legacy cancellation namespace separate from agent request ids', () => {
+    const { service } = makeService({ key: 'test-key-not-real' })
+
+    expect(service.cancel(crypto.randomUUID())).toEqual({ cancelled: false })
+  })
+
+  it('fails open when Memory recall degrades and skips Memory when explicitly disabled', async () => {
+    const memory = { assemble: vi.fn(async () => ({ trace: { status: 'degraded' as const, items: [], degradedReason: 'stale index' } })) } as unknown as MemoryContextAssembler
+    const { service, activeConnector } = makeService({ key: 'test-key-not-real', memory })
+
+    await expect(service.ask(input)).resolves.toMatchObject({ answer: 'answer', memoryTrace: { status: 'degraded', degradedReason: 'stale index' } })
+    expect(activeConnector.ask).toHaveBeenLastCalledWith(expect.not.objectContaining({ memoryText: expect.anything() }), expect.any(Object))
+
+    await service.ask({ ...input, useMemory: false })
+    expect(memory.assemble).toHaveBeenCalledTimes(1)
+  })
+
+  it('uses Memory for Video Ask through the same trust boundary', async () => {
+    const memory = { assemble: vi.fn(async () => ({ memoryText: '[M1] Prefers examples.', trace: { status: 'used' as const, items: [] } })) } as unknown as MemoryContextAssembler
+    const { service, activeConnector } = makeService({ key: 'test-key-not-real', memory })
+
+    await expect(service.askVideo({
+      videoId: video.videoId,
+      question: 'Explain the clip.',
+      timestampSeconds: 10,
+      history: []
+    }, video)).resolves.toMatchObject({ answer: 'answer', memoryTrace: { status: 'used' } })
+
+    expect(activeConnector.ask).toHaveBeenCalledWith(expect.objectContaining({ memoryText: expect.stringContaining('[M1]') }), expect.any(Object))
   })
 })

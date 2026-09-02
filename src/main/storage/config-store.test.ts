@@ -162,6 +162,121 @@ describe('ConfigStore AI migration', () => {
     await expect(store.getAIConfig()).rejects.toThrow('Knowex settings could not be read.')
     expect(await readFile(configPath, 'utf8')).toBe('{')
   })
+
+  it('adds Memory defaults to existing 0.7 config without losing AI or Zotero metadata', async () => {
+    const { store, configPath } = await makeStore()
+    const ai = {
+      version: 2,
+      activeConnectionId: 'conn-1',
+      connections: [{
+        id: 'conn-1',
+        name: 'OpenAI',
+        provider: 'openai',
+        transport: 'openai-responses',
+        baseUrl: 'https://api.openai.com/v1/responses',
+        model: 'gpt-test',
+        capabilities: { text: true, vision: true, streaming: false },
+        timeoutMs: 90_000,
+        createdAt: '2026-07-24T00:00:00.000Z',
+        updatedAt: '2026-07-24T00:00:00.000Z'
+      }],
+      encryptedSecrets: { 'conn-1': 'cipher' },
+      credentialFingerprints: {
+        'conn-1': {
+          provider: 'openai',
+          transport: 'openai-responses',
+          authScheme: 'bearer',
+          requestOrigin: 'https://api.openai.com',
+          model: 'gpt-test'
+        }
+      }
+    }
+    await writeFile(configPath, JSON.stringify({
+      workspacePath: 'D:\\KnowexWorkspace',
+      language: 'en-US',
+      app: { captureShortcut: 'CommandOrControl+Alt+K', cleanupTempOnExit: false, zoteroAutoSync: false, confirmAnnotationDelete: false },
+      ai,
+      zotero: {
+        userId: '123456',
+        encryptedApiKey: 'zotero-cipher',
+        updatedAt: '2026-08-01T00:00:00.000Z',
+        syncDefault: { importAnnotations: false, exportKnowex: true },
+        syncItems: { A1: { importAnnotations: true, exportKnowex: false } }
+      }
+    }), 'utf8')
+
+    const memory = await store.getMemorySettings()
+    const identity = await store.getMemoryIdentity()
+    const persisted = JSON.parse(await readFile(configPath, 'utf8'))
+
+    expect(memory).toMatchObject({
+      enabled: false,
+      injectIntoAI: false,
+      backgroundExtraction: { enabled: false, paused: true, annotations: false, savedConversations: false, zoteroImports: false }
+    })
+    expect(identity.brainId).toMatch(/^brain_[0-9a-f-]{36}$/i)
+    expect(await store.getAIConfig()).toMatchObject(ai)
+    expect(await store.getZoteroSettings()).toMatchObject({ configured: true, userId: '123456', updatedAt: '2026-08-01T00:00:00.000Z' })
+    expect(persisted.ai.encryptedSecrets).toEqual({ 'conn-1': 'cipher' })
+    expect(persisted.zotero.updatedAt).toBe('2026-08-01T00:00:00.000Z')
+    expect(persisted.memoryIdentity.brainId).toBe(identity.brainId)
+  })
+
+  it('preserves donor-era Memory settings and keeps brainId stable across reads', async () => {
+    const { store, configPath } = await makeStore()
+    await writeFile(configPath, JSON.stringify({
+      memory: {
+        enabled: true,
+        injectIntoAI: false,
+        extractionConnectionId: 'conn-1',
+        backgroundExtraction: { enabled: true, paused: true, annotations: true, savedConversations: false, zoteroImports: true },
+        defaultTokenBudget: 1200,
+        maxTokenBudget: 3000
+      },
+      memoryIdentity: { brainId: 'brain_123e4567-e89b-12d3-a456-426614174000' },
+      ai: { baseUrl: 'https://api.openai.com/v1/responses', model: 'gpt-test' },
+      zotero: { userId: '' }
+    }), 'utf8')
+
+    expect(await store.getMemorySettings()).toMatchObject({
+      enabled: true,
+      extractionConnectionId: 'conn-1',
+      backgroundExtraction: { enabled: true, paused: true, annotations: true, zoteroImports: true },
+      defaultTokenBudget: 1200,
+      maxTokenBudget: 3000
+    })
+    expect((await store.getMemoryIdentity()).brainId).toBe('brain_123e4567-e89b-12d3-a456-426614174000')
+    expect((await store.getMemoryIdentity()).brainId).toBe('brain_123e4567-e89b-12d3-a456-426614174000')
+  })
+
+  it('creates fresh config with a persisted stable brainId', async () => {
+    const { store, configPath } = await makeStore()
+
+    const first = await store.getMemoryIdentity()
+    const second = await store.getMemoryIdentity()
+
+    expect(first.brainId).toBe(second.brainId)
+    const persisted = JSON.parse(await readFile(configPath, 'utf8'))
+    expect(persisted.memoryIdentity.brainId).toBe(first.brainId)
+    expect(persisted.memory.enabled).toBe(false)
+  })
+
+  it('pauses automatic extraction when its selected AI connection is deleted', async () => {
+    const { store } = await makeStore()
+    await store.saveMemorySettings({
+      enabled: true,
+      injectIntoAI: false,
+      extractionConnectionId: 'conn-1',
+      backgroundExtraction: { enabled: true, paused: false, annotations: true, savedConversations: false, zoteroImports: false },
+      defaultTokenBudget: 2000,
+      maxTokenBudget: 4000
+    })
+
+    const settings = await store.onMemoryExtractionConnectionDeleted('conn-1')
+
+    expect(settings.extractionConnectionId).toBeUndefined()
+    expect(settings.backgroundExtraction).toMatchObject({ enabled: true, paused: true, annotations: true })
+  })
 })
 
 describe('ConfigStore Zotero audit metadata', () => {
@@ -174,5 +289,54 @@ describe('ConfigStore Zotero audit metadata', () => {
     expect(settings.updatedAt).toBeTruthy()
     expect(JSON.stringify(settings)).not.toContain('test-zotero-key-not-real')
     expect((await store.getZoteroSettings()).updatedAt).toBe(settings.updatedAt)
+  })
+})
+
+describe('ConfigStore onboarding v3', () => {
+  it('shows onboarding for fresh installs and old completed versions', async () => {
+    const { store, configPath } = await makeStore()
+
+    await expect(store.getOnboardingStatus()).resolves.toMatchObject({ completed: false, version: 0, isUpdate: false })
+
+    await writeFile(configPath, JSON.stringify({
+      onboardingCompleted: true,
+      onboardingVersion: 2,
+      ai: { baseUrl: 'https://api.openai.com/v1/responses', model: 'gpt-test' },
+      zotero: { userId: '' }
+    }), 'utf8')
+
+    await expect(store.getOnboardingStatus()).resolves.toMatchObject({ completed: false, version: 2, isUpdate: true })
+  })
+
+  it('keeps v3 completed users from seeing onboarding again', async () => {
+    const { store, configPath } = await makeStore()
+    await writeFile(configPath, JSON.stringify({
+      onboardingCompleted: true,
+      onboardingVersion: 3,
+      ai: { baseUrl: 'https://api.openai.com/v1/responses', model: 'gpt-test' },
+      zotero: { userId: '' }
+    }), 'utf8')
+
+    await expect(store.getOnboardingStatus()).resolves.toMatchObject({ completed: true, version: 3, isUpdate: false })
+  })
+
+  it('complete stores v3 without resetting workspace or user preferences', async () => {
+    const { store, configPath } = await makeStore()
+    await writeFile(configPath, JSON.stringify({
+      workspacePath: 'D:\\KnowexWorkspace',
+      onboardingCompleted: true,
+      onboardingVersion: 2,
+      app: { captureShortcut: 'Alt+Shift+S', cleanupTempOnExit: false, zoteroAutoSync: false, confirmAnnotationDelete: false },
+      ai: { baseUrl: 'https://api.openai.com/v1/responses', model: 'gpt-test' },
+      zotero: { userId: '' }
+    }), 'utf8')
+
+    await expect(store.completeOnboarding()).resolves.toMatchObject({ completed: true, version: 3, isUpdate: false })
+
+    const persisted = JSON.parse(await readFile(configPath, 'utf8'))
+    expect(persisted.onboardingVersion).toBe(3)
+    expect(persisted.workspacePath).toBe('D:\\KnowexWorkspace')
+    expect(persisted.app.captureShortcut).toBe('Alt+Shift+S')
+    await expect(store.getOnboardingStatus()).resolves.toMatchObject({ completed: true, version: 3 })
   })
 })

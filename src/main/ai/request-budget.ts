@@ -1,3 +1,4 @@
+/** Local AI request guard; counts every text section, including optional Memory context, before any provider or CLI sees the request. */
 import { AIError } from './ai-errors'
 import type { AIRequest } from './ai-types'
 
@@ -29,6 +30,7 @@ export function assertAIRequestBudget(
   }
   const totalTextChars = request.systemPrompt.length
     + request.evidenceText.length
+    + (request.memoryText?.length ?? 0)
     + request.messages.reduce((sum, message) => sum + message.content.length, 0)
   if (totalTextChars > budget.maxTotalTextChars) {
     throw new AIError('REQUEST_BUDGET_EXCEEDED', 'The current request exceeds the local safety limit.', { retryable: false })

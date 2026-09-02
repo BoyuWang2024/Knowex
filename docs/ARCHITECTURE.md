@@ -32,9 +32,11 @@ src/
     exa/                  isolated academic search, content extraction, and encrypted Exa settings
     ipc/                  one handler registrar per domain
     menu/                 native menu and renderer commands
+    memory/               Markdown canonical Memory store, optional AI context, derived PGLite index, background extraction jobs, rebuild, and reconcile
     notes/                Markdown projection
     shortcuts/            global accelerator lifecycle
     storage/              configuration, credentials, atomic repository, and lifecycle maintenance
+    video/                YouTube record persistence, transcript windows, frame capture, Video Markdown notes, and Video Ask backend orchestration
     zotero/               local transport, field mapping, import, and Web API export
   preload/                narrow context-isolated bridge
   renderer/src/
@@ -46,9 +48,11 @@ src/
       chat/                annotation-grounded conversations
       exa/                 local-context research threads, Exa settings, and content inspection
       library/             local and Zotero document entry points
+      memory/              Memory Center management UI
       onboarding/          first-run guide
       reader/              PDF rendering, viewport, navigation, search, and tools
       settings/            settings forms
+      video/               Video mode panels and secure YouTube player UI
       workspace/           local path inspection
     i18n/                  typed dictionaries and language state
     styles/                base, shell, reader, annotation, and dialog styles
@@ -69,6 +73,8 @@ src/
 - Zotero sync defaults and per-item overrides belong to `ConfigStore`; collection-tree projection remains a pure renderer mapping over Local API metadata.
 - Annotation chat is shared by screenshot and text annotations and therefore belongs to `features/chat`, not inside a specific editor implementation.
 - Exa remains outside the AI provider registry. `ExaService` is the only use-case facade for its fixed-origin client and separate encrypted settings, while renderer code sees only typed `window.knowex.exa` methods.
+- Memory backend services are composed in `createAppServices` and exposed through additive `memory:*` IPC contracts. `MemoryMarkdownStore` writes canonical facts to managed Markdown fences, `PgliteMemoryIndex` and the extraction job queue are derived state under app `userData`, and optional AI context plus background extraction stay behind explicit settings. The renderer Memory Center can manage settings, recall, entities, backfill, activity, diagnostics, and read-only synthesis, while selected annotations can explicitly open `RememberDialog` when Memory is enabled. The renderer never receives raw Markdown paths, database handles, or credentials.
+- Video backend services are composed in `createAppServices` and exposed through additive `video:*` IPC contracts. `VideoService` accepts only validated YouTube records, writes frame evidence under the workspace, projects Video knowledge into `notes/videos/`, and delegates Video Ask to the existing `AIService` so provider selection, credentials, cancellation, image capability checks, and optional Memory context stay in one AI runtime. `VideoViewer` embeds YouTube through sandboxed iframes, exact target origins, and origin/source-checked message handling.
 
 ## Exa academic search foundation
 
@@ -101,6 +107,8 @@ AnnotationChat / useDocumentSession
     -> ProviderRegistry
     -> Provider connector
 ```
+
+When Memory is enabled and AI injection is enabled in settings, `AIService` asks `MemoryContextAssembler` to recall and pack relevant facts before the provider call. The packed text is placed in a separate untrusted Memory section; current annotation evidence and the current user question remain the authoritative prompt surface when facts conflict. `AIService.ask` returns answer text plus optional `MemoryUseTrace` metadata so later UI can show which facts were used without changing provider connectors into Memory-aware modules.
 
 `ConfigStore` migrates the legacy single OpenAI shape into `ai.version = 2` with `connections`, `activeConnectionId`, and `encryptedSecrets`. Legacy encrypted keys are moved as ciphertext and are not decrypted during migration.
 
@@ -148,7 +156,9 @@ app.getPath('temp')/knowex-ai-cli/<request-id>/
 
 Knowex does not use the source repository, PDF folder, workspace root, desktop, home directory, or renderer-provided arbitrary path as CLI `cwd`. The temporary directory is cleaned after success, error, timeout, or cancellation. CLI credentials remain owned by the CLI itself; Knowex detects executable paths and versions but does not read, copy, parse, or store Codex or Claude login tokens.
 
-CLI prompt serialization is handled by `cli-prompt-serializer.ts`. It writes fixed `KNOWEX_*` section boundaries for system instruction, annotation evidence, history, current question, and output requirements. The prompt tells the tool to return answer text only, not modify files, not execute code, not read unrelated directories, and not output ANSI control characters. Image capability is disabled for both local CLI presets until a concrete CLI version and invocation mode are verified to accept image file input. Image requests are blocked by `AIService` before connector invocation.
+CLI prompt serialization is handled by `cli-prompt-serializer.ts`. It writes fixed `KNOWEX_*` section boundaries for system instruction, annotation evidence, optional Memory context, history, current question, and output requirements. The prompt tells the tool to return answer text only, not modify files, not execute code, not read unrelated directories, and not output ANSI control characters. Image capability is disabled for both local CLI presets until a concrete CLI version and invocation mode are verified to accept image file input. Image requests are blocked by `AIService` before connector invocation.
+
+Background Memory extraction is opt-in. Region updates and Zotero imports may publish locator-only signals after persistence, but jobs are queued only when Memory is enabled, background extraction is enabled, the relevant source kind is enabled, extraction is not paused, and an explicit extraction connection is configured. Jobs store document id, region id, source id, prompt version, reason code, attempts, and content hash only. The processor rehydrates persisted Region text, verifies the workspace id and hash, validates candidate JSON, rejects unsafe or ungrounded output, de-duplicates against existing facts, and writes through `MemoryProtocolService` and the Markdown write coordinator. Backfill preview is read-only; explicit start queues eligible locator jobs.
 
 AI cancellation is request-id scoped. Renderer chat creates a request id, `ai:ask` stores an `AbortController` for that id, and `ai:cancel` aborts only that controller. Cloud connectors receive the signal for fetch cancellation; CLI connectors pass it to `SecureProcessRunner`, which terminates only the child process created for that request.
 
@@ -175,23 +185,27 @@ Before sending a question, `AIService` checks whether the active request include
 8. Prefer pure mapping and validation functions. Add focused tests around external formats and persisted data.
 9. Temporary capture files are staging data only. The workspace index owns Trash metadata; screenshot assets remain at their portable path until restoration expires or permanent deletion is confirmed.
 10. Exa credentials, provider JSON, HTTP behavior, and response mapping remain inside the Exa module. Other features consume renderer-safe source DTOs only.
+11. Memory facts are canonical only in Markdown. PGLite may accelerate recall and entity lookup, but it must stay disposable and rebuildable from the registered Markdown sources.
 
 ## Workspace contract
 
 ```text
 Workspace/
   assets/regions/YYYY-MM-DD/<asset-id>.png
+  assets/video-captures/<video-id>/YYYY-MM-DD/<capture-id>.png
+  memory/workspace.md
   notes/<document-id>.md
+  notes/videos/<video-id>.md
   notes/Zotero/<collection path>/<document-id>.md
   .knowex/index.json
   .knowex/tmp/
   .knowex/imports/*.pdf
 ```
 
-The JSON index is a rebuildable local index and contains the 30-day annotation Trash. Markdown and PNG files are the portable record. Highlights and underlines retain selected text and normalized rectangles; positioned notes retain a normalized point. Capture bytes are staged atomically through `.knowex/tmp` and can be cleared on exit. Knowex does not modify the source PDF.
+The JSON index is a rebuildable local index, now versioned with a stable `workspaceId`, and contains the 30-day annotation Trash plus additive Video records, transcript segments, and Video knowledge item locators. Markdown and PNG files are the portable record. `memory/workspace.md` stores workspace-level Memory facts; document-level Memory facts share the document Markdown through a separate Memory managed fence, while annotation projection only owns `KNOWEX:REGIONS`. Video knowledge is projected into `notes/videos/<video-id>.md` with a separate `KNOWEX:VIDEO` managed section. Highlights and underlines retain selected text and normalized rectangles; positioned notes retain a normalized point. Capture bytes are staged atomically through `.knowex/tmp` and can be cleared on exit. Knowex does not modify the source PDF.
 
 ## Product boundary
 
-Included: paged and continuous reading, navigation and fuzzy search, themes, read-aloud, split view, static presentation conversion, screenshots, highlights, underlines, page notes, annotation-grounded chat, Markdown projection, Zotero metadata and annotation import, confirmed Zotero child-note export, and optional academic-first Exa retrieval with temporary content inspection.
+Included: paged and continuous reading, navigation and fuzzy search, themes, read-aloud, split view, static presentation conversion, screenshots, highlights, underlines, page notes, annotation-grounded chat, Markdown projection, Zotero metadata and annotation import, confirmed Zotero child-note export, optional academic-first Exa retrieval with temporary content inspection, Memory backend persistence with optional AI context assembly, explicit annotation-to-Memory capture, opt-in extraction jobs, Memory Center management UI, and Video mode for YouTube records, transcripts, frame evidence, Video Markdown notes, and Video Ask.
 
 Excluded: OCR, whole-document upload, RAG or vector indexing, Exa-result persistence or AI summarization, direct Zotero database writes, mutation of embedded PDF annotations, cloud accounts, collaboration, and a second literature-management database.

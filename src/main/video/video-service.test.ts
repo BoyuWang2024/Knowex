@@ -1,0 +1,298 @@
+/** Exercises VideoService persistence, canonical Markdown notes, and cleanup around Video Ask evidence. */
+import { access, readFile, readdir, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { AskVideoInput } from '../../shared/contracts/ipc'
+import type { VideoRecord } from '../../shared/domain/models'
+import type { AIService, PreparedAIAsk } from '../ai/ai-service'
+import type { ConfigStore } from '../storage/config-store'
+import { WorkspaceRepository } from '../storage/workspace-repository'
+import { VideoService } from './video-service'
+
+const workspaces: string[] = []
+const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+
+function prepared(images = false): PreparedAIAsk {
+  return {
+    connection: {
+      id: 'local-1',
+      name: 'Claude',
+      provider: 'claude-code',
+      transport: 'claude-code-cli',
+      executablePath: 'C:\\Tools\\claude.exe',
+      model: 'sonnet',
+      capabilities: { text: true, vision: false, streaming: false },
+      timeoutMs: 90_000,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z'
+    },
+    request: {
+      systemPrompt: 'system',
+      evidenceText: 'video evidence',
+      messages: [{ role: 'user', content: 'Q' }],
+      images: images ? [{ mimeType: 'image/png', dataUrl: png }] : []
+    }
+  }
+}
+
+function makeService(options: { failAsk?: boolean } = {}): { path: string; repository: WorkspaceRepository; service: VideoService; askVideo: ReturnType<typeof vi.fn>; prepareVideoAsk: ReturnType<typeof vi.fn> } {
+  const path = join(tmpdir(), `knowex-video-service-${crypto.randomUUID()}`)
+  workspaces.push(path)
+  const config = { getWorkspacePath: async () => path } as unknown as ConfigStore
+  const repository = new WorkspaceRepository(config)
+  const askVideo = options.failAsk
+    ? vi.fn(async () => { throw new Error('provider failed') })
+    : vi.fn(async () => ({ answer: 'Tutor answer.', memoryTrace: { status: 'used', items: [] } }))
+  const prepareVideoAsk = vi.fn(async (input: AskVideoInput) => prepared(Boolean(input.imageDataUrl)))
+  const service = new VideoService(repository, {
+    askVideo,
+    prepareVideoAsk,
+    cancel: () => ({ cancelled: false })
+  } as unknown as AIService)
+  return { path, repository, service, askVideo, prepareVideoAsk }
+}
+
+afterEach(async () => {
+  await Promise.all(workspaces.splice(0).map((path) => rm(path, { recursive: true, force: true })))
+})
+
+describe('VideoService', () => {
+  it('opens the same YouTube video by stable identity without duplicating records', async () => {
+    const { repository, service } = makeService()
+
+    const first = await service.open({ url: 'https://youtu.be/dQw4w9WgXcQ?t=5' })
+    const second = await service.open({ url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=9' })
+
+    expect(second.id).toBe(first.id)
+    expect(second.lastPositionSeconds).toBe(9)
+    expect((await repository.listVideos()).map((item) => item.videoId)).toEqual(['dQw4w9WgXcQ'])
+  })
+
+  it('can explicitly clear a persisted ROI while keeping the timestamp', async () => {
+    const { service } = makeService()
+
+    await service.open({ url: 'dQw4w9WgXcQ' })
+    await service.updatePosition({
+      videoId: 'dQw4w9WgXcQ',
+      lastPositionSeconds: 10,
+      roi: { x: 0.1, y: 0.2, width: 0.3, height: 0.4 }
+    })
+    const cleared = await service.updatePosition({
+      videoId: 'dQw4w9WgXcQ',
+      lastPositionSeconds: 11,
+      clearRoi: true
+    })
+
+    expect(cleared.lastPositionSeconds).toBe(11)
+    expect(cleared.roi).toBeUndefined()
+  })
+
+  it('uses the injected AI service and persists video knowledge with local evidence assets', async () => {
+    const { path, repository, service, askVideo } = makeService()
+    await service.open({ url: 'dQw4w9WgXcQ', title: 'Fixture video' })
+    await service.importTranscript({
+      videoId: 'dQw4w9WgXcQ',
+      segments: [{ startTimeSeconds: 90, endTimeSeconds: 100, text: 'Transcript near the question.', source: 'fixture' }]
+    })
+
+    const response = await service.ask({
+      requestId: 'req-1',
+      videoId: 'dQw4w9WgXcQ',
+      question: 'Explain this frame.',
+      timestampSeconds: 95,
+      includeImage: true,
+      imageDataUrl: png,
+      roi: { x: 0.2, y: 0.2, width: 0.4, height: 0.4 },
+      history: []
+    })
+
+    expect(response.answer).toBe('Tutor answer.')
+    expect(response.memoryTrace?.status).toBe('used')
+    expect(askVideo).toHaveBeenCalledTimes(1)
+    const [input, video, assetPath] = askVideo.mock.calls[0] as [AskVideoInput, VideoRecord, string]
+    expect(video.videoId).toBe('dQw4w9WgXcQ')
+    expect(input.transcriptText).toContain('Transcript near the question.')
+    expect(assetPath).toMatch(/^assets\/video-captures\/dQw4w9WgXcQ\/\d{4}-\d{2}-\d{2}\/VC-\d{8}-[a-f0-9]{8}\.png$/)
+    await expect(access(join(path, ...assetPath.split('/')))).resolves.toBeUndefined()
+
+    const items = await repository.listVideoKnowledge('dQw4w9WgXcQ')
+    expect(items).toHaveLength(1)
+    expect(items[0]).toMatchObject({
+      question: 'Explain this frame.',
+      answer: 'Tutor answer.',
+      imageAssetPath: assetPath,
+      timestampSeconds: 95
+    })
+    const note = await readFile(join(path, 'notes', 'videos', 'dQw4w9WgXcQ.md'), 'utf8')
+    expect(note).toContain('Tutor answer.')
+    expect(note).toContain('![Video evidence](../../assets/video-captures/dQw4w9WgXcQ/')
+  })
+
+  it('does not leave a capture asset when the provider request fails', async () => {
+    const { path, service } = makeService({ failAsk: true })
+    await service.open({ url: 'dQw4w9WgXcQ' })
+
+    await expect(service.ask({
+      videoId: 'dQw4w9WgXcQ',
+      question: 'Q',
+      timestampSeconds: 1,
+      includeImage: true,
+      imageDataUrl: png,
+      history: []
+    })).rejects.toThrow('provider failed')
+
+    const leftovers = await readdir(join(path, 'assets', 'video-captures', 'dQw4w9WgXcQ'), { recursive: true })
+    expect(leftovers.filter((entry) => String(entry).endsWith('.png'))).toEqual([])
+  })
+
+  it('prepares local streaming asks with Video context without creating knowledge records', async () => {
+    const { repository, service, prepareVideoAsk } = makeService()
+    await service.open({ url: 'dQw4w9WgXcQ', title: 'Fixture video' })
+    await service.importTranscript({
+      videoId: 'dQw4w9WgXcQ',
+      segments: [{ startTimeSeconds: 12, endTimeSeconds: 18, text: 'Transcript near the streaming question.' }]
+    })
+
+    await expect(service.prepareAgentAsk({
+      videoId: 'dQw4w9WgXcQ',
+      question: 'Explain the transcript.',
+      timestampSeconds: 15,
+      includeImage: false,
+      history: [{ role: 'user', content: 'Earlier video question.' }]
+    })).resolves.toMatchObject({ connection: { transport: 'claude-code-cli' } })
+
+    expect(prepareVideoAsk).toHaveBeenCalledTimes(1)
+    const [input, video, assetPath] = prepareVideoAsk.mock.calls[0] as [AskVideoInput, VideoRecord, string | undefined]
+    expect(video.videoId).toBe('dQw4w9WgXcQ')
+    expect(input.transcriptText).toContain('Transcript near the streaming question.')
+    expect(input.history).toEqual([{ role: 'user', content: 'Earlier video question.' }])
+    expect(assetPath).toBeUndefined()
+    expect(await repository.listVideoKnowledge('dQw4w9WgXcQ')).toEqual([])
+  })
+
+  it('persists exactly one Video knowledge record when streaming completion is finalized', async () => {
+    const { path, repository, service, askVideo, prepareVideoAsk } = makeService()
+    await service.open({ url: 'dQw4w9WgXcQ', title: 'Fixture video' })
+    const requestId = crypto.randomUUID()
+
+    service.registerPendingAgentAsk(requestId, 7, {
+      videoId: 'dQw4w9WgXcQ',
+      question: 'What happened?',
+      timestampSeconds: 22,
+      transcriptText: '00:22 A visible concept appears.',
+      includeImage: false,
+      history: []
+    })
+    const response = await service.completeAgentAsk({
+      requestId,
+      answer: 'Streaming final answer.'
+    }, 7)
+
+    expect(response.answer).toBe('Streaming final answer.')
+    expect(askVideo).not.toHaveBeenCalled()
+    expect(prepareVideoAsk).not.toHaveBeenCalled()
+    expect(await repository.listVideoKnowledge('dQw4w9WgXcQ')).toHaveLength(1)
+    const note = await readFile(join(path, 'notes', 'videos', 'dQw4w9WgXcQ.md'), 'utf8')
+    expect(note.match(/Streaming final answer\./g)).toHaveLength(1)
+  })
+
+  it('rejects duplicate, unknown, and discarded streaming completions before persistence', async () => {
+    const { repository, service } = makeService()
+    await service.open({ url: 'dQw4w9WgXcQ', title: 'Fixture video' })
+    const requestId = crypto.randomUUID()
+
+    service.registerPendingAgentAsk(requestId, 7, {
+      videoId: 'dQw4w9WgXcQ',
+      question: 'What happened?',
+      timestampSeconds: 22,
+      transcriptText: '00:22 A visible concept appears.',
+      includeImage: false,
+      history: []
+    })
+    await expect(service.completeAgentAsk({ requestId, answer: 'Streaming final answer.' }, 7)).resolves.toMatchObject({ answer: 'Streaming final answer.' })
+    await expect(service.completeAgentAsk({ requestId, answer: 'Duplicate final answer.' }, 7)).rejects.toThrow('unknown, expired, cancelled, failed, or already finalized')
+
+    const cancelledId = crypto.randomUUID()
+    service.registerPendingAgentAsk(cancelledId, 7, {
+      videoId: 'dQw4w9WgXcQ',
+      question: 'Cancelled?',
+      timestampSeconds: 23,
+      includeImage: false,
+      history: []
+    })
+    service.discardAgentAsk(cancelledId)
+    await expect(service.completeAgentAsk({ requestId: cancelledId, answer: 'Should not persist.' }, 7)).rejects.toThrow('unknown, expired, cancelled, failed, or already finalized')
+    await expect(service.completeAgentAsk({ requestId: crypto.randomUUID(), answer: 'Foreign completion.' }, 7)).rejects.toThrow('unknown, expired, cancelled, failed, or already finalized')
+
+    const items = await repository.listVideoKnowledge('dQw4w9WgXcQ')
+    expect(items).toHaveLength(1)
+    expect(items[0].answer).toBe('Streaming final answer.')
+  })
+
+  it('uses the Main-owned pending Video snapshot instead of renderer-supplied completion context', async () => {
+    const { repository, service } = makeService()
+    await service.open({ url: 'dQw4w9WgXcQ', title: 'Fixture video' })
+    await service.open({ url: 'BaW_jenozKc', title: 'Other video' })
+    const requestId = crypto.randomUUID()
+
+    service.registerPendingAgentAsk(requestId, 7, {
+      videoId: 'dQw4w9WgXcQ',
+      question: 'Original question?',
+      timestampSeconds: 44,
+      transcriptText: '00:44 Original transcript.',
+      includeImage: false,
+      history: []
+    })
+    await service.completeAgentAsk({ requestId, answer: 'Bound to original video.' }, 7)
+
+    expect(await repository.listVideoKnowledge('BaW_jenozKc')).toEqual([])
+    const items = await repository.listVideoKnowledge('dQw4w9WgXcQ')
+    expect(items).toHaveLength(1)
+    expect(items[0]).toMatchObject({
+      question: 'Original question?',
+      answer: 'Bound to original video.',
+      timestampSeconds: 44,
+      transcript: '00:44 Original transcript.'
+    })
+  })
+
+  it('rejects completion from a different renderer without consuming the pending request', async () => {
+    const { repository, service } = makeService()
+    await service.open({ url: 'dQw4w9WgXcQ', title: 'Fixture video' })
+    const requestId = crypto.randomUUID()
+
+    service.registerPendingAgentAsk(requestId, 7, {
+      videoId: 'dQw4w9WgXcQ',
+      question: 'Original owner?',
+      timestampSeconds: 45,
+      includeImage: false,
+      history: []
+    })
+
+    await expect(service.completeAgentAsk({ requestId, answer: 'Wrong owner.' }, 8)).rejects.toThrow('does not belong to this renderer')
+    await expect(service.completeAgentAsk({ requestId, answer: 'Right owner.' }, 7)).resolves.toMatchObject({ answer: 'Right owner.' })
+
+    const items = await repository.listVideoKnowledge('dQw4w9WgXcQ')
+    expect(items).toHaveLength(1)
+    expect(items[0].answer).toBe('Right owner.')
+  })
+
+  it('does not save capture assets during local streaming preparation that will be rejected by the agent manager', async () => {
+    const { path, service, prepareVideoAsk } = makeService()
+    await service.open({ url: 'dQw4w9WgXcQ' })
+
+    await service.prepareAgentAsk({
+      videoId: 'dQw4w9WgXcQ',
+      question: 'Explain the frame.',
+      timestampSeconds: 1,
+      includeImage: true,
+      imageDataUrl: png,
+      history: []
+    })
+
+    expect(prepareVideoAsk).toHaveBeenCalledTimes(1)
+    const entries = await readdir(join(path, 'assets', 'video-captures'), { recursive: true }).catch(() => [])
+    expect(entries.filter((entry) => String(entry).endsWith('.png'))).toEqual([])
+  })
+})

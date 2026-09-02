@@ -3,12 +3,14 @@
  * Persistence and AI behavior remain in App session callbacks; the panel keeps
  * drafts isolated and exposes visible plus contextual actions for each record.
  */
-import { ArrowLeft, BookOpen, Bot, CheckCircle2, ChevronRight, FileText, Highlighter, Image, MapPin, NotebookPen, Pencil, RotateCcw, Save, Trash2, XCircle } from 'lucide-react'
+import { ArrowLeft, BookOpen, Bot, Brain, CheckCircle2, ChevronRight, FileText, Highlighter, Image, MapPin, NotebookPen, Pencil, RotateCcw, Save, Trash2, XCircle } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { annotationKind, type AnnotationColor, type ChatMessage, type RegionRecord, type TrashedRegionRecord } from '@shared/domain/models'
+import { annotationKind, type AITransport, type AnnotationColor, type ChatMessage, type RegionRecord, type TrashedRegionRecord } from '@shared/domain/models'
 import { useI18n } from '../../i18n/I18nProvider'
 import { ContextActionMenu } from '../../components/ContextActionMenu'
 import { AnnotationChat, type TransientChatImage } from '../chat/AnnotationChat'
+import { RememberDialog } from '../memory/RememberDialog'
+import { MEMORY_TEXT } from '../memory/memory-text'
 import type { AnnotationToolRequest } from '../research/evidence-workflow'
 import { ExaSearchPanel } from '../exa/ExaSearchPanel'
 import { AnnotationToolAccordion } from './AnnotationToolAccordion'
@@ -33,6 +35,8 @@ interface Props {
   activeRegionId?: string
   toolRequest?: AnnotationToolRequest
   busy: boolean
+  memoryEnabled: boolean
+  aiTransport?: AITransport
   onSelect(region: RegionRecord): void
   onCloseEditor(): void
   onConfigureExa(): void
@@ -43,13 +47,17 @@ interface Props {
   onRemoveTransientImage(id: string): void
   onAsk(region: RegionRecord, question: string, history: ChatMessage[], annotationContext: string, includeRegionImage: boolean, imageDataUrls: string[], requestId: string): Promise<string>
   onCancelAsk(requestId: string): Promise<void>
+  onMemoryChanged(): void
+  onMemoryError(error: unknown): void
 }
 
-export function RegionPanel({ regions, trash, transientImages, activeRegionId, toolRequest, busy, onSelect, onCloseEditor, onConfigureExa, onSave, onDelete, onRestore, onPurge, onRemoveTransientImage, onAsk, onCancelAsk }: Props): React.JSX.Element {
-  const { t } = useI18n()
+export function RegionPanel({ regions, trash, transientImages, activeRegionId, toolRequest, busy, memoryEnabled, aiTransport, onSelect, onCloseEditor, onConfigureExa, onSave, onDelete, onRestore, onPurge, onRemoveTransientImage, onAsk, onCancelAsk, onMemoryChanged, onMemoryError }: Props): React.JSX.Element {
+  const { t, language } = useI18n()
+  const memoryText = MEMORY_TEXT[language]
   const active = useMemo(() => regions.find((region) => region.note.id === activeRegionId), [regions, activeRegionId])
   const [draft, setDraft] = useState<RegionDraft>({ title: '', annotation: '', tags: '', color: 'yellow', conversation: [] })
   const [trashOpen, setTrashOpen] = useState(false)
+  const [rememberOpen, setRememberOpen] = useState(false)
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; region: RegionRecord }>()
   const [openSection, setOpenSection] = useState<'notes' | 'exa' | 'ai' | null>('notes')
   const editRef = useRef<{ region: RegionRecord; draft: RegionDraft; saved: string } | undefined>(undefined)
@@ -153,13 +161,15 @@ export function RegionPanel({ regions, trash, transientImages, activeRegionId, t
               <ExaSearchPanel key={active.note.id} context={exaContext} compact onConfigure={onConfigureExa} />
             </AnnotationToolAccordion>
             <AnnotationToolAccordion title={t('region.aiResearch')} description={t('region.aiResearchHint')} icon={<Bot size={17} />} open={openSection === 'ai'} onToggle={() => setOpenSection((value) => value === 'ai' ? null : 'ai')}>
-              <AnnotationChat region={active} annotationContext={draft.annotation} conversation={draft.conversation} transientImages={transientImages} questionRequest={toolRequest?.regionId === active.note.id && toolRequest.tool === 'ai' ? { id: toolRequest.requestId, question: toolRequest.initialQuestion ?? '' } : undefined} onRemoveTransientImage={onRemoveTransientImage} onConversationChange={(conversation) => updateDraft((value) => ({ ...value, conversation }))} onAsk={onAsk} onCancelAsk={onCancelAsk} />
+              <AnnotationChat region={active} annotationContext={draft.annotation} conversation={draft.conversation} transientImages={transientImages} questionRequest={toolRequest?.regionId === active.note.id && toolRequest.tool === 'ai' ? { id: toolRequest.requestId, question: toolRequest.initialQuestion ?? '' } : undefined} aiTransport={aiTransport} onRemoveTransientImage={onRemoveTransientImage} onConversationChange={(conversation) => updateDraft((value) => ({ ...value, conversation }))} onAsk={onAsk} onCancelAsk={onCancelAsk} onError={onMemoryError} />
             </AnnotationToolAccordion>
           </div>
           <div className="editor-actions">
+            <button type="button" className="button" disabled={busy || !memoryEnabled} title={memoryEnabled ? memoryText.rememberThis : memoryText.consent} onClick={() => setRememberOpen(true)}><Brain size={15} />{memoryText.rememberThis}</button>
             <button type="button" className="button danger-ghost" disabled={busy} onClick={() => { if (editRef.current) editRef.current.saved = serializeDraft(draft); void onDelete(active) }}><Trash2 size={15} />{t('common.delete')}</button>
             <button type="button" className="button primary" disabled={busy} onClick={() => { if (editRef.current) editRef.current.saved = serializeDraft(draft); void onSave(active, draft) }}><Save size={15} />{t('region.save')}</button>
           </div>
+          <RememberDialog open={rememberOpen} initialClaim={draft.annotation || active.asset.selectedText || draft.title} documentId={active.asset.anchor.documentId} regionId={active.note.id} onClose={() => setRememberOpen(false)} onRemembered={onMemoryChanged} onError={onMemoryError} />
         </div>
       )}</>}
       {contextMenu && <ContextActionMenu x={contextMenu.x} y={contextMenu.y} label={t('region.quickActions')} onDismiss={() => setContextMenu(undefined)} items={[

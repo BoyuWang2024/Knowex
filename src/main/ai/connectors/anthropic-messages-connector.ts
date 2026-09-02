@@ -3,6 +3,7 @@ import { AIError, isAbortError, providerErrorFromStatus } from '../ai-errors'
 import type { CloudAIProvider } from '../../../shared/domain/models'
 import { assertResolvedEndpointPolicy, isLocalCompatibleServiceUrl } from '../endpoint-policy'
 import { resolveAIEndpoint } from '../endpoint-resolver'
+import { buildFinalUserPromptText } from '../prompt-sections'
 import type { AIConnector } from './ai-connector'
 
 interface AnthropicResponse {
@@ -71,7 +72,7 @@ export class AnthropicMessagesConnector implements AIConnector {
   }
 
   private buildFinalUserMessage(request: AIRequest): { role: 'user'; content: string | Array<Record<string, unknown>> } {
-    const finalText = request.messages.at(-1)?.content ?? request.evidenceText
+    const finalText = buildFinalUserPromptText(request)
     if (!request.images.length) return { role: 'user', content: finalText }
     return {
       role: 'user',

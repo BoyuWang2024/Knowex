@@ -22,6 +22,7 @@ describe('AI request budget', () => {
   it('rejects excessive history, text, images, invalid PNG data, and large pixels locally', () => {
     expect(() => assertAIRequestBudget(request({ messages: Array.from({ length: 22 }, (_, index) => ({ role: index % 2 ? 'assistant' as const : 'user' as const, content: `m${index}` })) }))).toThrow('History')
     expect(() => assertAIRequestBudget(request({ evidenceText: 'x'.repeat(130_000) }))).toThrow('safety limit')
+    expect(() => assertAIRequestBudget(request({ memoryText: 'x'.repeat(130_000) }))).toThrow('safety limit')
     expect(() => assertAIRequestBudget(request({ images: [oneByOnePng, oneByOnePng, oneByOnePng, oneByOnePng].map((dataUrl) => ({ mimeType: 'image/png' as const, dataUrl })) }))).toThrow('Too many images')
     expect(() => assertAIRequestBudget(request({ images: [{ mimeType: 'image/png', dataUrl: 'data:image/png;base64,AAAA' }] }))).toThrow('valid PNG')
     const huge = Buffer.from(oneByOnePng.split(',')[1], 'base64')

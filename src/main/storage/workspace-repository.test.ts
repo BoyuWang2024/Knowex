@@ -1,8 +1,9 @@
-import { access, mkdir, readdir, rm, writeFile } from 'node:fs/promises'
+/** Covers workspace index lifecycle, v1-to-v2 identity migration, and preservation of annotation state. */
+import { access, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import type { RegionRecord } from '../../shared/domain/models'
+import type { RegionRecord, VideoKnowledgeItem, VideoRecord } from '../../shared/domain/models'
 import { LocalAssetStore } from '../assets/local-asset-store'
 import type { ConfigStore } from './config-store'
 import { WorkspaceRepository } from './workspace-repository'
@@ -12,6 +13,17 @@ const workspaces: string[] = []
 async function makeRepository(): Promise<{ path: string; repository: WorkspaceRepository }> {
   const path = join(tmpdir(), `knowex-workspace-${crypto.randomUUID()}`)
   workspaces.push(path)
+  const config = { getWorkspacePath: async () => path } as unknown as ConfigStore
+  const repository = new WorkspaceRepository(config)
+  await repository.ensureWorkspace()
+  return { path, repository }
+}
+
+async function makeRepositoryWithIndex(index: Record<string, unknown>): Promise<{ path: string; repository: WorkspaceRepository }> {
+  const path = join(tmpdir(), `knowex-workspace-${crypto.randomUUID()}`)
+  workspaces.push(path)
+  await mkdir(join(path, '.knowex'), { recursive: true })
+  await writeFile(join(path, '.knowex', 'index.json'), `${JSON.stringify(index, null, 2)}\n`, 'utf8')
   const config = { getWorkspacePath: async () => path } as unknown as ConfigStore
   const repository = new WorkspaceRepository(config)
   await repository.ensureWorkspace()
@@ -31,11 +43,26 @@ function region(id: string): RegionRecord {
   }
 }
 
+async function readRawIndex(path: string): Promise<Record<string, unknown>> {
+  return JSON.parse(await readFile(join(path, '.knowex', 'index.json'), 'utf8'))
+}
+
 afterEach(async () => {
   await Promise.all(workspaces.splice(0).map((path) => rm(path, { recursive: true, force: true })))
 })
 
 describe('workspace lifecycle', () => {
+  it('initializes additive Video defaults in new workspaces', async () => {
+    const { path } = await makeRepository()
+    const created = await readRawIndex(path)
+
+    expect(created.videos).toEqual([])
+    expect(created.videoKnowledgeItems).toEqual([])
+    expect(created.transcriptSegments).toEqual([])
+    await expect(access(join(path, 'assets', 'video-captures'))).resolves.toBeUndefined()
+    await expect(access(join(path, 'notes', 'videos'))).resolves.toBeUndefined()
+  })
+
   it('keeps deleted annotations restorable until the retention period expires', async () => {
     const { repository } = await makeRepository()
     await repository.addRegion(region('note-1'))
@@ -69,5 +96,91 @@ describe('workspace lifecycle', () => {
     await writeFile(join(temporaryDirectory, 'abandoned.png'), 'temporary')
     await assets.cleanupTemp()
     expect(await readdir(temporaryDirectory)).toEqual([])
+  })
+
+  it('migrates a v1 workspace to v2 with a stable workspaceId while preserving documents and regions', async () => {
+    const legacyRegion = region('note-v1')
+    const legacyDocument = {
+      id: 'doc-v1',
+      title: 'Migrated PDF',
+      kind: 'pdf',
+      source: 'local',
+      sourceName: 'migrated.pdf',
+      openedAt: '2026-07-23T00:00:00.000Z'
+    }
+    const legacyTrash = { region: region('note-trash'), deletedAt: '2026-07-24T00:00:00.000Z', purgeAfter: '2026-08-23T00:00:00.000Z' }
+    const { path, repository } = await makeRepositoryWithIndex({
+      version: 1,
+      documents: [legacyDocument],
+      regions: [legacyRegion],
+      trash: [legacyTrash],
+      updatedAt: '2026-07-23T00:00:00.000Z'
+    })
+
+    const firstIdentity = await repository.getWorkspaceIdentity()
+    const migrated = await readRawIndex(path)
+    expect(firstIdentity.workspaceId).toMatch(/^ws_[0-9a-f-]{36}$/i)
+    expect(migrated.version).toBe(2)
+    expect(migrated.workspaceId).toBe(firstIdentity.workspaceId)
+    expect(migrated.documents).toEqual([legacyDocument])
+    expect(migrated.regions).toEqual([legacyRegion])
+    expect(migrated.trash).toEqual([legacyTrash])
+    expect(migrated.videos).toEqual([])
+    expect(migrated.videoKnowledgeItems).toEqual([])
+    expect(migrated.transcriptSegments).toEqual([])
+
+    const reopened = new WorkspaceRepository({ getWorkspacePath: async () => path } as unknown as ConfigStore)
+    expect((await reopened.getWorkspaceIdentity()).workspaceId).toBe(firstIdentity.workspaceId)
+  })
+
+  it('preserves donor-era Video arrays while migrating v1 workspace identity', async () => {
+    const video: VideoRecord = {
+      id: 'video-dQw4w9WgXcQ',
+      platform: 'youtube',
+      videoId: 'dQw4w9WgXcQ',
+      title: 'Legacy video',
+      sourceUrl: 'https://youtu.be/dQw4w9WgXcQ',
+      canonicalUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+      lastPositionSeconds: 12,
+      createdAt: '2026-07-23T00:00:00.000Z',
+      openedAt: '2026-07-24T00:00:00.000Z'
+    }
+    const item: VideoKnowledgeItem = {
+      id: 'vk-legacy',
+      videoId: video.videoId,
+      timestampSeconds: 12,
+      question: 'What happens here?',
+      answer: 'A persisted answer.',
+      status: 'unresolved',
+      important: false,
+      createdAt: '2026-07-24T00:00:00.000Z',
+      updatedAt: '2026-07-24T00:00:00.000Z'
+    }
+    const { repository } = await makeRepositoryWithIndex({
+      version: 1,
+      documents: [],
+      regions: [],
+      videos: [video],
+      videoKnowledgeItems: [item],
+      transcriptSegments: [{ videoId: video.videoId, startTimeSeconds: 10, endTimeSeconds: 14, text: 'Legacy transcript.' }],
+      updatedAt: '2026-07-23T00:00:00.000Z'
+    })
+
+    const index = await repository.readIndex()
+    expect(index.version).toBe(2)
+    expect(index.videos).toEqual([video])
+    expect(index.videoKnowledgeItems).toEqual([item])
+    expect(index.transcriptSegments).toEqual([{ videoId: video.videoId, startTimeSeconds: 10, endTimeSeconds: 14, text: 'Legacy transcript.' }])
+  })
+
+  it('creates new workspaces as v2 and rejects unsupported future workspace versions', async () => {
+    const { path, repository } = await makeRepository()
+    const identity = await repository.getWorkspaceIdentity()
+    const created = await readRawIndex(path)
+    expect(created.version).toBe(2)
+    expect(created.workspaceId).toBe(identity.workspaceId)
+
+    await writeFile(join(path, '.knowex', 'index.json'), `${JSON.stringify({ ...created, version: 99 }, null, 2)}\n`, 'utf8')
+    await expect(repository.readIndex()).rejects.toThrow('damaged or unreadable')
   })
 })

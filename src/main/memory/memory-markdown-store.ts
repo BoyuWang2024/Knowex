@@ -1,0 +1,215 @@
+/** Canonical Memory store that commits facts to Markdown first and treats PGLite as rebuildable derived state. */
+import { createHash } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
+import type { CorrectMemoryInput, ForgetMemoryInput, GetMemoryFactInput, MemoryFact, MemoryMutationResult, PurgeMemoryInput, RememberMemoryInput, UpdateMemoryNotabilityInput } from '../../shared/domain/memory'
+import { AtomicMarkdownEditor } from './atomic-markdown-editor'
+import { parseFactsFence, replaceFactsFence } from './facts-fence'
+import type { MemoryIndexPort } from './memory-index'
+import { sha256Text as sha256Markdown } from './memory-projection'
+import type { MemorySourceRegistry } from './memory-source-registry'
+import { MemoryScopeRouter } from './memory-scope-router'
+
+export interface MemoryMarkdownStoreOptions {
+  router: MemoryScopeRouter
+  editor?: AtomicMarkdownEditor
+  editorFactory?: (root: string) => AtomicMarkdownEditor
+  index?: MemoryIndexPort
+  sourceRegistry?: MemorySourceRegistry
+  idFactory?: () => string
+  now?: () => string
+}
+
+export class MemoryMarkdownStore {
+  private readonly factPaths = new Map<string, { root: string; filePath: string }>()
+  private readonly knownPaths = new Map<string, string>()
+  private readonly idFactory: () => string
+  private readonly now: () => string
+
+  constructor(private readonly options: MemoryMarkdownStoreOptions) {
+    this.idFactory = options.idFactory ?? (() => `mem_${crypto.randomUUID()}`)
+    this.now = options.now ?? (() => new Date().toISOString())
+  }
+
+  async remember(input: RememberMemoryInput): Promise<MemoryMutationResult> {
+    const route = await this.options.router.resolve(input)
+    const fact: MemoryFact = {
+      id: this.idFactory(),
+      layer: route.layer,
+      sourceId: route.sourceId,
+      documentId: route.documentId,
+      claim: input.claim.trim(),
+      kind: input.kind,
+      slotKey: input.slotKey,
+      entitySlugs: input.entitySlugs ?? [],
+      confidence: input.confidence ?? 1,
+      notability: input.notability ?? 'medium',
+      visibility: input.visibility ?? (route.layer === 'profile' ? 'private' : 'source'),
+      state: 'active',
+      evidenceLevel: input.evidenceLevel ?? 'user_assertion',
+      validFrom: input.validFrom ?? this.now(),
+      provenance: {
+        type: input.provenance?.type ?? (route.layer === 'research' ? 'annotation' : 'manual'),
+        sourceId: route.provenance.sourceId,
+        documentId: route.provenance.documentId,
+        regionId: route.provenance.regionId,
+        pageOrSlide: route.provenance.pageOrSlide,
+        evidenceSha256: input.provenance?.evidenceSha256 ?? sha256Text([input.claim, input.context, route.documentId, route.provenance.regionId].filter(Boolean).join('\n'))
+      },
+      createdAt: this.now(),
+      context: input.context
+    }
+    await this.writeFacts(route.root, route.filePath, (facts) => [...facts, fact])
+    this.track(fact.id, route.root, route.filePath)
+    return await this.indexFact(fact)
+  }
+
+  async getFact(input: GetMemoryFactInput): Promise<MemoryFact | undefined> {
+    return (await this.findFact(input.factId))?.fact
+  }
+
+  async correct(input: CorrectMemoryInput): Promise<MemoryMutationResult> {
+    return await this.mutateExisting(input.factId, (fact) => ({
+      ...fact,
+      claim: input.claim.trim(),
+      stateReason: input.reason,
+      provenance: { ...fact.provenance, type: 'manual_correction' }
+    }))
+  }
+
+  async updateNotability(input: UpdateMemoryNotabilityInput): Promise<MemoryMutationResult> {
+    return await this.mutateExisting(input.factId, (fact) => ({ ...fact, notability: input.notability }))
+  }
+
+  async forget(input: ForgetMemoryInput): Promise<MemoryMutationResult> {
+    return await this.mutateExisting(input.factId, (fact) => ({
+      ...fact,
+      state: 'forgotten',
+      stateReason: input.reason,
+      validUntil: this.now()
+    }))
+  }
+
+  async purge(input: PurgeMemoryInput): Promise<MemoryMutationResult> {
+    const found = await this.findFact(input.factId)
+    if (!found) throw new Error('Memory fact not found.')
+    await this.writeFacts(found.root, found.filePath, (facts) => facts.filter((fact) => fact.id !== input.factId))
+    this.factPaths.delete(input.factId)
+    try {
+      await this.options.index?.deleteFact(input.factId)
+      return { factId: input.factId, status: 'committed' }
+    } catch {
+      return { factId: input.factId, status: 'pending_reconcile' }
+    }
+  }
+
+  async scan(): Promise<MemoryFact[]> {
+    const facts: MemoryFact[] = []
+    for (const [filePath, root] of this.scanCandidates()) {
+      const parsed = parseFactsFence(await readTextIfExists(filePath))
+      for (const fact of parsed.facts) {
+        this.track(fact.id, root, filePath)
+        facts.push(fact)
+      }
+    }
+    return facts
+  }
+
+  private async mutateExisting(factId: string, mutate: (fact: MemoryFact) => MemoryFact): Promise<MemoryMutationResult> {
+    const found = await this.findFact(factId)
+    if (!found) throw new Error('Memory fact not found.')
+    let updated: MemoryFact | undefined
+    await this.writeFacts(found.root, found.filePath, (facts) => facts.map((fact) => {
+      if (fact.id !== factId) return fact
+      updated = mutate(fact)
+      return updated
+    }))
+    if (!updated) throw new Error('Memory fact not found.')
+    return await this.indexFact(updated)
+  }
+
+  private async writeFacts(root: string, filePath: string, mutate: (facts: MemoryFact[]) => MemoryFact[]): Promise<void> {
+    await this.editorFor(root).update({
+      root,
+      targetPath: filePath,
+      transform: (existing) => {
+        const parsed = parseFactsFence(existing)
+        return replaceFactsFence(existing || '# Knowex Memory\n', mutate(parsed.facts), { unknownColumnsByFactId: parsed.unknownColumnsByFactId })
+      }
+    })
+    this.knownPaths.set(filePath, root)
+    const markdown = await readTextIfExists(filePath)
+    const parsed = parseFactsFence(markdown)
+    const sourceId = parsed.facts[0]?.sourceId
+    const layer = parsed.facts[0]?.layer
+    if (sourceId && layer) {
+      await this.options.sourceRegistry?.register({
+        sourceId,
+        root,
+        filePath,
+        kind: layer === 'profile' ? 'profile' : layer === 'workspace' ? 'workspace' : 'research',
+        documentId: parsed.facts[0]?.documentId
+      })
+    }
+    if (sourceId) await this.options.index?.replaceFileProjection?.({
+      sourceId,
+      filePath,
+      fileSha256: sha256Markdown(markdown),
+      fenceVersion: 1,
+      facts: parsed.facts,
+      snippets: []
+    })
+  }
+
+  private async findFact(factId: string): Promise<{ fact: MemoryFact; root: string; filePath: string } | undefined> {
+    const known = this.factPaths.get(factId)
+    const candidates = known ? [[known.filePath, known.root] as const] : this.scanCandidates()
+    for (const [filePath, root] of candidates) {
+      const parsed = parseFactsFence(await readTextIfExists(filePath))
+      const fact = parsed.facts.find((item) => item.id === factId)
+      if (fact) {
+        this.track(fact.id, root, filePath)
+        return { fact, root, filePath }
+      }
+    }
+    return undefined
+  }
+
+  private async indexFact(fact: MemoryFact): Promise<MemoryMutationResult> {
+    try {
+      if (!this.options.index?.replaceFileProjection) await this.options.index?.upsertFact(fact)
+      return { fact, factId: fact.id, status: 'committed' }
+    } catch {
+      return { fact, factId: fact.id, status: 'pending_reconcile' }
+    }
+  }
+
+  private track(factId: string, root: string, filePath: string): void {
+    this.factPaths.set(factId, { root, filePath })
+    this.knownPaths.set(filePath, root)
+  }
+
+  private scanCandidates(): Array<readonly [string, string]> {
+    const byPath = new Map<string, string>(this.knownPaths)
+    for (const source of this.options.sourceRegistry?.list() ?? []) {
+      if (!source.trashed) byPath.set(source.filePath, source.root)
+    }
+    return [...byPath.entries()]
+  }
+
+  private editorFor(root: string): AtomicMarkdownEditor {
+    return this.options.editorFactory?.(root) ?? this.options.editor ?? new AtomicMarkdownEditor()
+  }
+}
+
+function sha256Text(value: string): string {
+  return createHash('sha256').update(value, 'utf8').digest('hex')
+}
+
+async function readTextIfExists(path: string): Promise<string> {
+  try {
+    return await readFile(path, 'utf8')
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return ''
+    throw error
+  }
+}
