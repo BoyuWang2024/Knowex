@@ -5,6 +5,7 @@ import { AIConnectionService } from './ai/ai-connection-service'
 import { AIService } from './ai/ai-service'
 import { ClaudeStreamJsonBackend } from './agent/claude/claude-stream-json-backend'
 import { CodexAppServerBackend } from './agent/codex/codex-app-server-backend'
+import { AgentSessionManager } from './agent/ipc/agent-session-manager'
 import { LocalAgentRuntime } from './agent/runtime/local-agent-runtime'
 import { NodeLocalProcessRuntime } from './agent/runtime/local-process-runtime'
 import { AnthropicMessagesConnector } from './ai/connectors/anthropic-messages-connector'
@@ -63,6 +64,7 @@ export interface AppServices {
   credentials: CredentialStore
   aiConnections: AIConnectionService
   ai: AIService
+  agentSessions: AgentSessionManager
   video: VideoService
   exa: ExaService
   localTools: LocalToolDetectionService
@@ -178,6 +180,7 @@ export function createAppServices(config: ConfigStore): AppServices {
   const localTools = new LocalToolDetectionService(processRunner)
   const exa = new ExaService(new ExaSettingsStore(), new ExaClient())
   const ai = new AIService(aiConnections, credentials, new PromptBuilder(repository, assets), registry, new MemoryContextAssembler(memorySettings, memoryRecall))
+  const agentSessions = new AgentSessionManager(ai, localAgentRuntime)
   const appVersion = (app as { getVersion?: () => string }).getVersion?.() ?? 'unknown'
   const memoryDiagnostics = new MemoryDiagnosticsService(memory, memorySettings, memoryActivity, appVersion)
   return {
@@ -190,6 +193,7 @@ export function createAppServices(config: ConfigStore): AppServices {
     aiConnections,
     localTools,
     ai,
+    agentSessions,
     video: new VideoService(repository, ai),
     exa,
     memory,
@@ -203,6 +207,7 @@ export function createAppServices(config: ConfigStore): AppServices {
     zoteroWeb: new ZoteroWebApi(config, repository),
     maintenance: new WorkspaceMaintenance(config, regions, assets),
     dispose: async () => {
+      await agentSessions.dispose()
       await memoryJobRunner.dispose()
       await memoryJobStore.close()
       await memoryIndex.close()

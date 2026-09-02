@@ -143,6 +143,30 @@ describe('AIService', () => {
     expect(activeConnector.ask).toHaveBeenCalledWith(expect.objectContaining({ memoryText: expect.stringContaining('[M1]') }), expect.any(Object))
   })
 
+  it('prepares streaming asks with the same prompt, image, and Memory semantics used by final asks', async () => {
+    const memory = { assemble: vi.fn(async () => ({ memoryText: '[M1] Shared ordering.', trace: { status: 'used' as const, items: [] } })) } as unknown as MemoryContextAssembler
+    const { service, activeConnector } = makeService({ local: true, memory })
+
+    const prepared = await service.prepareAsk(input)
+    await service.ask(input)
+
+    expect(activeConnector.ask).toHaveBeenCalledWith(prepared.request, expect.any(Object))
+    expect(prepared.memoryTrace).toEqual({ status: 'used', items: [] })
+    expect(prepared.request).toEqual(expect.objectContaining({
+      systemPrompt: 'system',
+      evidenceText: 'evidence',
+      memoryText: '[M1] Shared ordering.',
+      messages: [{ role: 'user', content: 'evidence' }],
+      images: []
+    }))
+  })
+
+  it('keeps legacy cancellation namespace separate from agent request ids', () => {
+    const { service } = makeService({ key: 'test-key-not-real' })
+
+    expect(service.cancel(crypto.randomUUID())).toEqual({ cancelled: false })
+  })
+
   it('fails open when Memory recall degrades and skips Memory when explicitly disabled', async () => {
     const memory = { assemble: vi.fn(async () => ({ trace: { status: 'degraded' as const, items: [], degradedReason: 'stale index' } })) } as unknown as MemoryContextAssembler
     const { service, activeConnector } = makeService({ key: 'test-key-not-real', memory })

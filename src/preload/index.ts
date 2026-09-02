@@ -2,6 +2,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { KnowexApi } from '../shared/contracts/ipc'
 import { IPC_CHANNELS } from '../shared/contracts/channels'
+import { agentIPCEventSchema } from '../shared/contracts/schemas/agent'
 
 const api: KnowexApi = {
   workspace: {
@@ -91,7 +92,19 @@ const api: KnowexApi = {
     detectLocalTools: (input) => ipcRenderer.invoke(IPC_CHANNELS.aiDetectLocalTools, input),
     testLocalTool: (input) => ipcRenderer.invoke(IPC_CHANNELS.aiTestLocalTool, input),
     ask: (input) => ipcRenderer.invoke(IPC_CHANNELS.aiAsk, input),
-    cancel: (requestId) => ipcRenderer.invoke(IPC_CHANNELS.aiCancel, { requestId })
+    cancel: (requestId) => ipcRenderer.invoke(IPC_CHANNELS.aiCancel, { requestId }),
+    agent: {
+      start: (input) => ipcRenderer.invoke(IPC_CHANNELS.aiAgentStart, input),
+      cancel: (requestId) => ipcRenderer.invoke(IPC_CHANNELS.aiAgentCancel, { requestId }),
+      subscribe: (listener) => {
+        const handler = (_event: Electron.IpcRendererEvent, payload: unknown): void => {
+          const parsed = agentIPCEventSchema.safeParse(payload)
+          if (parsed.success) listener(parsed.data)
+        }
+        ipcRenderer.on(IPC_CHANNELS.aiAgentEvent, handler)
+        return () => ipcRenderer.removeListener(IPC_CHANNELS.aiAgentEvent, handler)
+      }
+    }
   },
   exa: {
     getSettings: () => ipcRenderer.invoke(IPC_CHANNELS.exaGetSettings),

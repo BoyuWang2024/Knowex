@@ -2,6 +2,7 @@
 import type { AppLanguage, AppSettingsPublic } from '../../shared/domain/models'
 import { createAppServices } from '../app-services'
 import type { ConfigStore } from '../storage/config-store'
+import { registerAgentHandlers } from './register-agent-handlers'
 import { registerDocumentHandlers } from './register-document-handlers'
 import { registerExaHandlers } from './register-exa-handlers'
 import { registerHelpHandlers } from './register-help-handlers'
@@ -27,6 +28,7 @@ export function registerIpcHandlers({ config, onLanguageChanged, onAppSettingsCh
   registerMemoryHandlers(services)
   registerRegionHandlers(services)
   registerVideoHandlers(services)
+  registerAgentHandlers(services)
   registerSettingsHandlers(services, onLanguageChanged, onAppSettingsChanged)
   registerZoteroHandlers(services)
   return services

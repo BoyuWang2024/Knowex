@@ -14,6 +14,9 @@ describe('AI IPC channels', () => {
     const aiChannels = Object.values(IPC_CHANNELS).filter((channel) => channel.startsWith('ai:'))
 
     expect(aiChannels).toContain('ai:get-settings')
+    expect(aiChannels).toEqual(expect.arrayContaining(['ai:agent-start', 'ai:agent-cancel', 'ai:agent-event']))
+    expect(aiChannels).not.toContain('agent:raw-message')
+    expect(aiChannels).not.toContain('process:event')
     expect(aiChannels.join(' ')).not.toMatch(/key|secret|credential|config/i)
   })
 })

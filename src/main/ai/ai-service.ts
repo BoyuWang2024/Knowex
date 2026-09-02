@@ -5,12 +5,19 @@ import type { VideoRecord } from '../../shared/domain/models'
 import type { MemoryUseTrace } from '../../shared/domain/memory'
 import { CredentialStore } from '../storage/credential-store'
 import type { MemoryContextAssembler } from '../memory/memory-context-assembler'
+import type { StoredAIConnection } from '../storage/config-store'
 import { AIConnectionService } from './ai-connection-service'
 import { AIError } from './ai-errors'
 import type { AIRequest } from './ai-types'
 import { PromptBuilder } from './prompt-builder'
 import { ProviderRegistry } from './provider-registry'
 import { assertAIRequestBudget } from './request-budget'
+
+export interface PreparedAIAsk {
+  connection: StoredAIConnection
+  request: AIRequest
+  memoryTrace?: MemoryUseTrace
+}
 
 export class AIService {
   private readonly activeRequests = new Map<string, AbortController>()
@@ -25,6 +32,14 @@ export class AIService {
 
   async ask(input: AskAIInput): Promise<AskAIResult> {
     return this.execute(input.requestId, () => this.promptBuilder.build(input), input.question, input.useMemory !== false)
+  }
+
+  async prepareAsk(input: Omit<AskAIInput, 'requestId'>): Promise<PreparedAIAsk> {
+    return this.prepareRequest(() => this.promptBuilder.build(input), input.question, input.useMemory !== false)
+  }
+
+  async prepareVideoAsk(input: AskVideoInput, video: VideoRecord, imageAssetPath?: string): Promise<PreparedAIAsk> {
+    return this.prepareRequest(() => this.promptBuilder.buildVideo(input, video, imageAssetPath), input.question, true)
   }
 
   async askVideo(input: AskVideoInput, video: VideoRecord, imageAssetPath?: string): Promise<AskAIResult> {
@@ -53,11 +68,7 @@ export class AIService {
         if (!connection.model?.trim() && !isLocalTransport(connection.transport)) {
           throw new AIError('MISSING_MODEL', 'Choose a model before asking a question.')
         }
-        const { request, memoryTrace } = await this.applyMemoryContext(await buildRequest(), query, useMemory)
-        assertAIRequestBudget(request)
-        if (request.images.length > 0 && !connection.capabilities.vision) {
-          throw new AIError('UNSUPPORTED_CAPABILITY', 'The active AI connection does not support image annotations. Switch to a connection that supports images.')
-        }
+        const { request, memoryTrace } = await this.prepareRequestForConnection(connection, buildRequest, query, useMemory)
         const connector = this.registry.get(connection.transport)
         const apiKey = isLocalTransport(connection.transport) ? undefined : await this.readApiKey(connection.id)
         const response = await connector.ask(request, { connection: { ...connection, timeoutMs: normalizeAIRequestTimeoutMs(connection.timeoutMs) }, apiKey, signal: controller.signal })
@@ -84,6 +95,23 @@ export class AIService {
     } catch (error) {
       throw new AIError('MISSING_API_KEY', 'Configure an API key for the active AI connection before asking a question.', { cause: error })
     }
+  }
+
+  private async prepareRequest(buildRequest: () => Promise<AIRequest>, query: string, useMemory: boolean): Promise<PreparedAIAsk> {
+    const connection = await this.connections.getActiveConnection()
+    return {
+      connection,
+      ...await this.prepareRequestForConnection(connection, buildRequest, query, useMemory)
+    }
+  }
+
+  private async prepareRequestForConnection(connection: StoredAIConnection, buildRequest: () => Promise<AIRequest>, query: string, useMemory: boolean): Promise<Omit<PreparedAIAsk, 'connection'>> {
+    const { request, memoryTrace } = await this.applyMemoryContext(await buildRequest(), query, useMemory)
+    assertAIRequestBudget(request)
+    if (request.images.length > 0 && !connection.capabilities.vision) {
+      throw new AIError('UNSUPPORTED_CAPABILITY', 'The active AI connection does not support image annotations. Switch to a connection that supports images.')
+    }
+    return { request, memoryTrace }
   }
 
   private async applyMemoryContext(request: AIRequest, query: string, useMemory: boolean): Promise<{ request: AIRequest; memoryTrace?: MemoryUseTrace }> {

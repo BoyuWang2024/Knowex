@@ -37,6 +37,7 @@ import type {
 } from '../domain/models'
 import type { CorrectMemoryInput, ForgetMemoryInput, GetMemoryFactInput, MemoryActivityItem, MemoryBackfillPreview, MemoryBackfillPreviewInput, MemoryBackfillRun, MemoryBackfillStartInput, MemoryDiagnosticsReport, MemoryEntityInput, MemoryEntityResult, MemoryFact, MemoryJobState, MemoryMutationResult, MemoryRecallInput, MemoryRecallResult, MemorySettings, MemoryStatusResult, MemorySynthesizeInput, MemorySynthesizeResult, PurgeMemoryInput, RememberMemoryInput, UpdateMemoryNotabilityInput } from '../domain/memory'
 import type { AskAIInput, AskAIResult, CancelAIRequestInput, DeleteAIConnectionInput, DetectLocalToolsInput, DiscoverAIModelsInput, SaveAIConnectionInput, SaveAISettingsInput, SetActiveAIConnectionInput, TestAIConnectionInput, TestLocalToolInput, VerifyAIImageCapabilityInput, VerifyAITextCapabilityInput } from './schemas/ai'
+import type { AgentCancelInput, AgentCancelResult, AgentIPCEvent, AgentStartInput, AgentStartResult } from './schemas/agent'
 import type { CreateMarkupInput, CreateRegionInput, UpdateRegionInput } from './schemas/annotation'
 import type { GetExaContentInput, OpenExaSourceInput, SaveExaSettingsInput, SearchExaInput } from './schemas/exa'
 import type { GetUserGuideInput } from './schemas/help'
@@ -125,6 +126,11 @@ export interface KnowexApi {
     testLocalTool(input: TestLocalToolInput): Promise<LocalToolTestPublic>
     ask(input: AskAIInput): Promise<AskAIResult>
     cancel(requestId: CancelAIRequestInput['requestId']): Promise<{ cancelled: boolean }>
+    agent: {
+      start(input: AgentStartInput): Promise<AgentStartResult>
+      cancel(requestId: AgentCancelInput['requestId']): Promise<AgentCancelResult>
+      subscribe(listener: (event: AgentIPCEvent) => void): () => void
+    }
   }
   exa: {
     getSettings(): Promise<ExaSettingsPublic>
