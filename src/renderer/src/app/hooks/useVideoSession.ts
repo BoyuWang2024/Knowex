@@ -1,14 +1,21 @@
 /** Renderer Video session hook; guards stale async results while using only Stage 4 validated preload methods. */
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { CapturedFrame, ChatMessage, NormalizedRect, TranscriptSegment, VideoKnowledgeItem, VideoRecord } from '@shared/domain/models'
+import type { AskVideoResult, CapturedFrame, ChatMessage, NormalizedRect, TranscriptSegment, VideoKnowledgeItem, VideoRecord } from '@shared/domain/models'
 import { formatTimestamp } from '@shared/video/transcript'
 import { normalizeYouTubeUrl } from '@shared/video/youtube-url'
 import { useI18n } from '../../i18n/I18nProvider'
+import { buildVideoAskSnapshot, type VideoAgentAskInput } from '../../features/video/video-streaming'
 import type { AppNotice } from './useNotice'
 
 interface Options {
   flash(kind: AppNotice['kind'], text: string): void
   showError(error: unknown): void
+}
+
+export interface VideoAgentAskSession {
+  requestId: string
+  videoId: string
+  complete(answer: string): Promise<AskVideoResult>
 }
 
 export function useVideoSession({ flash, showError }: Options) {
@@ -118,27 +125,27 @@ export function useVideoSession({ flash, showError }: Options) {
   }
 
   const ask = async (question: string, history: ChatMessage[], includeImage: boolean): Promise<string> => {
-    if (!current) throw new Error(t('notice.videoOpenBeforeAsk'))
-    const videoId = current.videoId
-    const timestampSnapshot = timestampSeconds
-    const transcriptSnapshot = transcript
-    const roiSnapshot = roi
-    const frameSnapshot = capturedFrame
+    const { videoId, input } = buildCurrentAskSnapshot(question, history, includeImage)
     const requestId = crypto.randomUUID()
-    const response = await window.knowex.video.ask({
-      requestId,
-      videoId,
-      question,
-      timestampSeconds: timestampSnapshot,
-      transcriptText: transcriptSnapshot.map((segment) => `${formatTimestamp(segment.startTimeSeconds)} ${segment.text}`).join('\n'),
-      includeImage,
-      imageDataUrl: includeImage ? frameSnapshot?.dataUrl : undefined,
-      roi: roiSnapshot,
-      history: history.map(({ role, content }) => ({ role, content }))
-    })
+    const response = await window.knowex.video.ask({ ...input, requestId })
     if (currentVideoId.current === videoId) setKnowledge((items) => [response.item, ...items.filter((item) => item.id !== response.item.id)])
     await refreshVideos()
     return response.answer
+  }
+
+  const startAgentAsk = async (question: string, history: ChatMessage[], includeImage: boolean): Promise<VideoAgentAskSession> => {
+    const { videoId, input } = buildCurrentAskSnapshot(question, history, includeImage)
+    const { requestId } = await window.knowex.video.startAgentAsk(input)
+    return {
+      requestId,
+      videoId,
+      complete: async (answer) => {
+        const response = await window.knowex.video.completeAgentAsk({ requestId, answer })
+        if (currentVideoId.current === videoId) setKnowledge((items) => [response.item, ...items.filter((item) => item.id !== response.item.id)])
+        await refreshVideos()
+        return response
+      }
+    }
   }
 
   const updateKnowledge = async (input: { id: string; userUnderstanding?: string; status?: VideoKnowledgeItem['status']; important?: boolean }): Promise<void> => {
@@ -148,6 +155,24 @@ export function useVideoSession({ flash, showError }: Options) {
 
   return {
     videos, current, timestampSeconds, setTimestampSeconds, roi, setRoi, capturedFrame, transcript, knowledge, busy, embedUrl,
-    refreshVideos, open, openRecent, updatePosition, captureFrame, ask, updateKnowledge
+    refreshVideos, open, openRecent, updatePosition, captureFrame, ask, startAgentAsk, updateKnowledge
+  }
+
+  function buildCurrentAskSnapshot(question: string, history: ChatMessage[], includeImage: boolean): { videoId: string; input: VideoAgentAskInput } {
+    if (!current) throw new Error(t('notice.videoOpenBeforeAsk'))
+    const videoId = current.videoId
+    return {
+      videoId,
+      input: buildVideoAskSnapshot({
+        videoId,
+        question,
+        timestampSeconds,
+        transcript,
+        roi,
+        capturedFrame,
+        includeImage,
+        history
+      })
+    }
   }
 }

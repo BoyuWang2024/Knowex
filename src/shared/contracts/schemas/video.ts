@@ -65,6 +65,17 @@ export const askVideoInputSchema = z.object({
 
 export type AskVideoInput = z.infer<typeof askVideoInputSchema>
 
+export const videoAgentAskInputSchema = askVideoInputSchema.omit({ requestId: true })
+
+export type VideoAgentAskInput = z.infer<typeof videoAgentAskInputSchema>
+
+export const completeVideoAgentAskInputSchema = z.object({
+  requestId: z.uuid(),
+  answer: z.string().max(1_000_000)
+})
+
+export type CompleteVideoAgentAskInput = z.infer<typeof completeVideoAgentAskInputSchema>
+
 export const updateVideoKnowledgeInputSchema = z.object({
   id: z.string().trim().min(1).max(120),
   userUnderstanding: z.string().max(50_000).optional(),

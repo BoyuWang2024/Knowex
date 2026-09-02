@@ -31,6 +31,8 @@ describe('Video IPC channels', () => {
       'video:update-position',
       'video:capture-frame',
       'video:ask',
+      'video:agent-ask-start',
+      'video:agent-ask-complete',
       'video:cancel-ask',
       'video:knowledge-list',
       'video:knowledge-update',

@@ -1,6 +1,6 @@
 /** Covers malformed Video IPC inputs before they can reach main-process capture or AI services. */
 import { describe, expect, it } from 'vitest'
-import { askVideoInputSchema, captureVideoFrameInputSchema, importTranscriptInputSchema, openVideoInputSchema } from './video'
+import { askVideoInputSchema, captureVideoFrameInputSchema, completeVideoAgentAskInputSchema, importTranscriptInputSchema, openVideoInputSchema } from './video'
 
 describe('video IPC schemas', () => {
   it('bounds open and capture inputs', () => {
@@ -19,5 +19,21 @@ describe('video IPC schemas', () => {
       imageDataUrl: 'data:image/jpeg;base64,AAAA',
       history: []
     })).toThrow()
+  })
+
+  it('validates Video agent completion as request id plus answer only', () => {
+    const parsed = completeVideoAgentAskInputSchema.parse({
+      requestId: '00000000-0000-4000-8000-000000000000',
+      answer: 'A',
+      videoId: 'dQw4w9WgXcQ',
+      path: 'C:\\Users\\someone\\secret.md',
+      executable: 'codex.exe'
+    })
+
+    expect(parsed).toEqual({
+      requestId: '00000000-0000-4000-8000-000000000000',
+      answer: 'A'
+    })
+    expect(() => completeVideoAgentAskInputSchema.parse({ requestId: 'not-a-uuid', answer: 'A' })).toThrow()
   })
 })

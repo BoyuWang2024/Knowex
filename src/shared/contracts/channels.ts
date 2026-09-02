@@ -49,6 +49,8 @@ export const IPC_CHANNELS = {
   videoUpdatePosition: 'video:update-position',
   videoCaptureFrame: 'video:capture-frame',
   videoAsk: 'video:ask',
+  videoAgentAskStart: 'video:agent-ask-start',
+  videoAgentAskComplete: 'video:agent-ask-complete',
   videoCancelAsk: 'video:cancel-ask',
   videoKnowledgeList: 'video:knowledge-list',
   videoKnowledgeUpdate: 'video:knowledge-update',

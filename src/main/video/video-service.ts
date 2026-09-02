@@ -3,19 +3,29 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { WebContents } from 'electron'
-import type { AskVideoInput, CaptureVideoFrameInput, ImportTranscriptInput, OpenVideoInput, UpdateVideoKnowledgeInput, UpdateVideoPositionInput } from '../../shared/contracts/ipc'
+import type { AskVideoInput, CaptureVideoFrameInput, CompleteVideoAgentAskInput, ImportTranscriptInput, OpenVideoInput, UpdateVideoKnowledgeInput, UpdateVideoPositionInput, VideoAgentAskInput } from '../../shared/contracts/ipc'
 import type { AskVideoResult, CapturedFrame, TranscriptSegment, VideoKnowledgeItem, VideoRecord } from '../../shared/domain/models'
+import type { MemoryUseTrace } from '../../shared/domain/memory'
 import { clampNormalizedRect, normalizedToPixels } from '../../shared/video/capture-geometry'
 import { formatTimestamp, formatTranscriptWindow, selectTranscriptWindow } from '../../shared/video/transcript'
 import { normalizeYouTubeUrl } from '../../shared/video/youtube-url'
-import type { AIService } from '../ai/ai-service'
+import type { AIService, PreparedAIAsk } from '../ai/ai-service'
 import { WorkspaceRepository } from '../storage/workspace-repository'
 
 const VIDEO_NOTE_START = '<!-- KNOWEX:VIDEO:START -->'
 const VIDEO_NOTE_END = '<!-- KNOWEX:VIDEO:END -->'
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+const VIDEO_AGENT_COMPLETION_TTL_MS = 10 * 60 * 1000
+
+interface PendingVideoAgentAsk {
+  ownerWebContentsId: number
+  input: VideoAgentAskInput
+  timeout?: NodeJS.Timeout
+}
 
 export class VideoService {
+  private readonly pendingAgentAsks = new Map<string, PendingVideoAgentAsk>()
+
   constructor(
     private readonly repository: WorkspaceRepository,
     private readonly ai: AIService
@@ -88,33 +98,55 @@ export class VideoService {
 
   async ask(input: AskVideoInput): Promise<AskVideoResult> {
     const video = await this.repository.getVideo(input.videoId)
-    const transcriptText = input.transcriptText?.trim() || formatTranscriptWindow(selectTranscriptWindow(
-      await this.repository.listTranscriptSegments(video.videoId),
-      input.timestampSeconds
-    ))
+    const transcriptText = await this.resolveTranscriptText(video, input)
     let imageAssetPath: string | undefined
     try {
       imageAssetPath = input.includeImage && input.imageDataUrl ? await this.saveVideoCapture(input.imageDataUrl, video.videoId) : undefined
-      const result = await this.ai.askVideo({ ...input, transcriptText, imageDataUrl: input.includeImage ? input.imageDataUrl : undefined }, video, imageAssetPath)
-      const now = new Date().toISOString()
-      const item: VideoKnowledgeItem = {
-        id: `vk-${randomUUID()}`,
-        videoId: video.videoId,
-        timestampSeconds: Math.floor(input.timestampSeconds),
-        question: input.question.trim(),
-        answer: result.answer,
-        transcript: transcriptText || undefined,
-        ocrText: input.ocrText?.trim() || undefined,
-        imageAssetPath,
-        roi: input.roi ? clampNormalizedRect(input.roi) : video.roi,
-        status: 'unresolved',
-        important: false,
-        createdAt: now,
-        updatedAt: now
-      }
-      await this.repository.addVideoKnowledge(item)
-      await this.syncVideoNote(video.videoId)
-      return { answer: result.answer, item, memoryTrace: result.memoryTrace }
+      const aiInput = { ...input, transcriptText, imageDataUrl: input.includeImage ? input.imageDataUrl : undefined }
+      const result = await this.ai.askVideo(aiInput, video, imageAssetPath)
+      return await this.persistAskResult(video, aiInput, result.answer, transcriptText, imageAssetPath, result.memoryTrace)
+    } catch (error) {
+      if (imageAssetPath) await this.deleteWorkspaceAsset(imageAssetPath).catch(() => undefined)
+      throw error
+    }
+  }
+
+  async prepareAgentAsk(input: VideoAgentAskInput): Promise<PreparedAIAsk> {
+    const video = await this.repository.getVideo(input.videoId)
+    const transcriptText = await this.resolveTranscriptText(video, input)
+    return this.ai.prepareVideoAsk({ ...input, transcriptText, imageDataUrl: input.includeImage ? input.imageDataUrl : undefined }, video)
+  }
+
+  registerPendingAgentAsk(requestId: string, ownerWebContentsId: number, input: VideoAgentAskInput): void {
+    this.discardAgentAsk(requestId)
+    const timeout = setTimeout(() => this.discardAgentAsk(requestId), VIDEO_AGENT_COMPLETION_TTL_MS)
+    timeout.unref?.()
+    this.pendingAgentAsks.set(requestId, {
+      ownerWebContentsId,
+      input: cloneVideoAgentAskInput(input),
+      timeout
+    })
+  }
+
+  discardAgentAsk(requestId: string): void {
+    const pending = this.pendingAgentAsks.get(requestId)
+    if (!pending) return
+    if (pending.timeout) clearTimeout(pending.timeout)
+    this.pendingAgentAsks.delete(requestId)
+  }
+
+  async completeAgentAsk(input: CompleteVideoAgentAskInput, ownerWebContentsId: number): Promise<AskVideoResult> {
+    const pending = this.pendingAgentAsks.get(input.requestId)
+    if (!pending) throw new Error('Video agent request is unknown, expired, cancelled, failed, or already finalized.')
+    if (pending.ownerWebContentsId !== ownerWebContentsId) throw new Error('Video agent request does not belong to this renderer.')
+    this.discardAgentAsk(input.requestId)
+    const request = pending.input
+    const video = await this.repository.getVideo(request.videoId)
+    const transcriptText = await this.resolveTranscriptText(video, request)
+    let imageAssetPath: string | undefined
+    try {
+      imageAssetPath = request.includeImage && request.imageDataUrl ? await this.saveVideoCapture(request.imageDataUrl, video.videoId) : undefined
+      return await this.persistAskResult(video, request, input.answer, transcriptText, imageAssetPath)
     } catch (error) {
       if (imageAssetPath) await this.deleteWorkspaceAsset(imageAssetPath).catch(() => undefined)
       throw error
@@ -187,6 +219,42 @@ export class VideoService {
     return relativePath
   }
 
+  private async resolveTranscriptText(video: VideoRecord, input: Pick<AskVideoInput, 'transcriptText' | 'timestampSeconds'>): Promise<string> {
+    return input.transcriptText?.trim() || formatTranscriptWindow(selectTranscriptWindow(
+      await this.repository.listTranscriptSegments(video.videoId),
+      input.timestampSeconds
+    ))
+  }
+
+  private async persistAskResult(
+    video: VideoRecord,
+    input: Pick<AskVideoInput, 'timestampSeconds' | 'question' | 'ocrText' | 'roi'>,
+    answer: string,
+    transcriptText: string,
+    imageAssetPath?: string,
+    memoryTrace?: MemoryUseTrace
+  ): Promise<AskVideoResult> {
+    const now = new Date().toISOString()
+    const item: VideoKnowledgeItem = {
+      id: `vk-${randomUUID()}`,
+      videoId: video.videoId,
+      timestampSeconds: Math.floor(input.timestampSeconds),
+      question: input.question.trim(),
+      answer,
+      transcript: transcriptText || undefined,
+      ocrText: input.ocrText?.trim() || undefined,
+      imageAssetPath,
+      roi: input.roi ? clampNormalizedRect(input.roi) : video.roi,
+      status: 'unresolved',
+      important: false,
+      createdAt: now,
+      updatedAt: now
+    }
+    await this.repository.addVideoKnowledge(item)
+    await this.syncVideoNote(video.videoId)
+    return { answer, item, memoryTrace }
+  }
+
   private async deleteWorkspaceAsset(relativePath: string): Promise<void> {
     await rm(await this.safeWorkspacePath(relativePath), { force: true })
   }
@@ -215,6 +283,14 @@ export class VideoService {
     const temporaryPath = `${notePath}.tmp`
     await writeFile(temporaryPath, markdown, 'utf8')
     await rename(temporaryPath, notePath)
+  }
+}
+
+function cloneVideoAgentAskInput(input: VideoAgentAskInput): VideoAgentAskInput {
+  return {
+    ...input,
+    roi: input.roi ? { ...input.roi } : undefined,
+    history: input.history.map((message) => ({ ...message }))
   }
 }
 

@@ -102,3 +102,25 @@ describe('preload agent API', () => {
     expect(listener).toHaveBeenCalledWith(valid)
   })
 })
+
+describe('preload video agent API', () => {
+  beforeEach(() => {
+    electronMock.ipcRenderer.invoke.mockClear()
+  })
+
+  it('invokes Video streaming start and completion through narrow domain channels', async () => {
+    const api = electronMock.exposed as {
+      video: {
+        startAgentAsk(input: unknown): Promise<unknown>
+        completeAgentAsk(input: unknown): Promise<unknown>
+      }
+    }
+    const input = { videoId: 'dQw4w9WgXcQ', question: 'Q', timestampSeconds: 5, history: [] }
+
+    await api.video.startAgentAsk(input)
+    await api.video.completeAgentAsk({ requestId: '00000000-0000-4000-8000-000000000000', answer: 'A' })
+
+    expect(electronMock.ipcRenderer.invoke).toHaveBeenNthCalledWith(1, IPC_CHANNELS.videoAgentAskStart, input)
+    expect(electronMock.ipcRenderer.invoke).toHaveBeenNthCalledWith(2, IPC_CHANNELS.videoAgentAskComplete, { requestId: '00000000-0000-4000-8000-000000000000', answer: 'A' })
+  })
+})
