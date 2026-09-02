@@ -291,3 +291,52 @@ describe('ConfigStore Zotero audit metadata', () => {
     expect((await store.getZoteroSettings()).updatedAt).toBe(settings.updatedAt)
   })
 })
+
+describe('ConfigStore onboarding v3', () => {
+  it('shows onboarding for fresh installs and old completed versions', async () => {
+    const { store, configPath } = await makeStore()
+
+    await expect(store.getOnboardingStatus()).resolves.toMatchObject({ completed: false, version: 0, isUpdate: false })
+
+    await writeFile(configPath, JSON.stringify({
+      onboardingCompleted: true,
+      onboardingVersion: 2,
+      ai: { baseUrl: 'https://api.openai.com/v1/responses', model: 'gpt-test' },
+      zotero: { userId: '' }
+    }), 'utf8')
+
+    await expect(store.getOnboardingStatus()).resolves.toMatchObject({ completed: false, version: 2, isUpdate: true })
+  })
+
+  it('keeps v3 completed users from seeing onboarding again', async () => {
+    const { store, configPath } = await makeStore()
+    await writeFile(configPath, JSON.stringify({
+      onboardingCompleted: true,
+      onboardingVersion: 3,
+      ai: { baseUrl: 'https://api.openai.com/v1/responses', model: 'gpt-test' },
+      zotero: { userId: '' }
+    }), 'utf8')
+
+    await expect(store.getOnboardingStatus()).resolves.toMatchObject({ completed: true, version: 3, isUpdate: false })
+  })
+
+  it('complete stores v3 without resetting workspace or user preferences', async () => {
+    const { store, configPath } = await makeStore()
+    await writeFile(configPath, JSON.stringify({
+      workspacePath: 'D:\\KnowexWorkspace',
+      onboardingCompleted: true,
+      onboardingVersion: 2,
+      app: { captureShortcut: 'Alt+Shift+S', cleanupTempOnExit: false, zoteroAutoSync: false, confirmAnnotationDelete: false },
+      ai: { baseUrl: 'https://api.openai.com/v1/responses', model: 'gpt-test' },
+      zotero: { userId: '' }
+    }), 'utf8')
+
+    await expect(store.completeOnboarding()).resolves.toMatchObject({ completed: true, version: 3, isUpdate: false })
+
+    const persisted = JSON.parse(await readFile(configPath, 'utf8'))
+    expect(persisted.onboardingVersion).toBe(3)
+    expect(persisted.workspacePath).toBe('D:\\KnowexWorkspace')
+    expect(persisted.app.captureShortcut).toBe('Alt+Shift+S')
+    await expect(store.getOnboardingStatus()).resolves.toMatchObject({ completed: true, version: 3 })
+  })
+})

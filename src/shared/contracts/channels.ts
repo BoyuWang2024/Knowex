@@ -86,6 +86,8 @@ export const IPC_CHANNELS = {
   zoteroExport: 'zotero:export',
   onboardingGet: 'onboarding:get',
   onboardingComplete: 'onboarding:complete',
+  helpGetUserGuide: 'help:get-user-guide',
+  helpShowAbout: 'help:show-about',
   languageGet: 'language:get',
   languageSet: 'language:set',
   languageChanged: 'language:changed',

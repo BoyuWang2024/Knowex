@@ -15,7 +15,7 @@ const labels = {
     view: '窗口', reload: '重新加载', devtools: '开发者工具', actualSize: '实际大小', zoomIn: '放大', zoomOut: '缩小', fullscreen: '全屏', left: '文献面板', right: '批注记录面板',
     go: '前往', previous: '上一页', next: '下一页',
     tools: '工具', capture: '框选区域', highlight: '文字高亮', note: '插入页面标签', memory: '记忆中心…', trash: '批注回收站…', storagePaths: '本地文件路径…', settings: '设置…', language: '语言', chinese: '简体中文', english: 'English',
-    help: '帮助', gettingStarted: '新手使用指南', devHelp: '如何使用开发者工具', about: '关于 Knowex', aboutMessage: '本地优先的科研文献阅读器\n版本 '
+    help: '帮助', userGuide: '用户指南', gettingStarted: '新手使用指南', devHelp: '如何使用开发者工具', about: '关于 Knowex', aboutMessage: '本地优先的科研文献阅读器\n版本 '
   },
   'en-US': {
     file: 'File', open: 'Open File…', zotero: 'Open from Zotero…', workspace: 'Choose Workspace…', close: 'Close Window', quit: 'Quit Knowex',
@@ -23,7 +23,7 @@ const labels = {
     view: 'Window', reload: 'Reload', devtools: 'Developer Tools', actualSize: 'Actual Size', zoomIn: 'Zoom In', zoomOut: 'Zoom Out', fullscreen: 'Full Screen', left: 'Documents Panel', right: 'Annotations Panel',
     go: 'Go', previous: 'Previous Page', next: 'Next Page',
     tools: 'Tools', capture: 'Capture Region', highlight: 'Highlight Text', note: 'Add Page Note', memory: 'Memory Center…', trash: 'Annotation Trash…', storagePaths: 'Local File Paths…', settings: 'Settings…', language: 'Language', chinese: '简体中文', english: 'English',
-    help: 'Help', gettingStarted: 'Getting Started', devHelp: 'Using Developer Tools', about: 'About Knowex', aboutMessage: 'Local-first research document reader\nVersion '
+    help: 'Help', userGuide: 'User Guide', gettingStarted: 'Getting Started', devHelp: 'Using Developer Tools', about: 'About Knowex', aboutMessage: 'Local-first research document reader\nVersion '
   }
 } as const
 
@@ -95,6 +95,7 @@ export function installApplicationMenu({ window, language, onLanguageChange }: M
     {
       label: t.help,
       submenu: [
+        { label: t.userGuide, click: () => send('show-user-guide') },
         { label: t.gettingStarted, click: () => send('show-onboarding') },
         { label: t.devHelp, click: () => void dialog.showMessageBox(window, { type: 'info', title: t.devHelp, message: language === 'zh-CN' ? '查看 → 开发者工具' : 'View → Developer Tools', detail: language === 'zh-CN' ? '推荐在 npm run dev 模式下使用。\n\nConsole：查看界面报错和日志\nElements：检查布局和 CSS\nSources：设置断点并单步调试\nNetwork：查看渲染进程请求\n\n文件系统、Zotero 和模型请求在 Electron 主进程执行，其错误请查看运行 npm run dev 的终端。' : 'Use Developer Tools while running npm run dev.\n\nConsole: renderer errors and logs\nElements: layout and CSS\nSources: breakpoints and step debugging\nNetwork: renderer requests\n\nFile-system, Zotero, and model requests run in Electron main; inspect the npm run dev terminal for those errors.' }) },
         { type: 'separator' },

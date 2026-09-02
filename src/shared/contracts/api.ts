@@ -39,6 +39,7 @@ import type { CorrectMemoryInput, ForgetMemoryInput, GetMemoryFactInput, MemoryA
 import type { AskAIInput, AskAIResult, CancelAIRequestInput, DeleteAIConnectionInput, DetectLocalToolsInput, DiscoverAIModelsInput, SaveAIConnectionInput, SaveAISettingsInput, SetActiveAIConnectionInput, TestAIConnectionInput, TestLocalToolInput, VerifyAIImageCapabilityInput, VerifyAITextCapabilityInput } from './schemas/ai'
 import type { CreateMarkupInput, CreateRegionInput, UpdateRegionInput } from './schemas/annotation'
 import type { GetExaContentInput, OpenExaSourceInput, SaveExaSettingsInput, SearchExaInput } from './schemas/exa'
+import type { GetUserGuideInput } from './schemas/help'
 import type { SaveZoteroSettingsInput } from './schemas/zotero'
 import type { SaveAppSettingsInput } from './schemas/settings'
 import type { AskVideoInput, CaptureVideoFrameInput, ImportTranscriptInput, OpenVideoInput, UpdateVideoKnowledgeInput, UpdateVideoPositionInput } from './schemas/video'
@@ -150,6 +151,10 @@ export interface KnowexApi {
   onboarding: {
     get(): Promise<OnboardingStatus>
     complete(): Promise<OnboardingStatus>
+  }
+  help: {
+    getUserGuide(language: GetUserGuideInput['language']): Promise<string>
+    showAbout(): Promise<void>
   }
   language: {
     get(): Promise<AppLanguage>

@@ -14,3 +14,4 @@ export type MenuCommand =
   | 'show-trash'
   | 'show-memory-center'
   | 'show-onboarding'
+  | 'show-user-guide'

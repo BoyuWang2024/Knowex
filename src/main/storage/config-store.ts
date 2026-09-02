@@ -80,7 +80,7 @@ const DEFAULT_APP: AppSettingsPublic = {
   confirmAnnotationDelete: true
 }
 
-const CURRENT_ONBOARDING_VERSION = 2
+const CURRENT_ONBOARDING_VERSION = 3
 
 export class ConfigStore {
   private get configPath(): string {

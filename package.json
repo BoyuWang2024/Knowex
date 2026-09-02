@@ -56,6 +56,12 @@
       "resources/**/*",
       "package.json"
     ],
+    "extraResources": [
+      {
+        "from": "resources/user-guide",
+        "to": "resources/user-guide"
+      }
+    ],
     "asarUnpack": [
       "node_modules/@electric-sql/pglite/**/*"
     ],

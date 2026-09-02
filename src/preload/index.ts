@@ -119,6 +119,10 @@ const api: KnowexApi = {
     get: () => ipcRenderer.invoke(IPC_CHANNELS.onboardingGet),
     complete: () => ipcRenderer.invoke(IPC_CHANNELS.onboardingComplete)
   },
+  help: {
+    getUserGuide: (language) => ipcRenderer.invoke(IPC_CHANNELS.helpGetUserGuide, { language }),
+    showAbout: () => ipcRenderer.invoke(IPC_CHANNELS.helpShowAbout)
+  },
   language: {
     get: () => ipcRenderer.invoke(IPC_CHANNELS.languageGet),
     set: (language) => ipcRenderer.invoke(IPC_CHANNELS.languageSet, language),

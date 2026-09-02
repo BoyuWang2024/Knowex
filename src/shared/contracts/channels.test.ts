@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { IPC_CHANNELS } from './channels'
 
+describe('IPC channel registry', () => {
+  it('does not contain duplicate channel strings', () => {
+    const channels = Object.values(IPC_CHANNELS)
+
+    expect(new Set(channels).size).toBe(channels.length)
+  })
+})
+
 describe('AI IPC channels', () => {
   it('does not expose a renderer channel for reading keys, secrets, or raw config', () => {
     const aiChannels = Object.values(IPC_CHANNELS).filter((channel) => channel.startsWith('ai:'))
@@ -38,5 +46,14 @@ describe('Memory IPC channels', () => {
     expect(memoryChannels).toContain('memory:remember')
     expect(memoryChannels).toContain('memory:diagnostics')
     expect(memoryChannels.join(' ')).not.toMatch(/key|secret|credential|raw-config|db-query|file-read|file-write|absolute-path/i)
+  })
+})
+
+describe('Help IPC channels', () => {
+  it('exposes bundled help actions without filesystem path channels', () => {
+    const helpChannels = Object.values(IPC_CHANNELS).filter((channel) => channel.startsWith('help:'))
+
+    expect(helpChannels).toEqual(['help:get-user-guide', 'help:show-about'])
+    expect(helpChannels.join(' ')).not.toMatch(/path|file|read|write|workspace/i)
   })
 })

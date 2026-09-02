@@ -11,7 +11,7 @@ import { ZoteroDialog } from '../features/library/ZoteroDialog'
 import { ZoteroSyncDialog } from '../features/library/ZoteroSyncDialog'
 import { OnboardingDialog } from '../features/onboarding/OnboardingDialog'
 import { PdfReader } from '../features/reader/PdfReader'
-import { SettingsDialog } from '../features/settings/SettingsDialog'
+import { SettingsDialog, type SettingsSection } from '../features/settings/SettingsDialog'
 import { StoragePathsDialog } from '../features/workspace/StoragePathsDialog'
 import { TrashDialog } from '../features/workspace/TrashDialog'
 import { ExaResearchDialog } from '../features/exa/ExaResearchDialog'
@@ -42,7 +42,7 @@ export function App(): React.JSX.Element {
   const [leftOpen, setLeftOpen] = useState(true)
   const [rightOpen, setRightOpen] = useState(true)
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const [settingsSection, setSettingsSection] = useState<'general' | 'ai' | 'exa' | 'memory' | 'zotero'>('general')
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>('general')
   const [exaOpen, setExaOpen] = useState(false)
   const [memoryOpen, setMemoryOpen] = useState(false)
   const [contentMode, setContentMode] = useState<ContentMode>('documents')
@@ -50,7 +50,6 @@ export function App(): React.JSX.Element {
   const [storagePathsOpen, setStoragePathsOpen] = useState(false)
   const [trashDialogOpen, setTrashDialogOpen] = useState(false)
   const [onboardingOpen, setOnboardingOpen] = useState(false)
-  const [onboardingIsUpdate, setOnboardingIsUpdate] = useState(false)
   const [transientImages, setTransientImages] = useState<TransientChatImage[]>([])
   const [deleteCandidate, setDeleteCandidate] = useState<RegionRecord>()
   const [aiSettings, setAISettings] = useState(DEFAULT_AI)
@@ -99,7 +98,6 @@ export function App(): React.JSX.Element {
       setProviderPresets(presets)
       setZoteroWebSettings(zoteroSettings)
       setAppSettings(preferences)
-      setOnboardingIsUpdate(onboarding.isUpdate)
       setOnboardingOpen(!onboarding.completed)
     }).catch(showError)
   }, [])
@@ -185,6 +183,7 @@ export function App(): React.JSX.Element {
     if (command === 'show-memory-center') setMemoryOpen(true)
     if (command === 'settings') openSettings()
     if (command === 'show-onboarding') setOnboardingOpen(true)
+    if (command === 'show-user-guide') openSettings('help')
     if (command === 'previous-page' && contentMode === 'documents') session.setPage((value) => Math.max(1, value - 1))
     if (command === 'next-page' && contentMode === 'documents') session.setPage((value) => Math.min(session.totalPages, value + 1))
     if (command === 'toggle-left-sidebar') setLeftOpen((value) => !value)
@@ -281,14 +280,14 @@ export function App(): React.JSX.Element {
 
       {notice && <div className={`toast ${notice.kind}`}>{notice.kind === 'error' ? <TriangleAlert size={17} /> : <CheckCircle2 size={17} />}{notice.text}</div>}
       <ZoteroSyncDialog attachment={zotero.pendingAttachment} webConfigured={zotero.webConfigured} loading={zotero.loading} initialOptions={zotero.pendingOptions} preferenceScope={zotero.preferenceScope} onCancel={() => zotero.setPendingAttachment(undefined)} onConfigure={() => openSettings('zotero')} onConfirm={(options) => { setContentMode('documents'); void zotero.open(options) }} />
-      <SettingsDialog open={settingsOpen} initialSection={settingsSection} settings={aiSettings} providerPresets={providerPresets} memorySettings={memory.settings} zoteroSettings={zoteroWebSettings} appSettings={appSettings} onClose={() => setSettingsOpen(false)} onAISettingsChanged={(next) => { setAISettings(next); flash('success', t('notice.settingsSaved')) }} onMemorySettingsChanged={() => { void memory.refresh(); flash('success', t('notice.settingsSaved')) }} onError={showError} onSaveApp={async (input) => { try { setAppSettings(await window.knowex.preferences.save(input)) } catch (error) { showError(error); throw error } }} onSaveZotero={async (input) => { try { setZoteroWebSettings(await window.knowex.zotero.saveSettings(input)) } catch (error) { showError(error); throw error } }} />
+      <SettingsDialog open={settingsOpen} initialSection={settingsSection} settings={aiSettings} providerPresets={providerPresets} memorySettings={memory.settings} zoteroSettings={zoteroWebSettings} appSettings={appSettings} onClose={() => setSettingsOpen(false)} onAISettingsChanged={(next) => { setAISettings(next); flash('success', t('notice.settingsSaved')) }} onMemorySettingsChanged={() => { void memory.refresh(); flash('success', t('notice.settingsSaved')) }} onShowGettingStarted={() => { setSettingsOpen(false); setOnboardingOpen(true) }} onError={showError} onSaveApp={async (input) => { try { setAppSettings(await window.knowex.preferences.save(input)) } catch (error) { showError(error); throw error } }} onSaveZotero={async (input) => { try { setZoteroWebSettings(await window.knowex.zotero.saveSettings(input)) } catch (error) { showError(error); throw error } }} />
       <MemoryCenterDialog open={memoryOpen} memory={memory} documentId={session.current?.document.id} onClose={() => setMemoryOpen(false)} />
       <ExaResearchDialog open={exaOpen} initialContext={exaInitialContext} initialInstruction={exaInitialInstruction} documentTitle={session.current?.document.title} onClose={() => setExaOpen(false)} onConfigure={() => { setExaOpen(false); openSettings('exa') }} />
       <StoragePathsDialog open={storagePathsOpen} documentId={session.current?.document.id} onClose={() => setStoragePathsOpen(false)} onError={showError} />
       <TrashDialog open={trashDialogOpen} documents={session.documents} onClose={() => setTrashDialogOpen(false)} onChanged={async (documentId) => { if (session.current?.document.id === documentId) await session.refreshRegions() }} onError={showError} />
       <DeleteAnnotationDialog open={Boolean(deleteCandidate)} busy={session.busy} onCancel={() => setDeleteCandidate(undefined)} onConfirm={confirmDelete} />
       <ZoteroDialog open={zotero.dialogOpen} loading={zotero.loading} status={zotero.status} attachments={zotero.attachments} error={zotero.error} onClose={() => zotero.setDialogOpen(false)} onRefresh={() => void zotero.load()} onOpen={(attachment) => { setContentMode('documents'); void zotero.prepare(attachment) }} onConfigure={(attachment) => void zotero.configure(attachment)} />
-      <OnboardingDialog open={onboardingOpen} workspaceReady={session.workspace.ready} captureShortcut={appSettings.captureShortcut} isUpdate={onboardingIsUpdate} onChooseWorkspace={() => void session.chooseWorkspace()} onSaveShortcut={async (captureShortcut) => { const saved = await window.knowex.preferences.save({ ...appSettings, captureShortcut }); setAppSettings(saved) }} onFinish={() => void finishOnboarding()} />
+      <OnboardingDialog open={onboardingOpen} workspaceReady={session.workspace.ready} onChooseWorkspace={() => void session.chooseWorkspace()} onOpenDocument={openLocalOrChooseWorkspace} onOpenZotero={showZoteroInDocuments} onOpenVideo={() => setContentMode('video')} onOpenUserGuide={() => openSettings('help')} onFinish={finishOnboarding} />
     </div>
   )
 }
