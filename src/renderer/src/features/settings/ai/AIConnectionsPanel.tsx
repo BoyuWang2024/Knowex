@@ -1,6 +1,8 @@
-/** Lists cloud and local AI connections while delegating editing, testing, and deletion to focused components. */
+/** Lists cloud and local AI connections while delegating editing, testing, and
+ * deletion to focused components. Only one mutation/text test may be in flight;
+ * optional local discovery never locks the connection editor. */
 import { Plus, RefreshCcw, ShieldCheck, Terminal } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { AIConnectionPublic, AIConnectionTestPublic, AIProviderPresetPublic, AISettingsPublic, LocalToolDetectionPublic } from '@shared/domain/models'
 import type { SaveAIConnectionInput, TestAIConnectionInput } from '@shared/contracts/ipc'
 import { useI18n } from '../../../i18n/I18nProvider'
@@ -59,6 +61,7 @@ export function AIConnectionsPanel({ settings, presets, onSettingsChanged, onErr
   const [editing, setEditing] = useState<EditorState>()
   const [deleting, setDeleting] = useState<AIConnectionPublic>()
   const [busy, setBusy] = useState(false)
+  const operationPending = useRef(false)
   const [detecting, setDetecting] = useState(false)
   const [testResult, setTestResult] = useState<AIConnectionTestPublic>()
   const [localDetections, setLocalDetections] = useState<LocalToolDetectionPublic[]>([])
@@ -70,27 +73,21 @@ export function AIConnectionsPanel({ settings, presets, onSettingsChanged, onErr
   }, [])
 
   const run = async (operation: () => Promise<void>): Promise<void> => {
+    // React state alone cannot reject two clicks in the same event task.
+    if (operationPending.current) return
+    operationPending.current = true
     setBusy(true)
     try { await operation() }
     catch (error) { onError(error) }
-    finally { setBusy(false) }
+    finally { operationPending.current = false; setBusy(false) }
   }
 
-  const testConnection = async (input: TestAIConnectionInput): Promise<AIConnectionTestPublic | undefined> => {
-    setBusy(true)
-    try {
-      const result = await window.knowex.ai.testConnection(input)
-      setTestResult(result)
-      const refreshed = await window.knowex.ai.getSettings()
-      onSettingsChanged(refreshed)
-      return result
-    } catch (error) {
-      onError(error)
-      return undefined
-    } finally {
-      setBusy(false)
-    }
-  }
+  const testConnection = (input: TestAIConnectionInput): Promise<void> => run(async () => {
+    const result = await window.knowex.ai.testConnection(input)
+    setTestResult(result)
+    const refreshed = await window.knowex.ai.getSettings()
+    onSettingsChanged(refreshed)
+  })
 
   const detectLocalTools = async (): Promise<void> => {
     setDetecting(true)

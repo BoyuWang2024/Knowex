@@ -1,5 +1,6 @@
 /** Disposable child-process checks for argument safety and owned lifecycle.
- * Inject a pure environment to keep OS proxy discovery out of timing tests. */
+ * Inject a pure environment to keep OS proxy discovery out of timing tests.
+ * Real filesystem preparation must fit inside the owned-child timeout fixture. */
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -86,7 +87,9 @@ describe('NodeLocalProcessRuntime', () => {
   it('reports timeout and cancellation with bounded cleanup', async () => {
     const { dir, script } = await makeScript('setTimeout(() => {}, 10000)')
     const runtime = new NodeLocalProcessRuntime(createSafeProcessEnv)
-    const timed = await runtime.spawn(process.execPath, [script], { cwd: dir, timeoutMs: 20 })
+    // The deadline includes stat/mkdir before spawn. A 20ms whole-operation
+    // budget can expire there under suite load and never exercise child cleanup.
+    const timed = await runtime.spawn(process.execPath, [script], { cwd: dir, timeoutMs: 1_000 })
     await expect(timed.wait()).resolves.toMatchObject({ timedOut: true })
 
     const controller = new AbortController()

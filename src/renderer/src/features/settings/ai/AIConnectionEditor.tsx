@@ -1,6 +1,7 @@
 /** Edits one cloud or CLI connection without exposing stored secrets. Submit
  * payloads must match the transport-specific IPC contract; drafts stay local.
- * Network receipts belong to the tested draft and never override later edits. */
+ * Network receipts belong to the tested draft and never override later edits.
+ * Save/text-test waits lock fields so closing on save cannot discard new edits. */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { AIConnectionPublic, AIConnectionTestPublic, AIModelDiscovery, AIModelPublic, AIProviderPresetPublic, AICapabilities, AIEndpointMode, AIProvider, AITransport, CapabilityVerificationPublic, ModelDiscoveryResult } from '@shared/domain/models'
 import type { DiscoverAIModelsInput, SaveAIConnectionInput, TestAIConnectionInput } from '@shared/contracts/ipc'
@@ -329,7 +330,7 @@ export function AIConnectionEditor({ mode, connection, draft, presets, busy, tes
   }
 
   return (
-    <div className="ai-editor">
+    <fieldset className="ai-editor" disabled={busy} aria-busy={busy} aria-label={editorTitle(mode, providerLabel, language)}>
       <div className="ai-editor-header">
         <h3>{editorTitle(mode, providerLabel, language)}</h3>
         <p>{language === 'en-US' ? preset.helpText.enUS : preset.helpText.zhCN}</p>
@@ -452,7 +453,7 @@ export function AIConnectionEditor({ mode, connection, draft, presets, busy, tes
         <button type="button" className="button" disabled={busy || discovering || verifyingImage || !canSubmit} onClick={() => onTest(input() as TestAIConnectionInput)}>{text.test}</button>
         <button type="button" className="button primary" disabled={busy || discovering || verifyingImage || !canSubmit} onClick={() => onSave(input())}>{text.save}</button>
       </div>
-    </div>
+    </fieldset>
   )
 }
 

@@ -1,4 +1,5 @@
-/* Dialog and modal feature styling; Exa rules are scoped under exa-* to keep the module isolated. */
+/* Dialog and modal feature styling; Exa rules stay under exa-* for isolation.
+ * Editor fieldsets retain the original layout while applying native busy locks. */
 .dialog-backdrop { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; padding: 30px; background: rgba(30, 34, 31, .42); backdrop-filter: blur(3px); }
 .dialog { width: min(760px, 100%); max-height: 86vh; padding: 20px; overflow: auto; border: 1px solid #d2d0c8; border-radius: 14px; background: var(--surface); box-shadow: 0 22px 60px rgba(20, 24, 21, .24); }
 .dialog-header { display: flex; align-items: flex-start; justify-content: space-between; margin-bottom: 18px; }
@@ -107,7 +108,7 @@
 .ai-local-tool-row { display: grid; grid-template-columns: 120px minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 8px; border-radius: 7px; background: var(--surface-2); }
 .ai-local-tool-row span { font-size: var(--text-secondary); font-weight: 700; }
 .ai-local-tool-row small { overflow: hidden; color: var(--muted); font-size: var(--text-meta); text-overflow: ellipsis; white-space: nowrap; }
-.ai-editor { padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.ai-editor { min-inline-size: 0; margin: 0; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
 .ai-capabilities { display: flex; gap: 10px; margin-top: 8px; }
 .ai-inline-fields { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; }
 .ai-inline-action { margin-top: 8px; }

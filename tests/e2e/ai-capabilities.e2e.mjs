@@ -1,6 +1,7 @@
 /** Real settings form and persistence with delayed synthetic capability IPC.
  * No provider receives a key; receipts must belong to the current draft. */
 import { test, expect, finishOnboarding } from './fixtures.mjs'
+import { textContrasts } from './visual-checks.mjs'
 
 async function prepare({ app, page }) {
   await finishOnboarding(page)
@@ -83,5 +84,55 @@ test('model discovery preserves newer key and model drafts and closing invalidat
   await expect(model).toHaveValue('model-a')
   await expect(editor.locator('.ai-verification-panel')).toContainText('Image: not tested')
   await expect(editor.locator('input[type="password"]')).toHaveValue('')
+  expect(knowex.errors).toEqual([])
+})
+
+test('save and text-test waits lock the submitted draft and failures restore editing', async ({ knowex }, testInfo) => {
+  const { app, page } = knowex
+  await prepare(knowex)
+  await app.evaluate(({ ipcMain }) => {
+    globalThis.capabilitySaves = []
+    globalThis.capabilityTests = []
+    ipcMain.removeHandler('ai:save-connection'); ipcMain.removeHandler('ai:test-connection')
+    ipcMain.handle('ai:save-connection', () => new Promise((_, reject) => globalThis.capabilitySaves.push(() => reject(new Error('Synthetic save failure')))))
+    ipcMain.handle('ai:test-connection', () => new Promise((_, reject) => globalThis.capabilityTests.push(() => reject(new Error('Synthetic test failure')))))
+  })
+  const editor = page.locator('.ai-editor'), model = editor.locator('input[list="ai-detected-models"]')
+  await model.fill('unsaved-model')
+  await editor.locator('input[type="password"]').fill('synthetic-unsaved-key')
+  await editor.getByRole('button', { name: '保存连接', exact: true }).evaluate(button => { button.click(); button.click() })
+  await expect.poll(() => app.evaluate(() => globalThis.capabilitySaves.length)).toBe(1)
+  await expect(editor).toHaveAttribute('aria-busy', 'true')
+  await expect(model).toBeDisabled()
+  await expect(editor.locator('input[type="password"]')).toBeDisabled()
+  await expect(editor.getByRole('button', { name: '测试连接', exact: true })).toBeDisabled()
+  await app.evaluate(() => globalThis.capabilitySaves[0]())
+  await expect(model).toBeEnabled()
+  await expect(model).toHaveValue('unsaved-model')
+  await expect(editor.locator('input[type="password"]')).toHaveValue('synthetic-unsaved-key')
+  await editor.getByRole('button', { name: '保存连接', exact: true }).click()
+  await expect.poll(() => app.evaluate(() => globalThis.capabilitySaves.length)).toBe(2)
+  await app.evaluate(() => globalThis.capabilitySaves[1]())
+  await expect(model).toBeEnabled()
+  await page.evaluate(() => window.knowex.language.set('en-US'))
+  await editor.getByRole('button', { name: 'Test connection', exact: true }).evaluate(button => { button.click(); button.click() })
+  await expect.poll(() => app.evaluate(() => globalThis.capabilityTests.length)).toBe(1)
+  await expect(model).toBeDisabled()
+  await app.evaluate(() => globalThis.capabilityTests[0]())
+  await expect(model).toBeEnabled()
+  await expect(model).toHaveValue('unsaved-model')
+  expect((await page.evaluate(() => window.knowex.ai.getSettings())).connections.find(item => item.id === 'capability-fixture').model).toBe('model-a')
+  await page.locator('.settings-nav-item').filter({ has: page.locator('strong', { hasText: 'Appearance' }) }).click()
+  await page.getByRole('combobox', { name: 'Theme', exact: true }).selectOption('dark')
+  await page.locator('.settings-pane-actions .primary').click()
+  await expect(page.locator('.settings-saved')).toBeVisible()
+  await page.locator('.settings-nav-item').filter({ has: page.locator('strong', { hasText: 'AI connections' }) }).click()
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setBounds({ width: 980, height: 680 }))
+  await expect(model).toHaveValue('unsaved-model')
+  expect(await editor.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true)
+  for (const sample of await textContrasts(editor, 'h3, label span, p, button:not(:disabled)')) expect.soft(sample.ratio, sample.label).toBeGreaterThanOrEqual(4.5)
+  await editor.getByRole('button', { name: 'Save connection', exact: true }).focus()
+  await expect(editor.getByRole('button', { name: 'Save connection', exact: true })).toBeFocused()
+  await page.screenshot({ path: testInfo.outputPath('ai-editor-dark-minimum.png') })
   expect(knowex.errors).toEqual([])
 })
