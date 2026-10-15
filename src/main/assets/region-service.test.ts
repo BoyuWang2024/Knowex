@@ -40,6 +40,44 @@ function record(): RegionRecord {
 function edit(annotation: string, tags = ['one', 'two']): UpdateRegionInput { return { regionId: 'note-1', title: 'Original', annotation, tags, conversation: [] } }
 
 describe('RegionService persistence', () => {
+  const imported = { key: 'EXTERN01', page: 1, title: 'Imported note', selectedText: 'Synthetic quote', annotation: 'Synthetic comment', tags: ['fixture'], color: 'yellow' as const, externalKind: 'note' }
+
+  it('deduplicates overlapping Zotero imports and duplicate items within the batch', async () => {
+    const { repository, service } = await fixture()
+    const counts = await Promise.all([service.importZotero('doc-1', [imported, imported]), service.importZotero('doc-1', [imported])])
+    expect(counts.reduce((sum, value) => sum + value, 0)).toBe(1)
+    expect(await repository.listRegions('doc-1')).toHaveLength(1)
+  })
+
+  it('does not recreate an imported note that is already in Trash', async () => {
+    const { repository, service } = await fixture()
+    await service.importZotero('doc-1', [imported])
+    await repository.trashRegion((await repository.listRegions('doc-1'))[0].note.id)
+    await expect(service.importZotero('doc-1', [imported])).resolves.toBe(0)
+    expect(await repository.listRegions('doc-1')).toEqual([])
+    expect(await repository.listTrash('doc-1')).toHaveLength(1)
+  })
+
+  it('retries the note projection without duplicating imports or losing the committed Memory signal', async () => {
+    const { repository, service, notes, signals } = await fixture()
+    const sync = vi.spyOn(notes, 'sync').mockRejectedValueOnce(new Error('projection locked'))
+    await expect(service.importZotero('doc-1', [imported])).rejects.toThrow('projection locked')
+    expect(signals.publishZoteroImports).toHaveBeenCalledTimes(1)
+    await expect(service.importZotero('doc-1', [imported])).resolves.toBe(0)
+    expect(sync).toHaveBeenCalledTimes(2)
+    expect(signals.publishZoteroImports).toHaveBeenCalledTimes(1)
+    expect(await repository.listRegions('doc-1')).toHaveLength(1)
+  })
+
+  it('rejects old-workspace and orphan imports before storing any records', async () => {
+    const { a, b, repository, service, select } = await fixture()
+    select(b)
+    await expect(service.importZotero('doc-1', [imported], a)).rejects.toThrow(/workspace changed/i)
+    expect(await repository.listRegions('doc-1')).toEqual([])
+    await expect(service.importZotero('missing-document', [imported], b)).rejects.toThrow(/document/i)
+    expect(await repository.listRegions('missing-document')).toEqual([])
+  })
+
   it('keeps a failed permanent cleanup retryable and prevents restoring a partially deleted snapshot', async () => {
     const { repository, service, assets, notes, a } = await fixture()
     const snapshot = { ...record(), asset: { ...record().asset, kind: 'snapshot' as const, relativePath: 'assets/regions/fixture.png' } }

@@ -79,9 +79,19 @@ export class WorkspaceRepository {
   }
 
   async upsertDocument(document: DocumentRecord, expectedWorkspacePath?: string): Promise<void> {
+    await this.editDocument(document.id, () => document, expectedWorkspacePath)
+  }
+
+  /** Merge import/open metadata with the latest index record so a delayed file
+   * read cannot discard an export receipt committed while it was pending. */
+  async editDocument(documentId: string, update: (current: Readonly<DocumentRecord> | undefined) => DocumentRecord, expectedWorkspacePath?: string): Promise<DocumentRecord> {
+    let updated!: DocumentRecord
     await this.mutate((index) => {
-      index.documents = [document, ...index.documents.filter((item) => item.id !== document.id)]
+      updated = update(index.documents.find(item => item.id === documentId))
+      if (updated.id !== documentId) throw new Error('Document identity cannot change during an edit.')
+      index.documents = [updated, ...index.documents.filter(item => item.id !== documentId)]
     }, expectedWorkspacePath)
+    return updated
   }
 
   async getDocument(documentId: string, pinnedPath?: string): Promise<DocumentRecord> {
@@ -138,6 +148,26 @@ export class WorkspaceRepository {
   async addRegions(regions: RegionRecord[], expectedWorkspacePath?: string): Promise<void> {
     if (!regions.length) return
     await this.mutate((index) => { index.regions.push(...regions) }, expectedWorkspacePath)
+  }
+
+  /** Deduplicate imported annotations under index ownership, including Trash:
+   * repeated attachment opens must not resurrect a deliberately removed note. */
+  async addZoteroRegions(documentId: string, records: RegionRecord[], expectedWorkspacePath: string): Promise<RegionRecord[]> {
+    const added: RegionRecord[] = []
+    await this.mutate(index => {
+      if (!index.documents.some(document => document.id === documentId)) throw new Error('This document is not present in the current workspace.')
+      const keys = new Set([...index.regions, ...index.trash.map(item => item.region)]
+        .filter(region => region.asset.anchor.documentId === documentId && region.asset.externalSource === 'zotero')
+        .map(region => region.asset.externalKey))
+      for (const record of records) {
+        if (record.asset.anchor.documentId !== documentId || record.asset.externalSource !== 'zotero' || !record.asset.externalKey) throw new Error('Invalid Zotero annotation association.')
+        if (keys.has(record.asset.externalKey)) continue
+        keys.add(record.asset.externalKey)
+        index.regions.push(record)
+        added.push(record)
+      }
+    }, expectedWorkspacePath)
+    return added
   }
 
   /** Merge by message ID inside the repository mutation queue; position writes

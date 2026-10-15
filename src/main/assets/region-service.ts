@@ -172,12 +172,11 @@ export class RegionService {
     return Promise.all((await this.repository.listRegions(documentId, workspacePath)).map((region) => this.withPreview(region, workspacePath)))
   }
 
-  async importZotero(documentId: string, items: ZoteroImportedRecord[]): Promise<number> {
+  async importZotero(documentId: string, items: ZoteroImportedRecord[], expectedWorkspacePath?: string): Promise<number> {
     const { workspacePath, workspaceId } = await this.repository.getWorkspaceIdentity()
-    const existing = await this.repository.listRegions(documentId, workspacePath)
-    const existingKeys = new Set(existing.map((region) => region.asset.externalKey).filter(Boolean))
+    if (expectedWorkspacePath && workspacePath !== expectedWorkspacePath) throw new Error('Workspace changed while importing Zotero notes. Retry in the current workspace.')
     const now = new Date().toISOString()
-    const records: RegionRecord[] = items.filter((item) => !existingKeys.has(item.key)).map((item, index) => {
+    const records: RegionRecord[] = items.map((item, index) => {
       const assetId = `Z-${item.key}`
       return {
         asset: {
@@ -208,12 +207,12 @@ export class RegionService {
         }
       }
     })
-    await this.repository.addRegions(records, workspacePath)
-    if (records.length) {
-      await this.syncDocument(documentId, workspacePath)
-      await this.memorySignals?.publishZoteroImports(records, workspaceId).catch(() => undefined)
-    }
-    return records.length
+    const added = await this.repository.addZoteroRegions(documentId, records, workspacePath)
+    // Memory observes committed records even if the secondary Markdown write
+    // fails. A retry always rebuilds Markdown, including a deduplicated batch.
+    if (added.length) await this.memorySignals?.publishZoteroImports(added, workspaceId).catch(() => undefined)
+    await this.syncDocument(documentId, workspacePath)
+    return added.length
   }
 
   private async withPreview(region: RegionRecord, workspacePath: string): Promise<RegionRecord> {

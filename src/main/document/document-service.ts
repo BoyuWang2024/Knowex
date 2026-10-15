@@ -7,6 +7,7 @@ import type { DocumentKind, DocumentRecord, OpenDocumentResult } from '../../sha
 import { WorkspaceRepository } from '../storage/workspace-repository'
 import { PresentationConverter } from './presentation-converter'
 import { ConfigStore } from '../storage/config-store'
+import { serializeFileOperation } from '../storage/file-operation-queue'
 
 export class DocumentService {
   constructor(
@@ -60,9 +61,11 @@ export class DocumentService {
     const workspacePath = await this.repository.ensureWorkspace()
     const document = await this.repository.getDocument(documentId, workspacePath)
     if (!document.sourcePath) throw new Error('The local copy for this document is unavailable. Open it from its source again.')
-    const reopened = { ...document, openedAt: new Date().toISOString() }
     const bytes = await this.readDocumentFile(document.sourcePath)
-    await this.repository.upsertDocument(reopened, workspacePath)
+    const reopened = await this.repository.editDocument(documentId, current => {
+      if (!current) throw new Error('This document is not present in the current workspace.')
+      return { ...current, openedAt: new Date().toISOString() }
+    }, workspacePath)
     return this.result(reopened, bytes, workspacePath)
   }
 
@@ -74,28 +77,32 @@ export class DocumentService {
     zoteroItemKey: string
     zoteroParentItemKey?: string
     collectionPath?: string[]
-  }): Promise<OpenDocumentResult> {
+  }, expectedWorkspacePath?: string): Promise<OpenDocumentResult> {
     const workspacePath = await this.repository.ensureWorkspace()
+    if (expectedWorkspacePath && workspacePath !== expectedWorkspacePath) throw new Error('Workspace changed while importing the document. Retry in the current workspace.')
     const id = stableDocumentId(options.identity)
-    const existing = await this.repository.getDocument(id, workspacePath).catch(() => undefined)
     const storedPath = join(workspacePath, '.knowex', 'imports', `${id}.pdf`)
-    const temporaryPath = `${storedPath}.tmp`
-    await copyFileToBuffer(options.bytes, temporaryPath, storedPath)
-    const document: DocumentRecord = {
-      id,
-      title: options.title || basename(options.filename, extname(options.filename)),
-      kind: 'pdf',
-      source: 'zotero',
-      sourcePath: storedPath,
-      sourceName: options.filename,
-      zoteroItemKey: options.zoteroItemKey,
-      zoteroParentItemKey: options.zoteroParentItemKey,
-      zoteroExportNoteKey: existing?.zoteroExportNoteKey,
-      collectionPath: options.collectionPath ?? existing?.collectionPath,
-      openedAt: new Date().toISOString()
-    }
-    await this.repository.upsertDocument(document, workspacePath)
-    return this.result(document, options.bytes, workspacePath)
+    // The attachment file and its index commit share one import queue. The
+    // repository independently merges current metadata under its index queue.
+    return serializeFileOperation(storedPath, async () => {
+      if (await this.repository.ensureWorkspace() !== workspacePath) throw new Error('Workspace changed while importing the document. Retry in the current workspace.')
+      await copyFileToBuffer(options.bytes, `${storedPath}.tmp`, storedPath)
+      const document = await this.repository.editDocument(id, existing => ({
+        ...existing,
+        id,
+        title: options.title || basename(options.filename, extname(options.filename)),
+        kind: 'pdf',
+        source: 'zotero',
+        sourcePath: storedPath,
+        sourceName: options.filename,
+        zoteroItemKey: options.zoteroItemKey,
+        zoteroParentItemKey: options.zoteroParentItemKey,
+        zoteroExportNoteKey: existing?.zoteroExportNoteKey,
+        collectionPath: options.collectionPath ?? existing?.collectionPath,
+        openedAt: new Date().toISOString()
+      }), workspacePath)
+      return this.result(document, options.bytes, workspacePath)
+    })
   }
 
   private async readDocumentFile(path: string): Promise<Uint8Array> {

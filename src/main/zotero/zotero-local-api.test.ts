@@ -1,9 +1,33 @@
+/** Synthetic local API replies and a disposable attachment verify diagnostics
+ * and workspace propagation without reading any user Zotero library. */
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { mkdtemp, writeFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import type { DocumentService } from '../document/document-service'
 import { ZoteroLocalApi } from './zotero-local-api'
 
 describe('Zotero Local API diagnostics', () => {
   afterEach(() => vi.unstubAllGlobals())
+
+  it('passes the workflow workspace through local metadata and attachment reads', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'knowex-zotero-local-'))
+    try {
+      const path = join(root, 'fixture.pdf')
+      await writeFile(path, 'Synthetic PDF')
+      vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => {
+        const url = String(input)
+        if (url.endsWith('/file/view/url')) return new Response(pathToFileURL(path).href)
+        if (url.endsWith('/collections')) return new Response('[]')
+        return new Response(JSON.stringify({ key: 'ATTACH01', data: { filename: 'fixture.pdf', title: 'Fixture' } }))
+      }))
+      const documents = { importBytes: vi.fn(async () => ({ workspacePath: 'workspace-a' })) }
+      const api = new ZoteroLocalApi(documents as unknown as DocumentService)
+      await expect(api.openAttachment('ATTACH01', 'workspace-a')).resolves.toMatchObject({ workspacePath: 'workspace-a' })
+      expect(documents.importBytes).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ zoteroItemKey: 'ATTACH01', bytes: new TextEncoder().encode('Synthetic PDF') }), 'workspace-a')
+    } finally { await rm(root, { recursive: true, force: true }) }
+  })
 
   it('explains HTTP 403 as a disabled local API', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('', { status: 403 })))

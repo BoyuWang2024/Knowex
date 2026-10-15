@@ -1,23 +1,26 @@
+/** Trusted Zotero entry points bind the entire open/import/export workflow to
+ * its starting workspace; adapters must not reselect it after asynchronous I/O. */
 import { z } from 'zod'
 import { saveZoteroSettingsInputSchema, saveZoteroSyncPreferenceInputSchema, zoteroOpenOptionsSchema } from '../../shared/contracts/ipc'
 import { IPC_CHANNELS } from '../../shared/contracts/channels'
 import type { AppServices } from '../app-services'
 import { registerTrustedHandler } from './trusted-ipc-sender'
 
-export function registerZoteroHandlers({ config, regions, zotero, zoteroWeb }: AppServices): void {
+export function registerZoteroHandlers({ config, repository, regions, zotero, zoteroWeb }: AppServices): void {
   registerTrustedHandler(IPC_CHANNELS.zoteroCheck, () => zotero.checkConnection())
   registerTrustedHandler(IPC_CHANNELS.zoteroList, () => zotero.listAttachments())
   registerTrustedHandler(IPC_CHANNELS.zoteroOpen, async (_, key: unknown, options: unknown) => {
     const attachmentKey = z.string().min(1).parse(key)
     const parsedOptions = zoteroOpenOptionsSchema.parse(options)
-    const result = await zotero.openAttachment(attachmentKey)
+    const workspacePath = await repository.ensureWorkspace()
+    const result = await zotero.openAttachment(attachmentKey, workspacePath)
     let importedCount = 0
     let exportedCount = 0
     if (parsedOptions.importAnnotations) {
       const imported = await zotero.listImportedRecords(attachmentKey, result.document.zoteroParentItemKey)
-      importedCount = await regions.importZotero(result.document.id, imported)
+      importedCount = await regions.importZotero(result.document.id, imported, workspacePath)
     }
-    if (parsedOptions.exportKnowex) exportedCount = await zoteroWeb.exportDocument(result.document.id)
+    if (parsedOptions.exportKnowex) exportedCount = await zoteroWeb.exportDocument(result.document.id, workspacePath)
     return { result, importedCount, exportedCount }
   })
   registerTrustedHandler(IPC_CHANNELS.zoteroSyncPreferenceGet, (_, key: unknown) => config.getZoteroSyncPreference(z.string().regex(/^[A-Z0-9]{8}$/i).parse(key)))

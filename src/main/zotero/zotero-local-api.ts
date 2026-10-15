@@ -1,3 +1,5 @@
+/** Reads Zotero's local API and passes the workflow's original workspace to
+ * DocumentService; network and file waits must never select a new destination. */
 import type { OpenDocumentResult, ZoteroAttachment, ZoteroConnectionStatus } from '../../shared/domain/models'
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
@@ -66,7 +68,7 @@ export class ZoteroLocalApi {
     }).filter((item) => item.key).sort((a, b) => a.title.localeCompare(b.title))
   }
 
-  async openAttachment(key: string): Promise<OpenDocumentResult> {
+  async openAttachment(key: string, workspacePath: string): Promise<OpenDocumentResult> {
     if (!/^[A-Z0-9]{8}$/i.test(key)) throw new Error('Invalid Zotero attachment key.')
     const item = await this.client.getJson<ZoteroItem>(`${ZOTERO_API}/users/0/items/${key}`)
     const itemData = item.data ?? {}
@@ -87,7 +89,7 @@ export class ZoteroLocalApi {
       zoteroItemKey: key,
       zoteroParentItemKey: itemData.parentItem || undefined,
       collectionPath: collectionPaths(parent?.data?.collections ?? itemData.collections ?? [], collections)[0]
-    })
+    }, workspacePath)
   }
 
   async listImportedRecords(attachmentKey: string, parentItemKey?: string): Promise<ZoteroImportedRecord[]> {
