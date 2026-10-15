@@ -1,190 +1,131 @@
 # Knowex User Guide
 
-## 1. Welcome to Knowex
+Knowex brings documents, screenshots, notes and questions into one reading workspace. Start with a local file, then configure AI, OCR, research search or Memory when needed. Reading PDFs and saving local notes do not require an AI account.
 
-Knowex is a local-first research reading workspace. You can read papers and videos, save Evidence, keep Markdown notes, and optionally use AI, Exa, Zotero, and Memory when they help.
+## Save your first note
 
-You can read local PDFs and write local notes without configuring any cloud service.
+1. Choose a dedicated local workspace for Knowex records. It can be separate from your source documents.
+2. Select **Open File** for a PDF, or **Add folders** in the Library to keep several directories available. PPT/PPTX reading requires LibreOffice and uses a static PDF conversion.
+3. Select text for a highlight or underline. For a figure, choose **Capture Region**, draw a selection and save it.
+4. Open **Notes** and enter a title, annotation and tags. Changes save automatically; switching documents waits for the current note draft to save.
+5. Configure an AI connection and open **Ask** to discuss that evidence. **Excerpt to note** adds an answer to the note while retaining the conversation.
 
-## 2. 5-Minute Quick Start
+The header combines **File, Window, Tools and Help** with Read / watch, Notes, Ask and Search. Reopen this guide through **Help → User Guide**, or choose **Help → Getting Started** for the five-step introduction.
 
-1. Choose a Workspace. This is the local folder where Knowex stores notes, Evidence images, Memory files, and its local index.
-2. Open a document. Use Open File for PDF, PPT, or PPTX, or open a downloaded PDF attachment from Zotero Desktop.
-3. Create Evidence. Select text, highlight or underline it, capture a page region, or add a page label.
-4. Add a note. Give the Evidence a title, comment, tags, or study note in the right panel.
-5. Continue your research. Ask AI about the current Evidence, search Exa for outside sources, or Remember important facts when Memory is enabled.
+## Library, tabs and reading positions
 
-The core loop is:
+The Library contains Zotero, local folders and recent documents. **Add folders** accepts multiple directories. Expand one to browse PDF/PPT/PPTX files. Refresh rereads its contents; removing a folder link leaves files and saved notes intact.
 
-```text
-Open content
--> capture Evidence
--> add a note
--> Ask AI / Search Exa / Remember
-```
+Each document opens in a tab. Switching restores its page, zoom, selected note and workspace view. Closing a tab does not delete records: reopen it from Recents. Each workspace restores its own tab list; closing every tab leaves an empty reader on the next launch.
 
-## 3. Workspace and Local Data
+- With a tab focused, Left/Right, Home and End select tabs; Delete closes one.
+- **Ctrl+Tab / Ctrl+Shift+Tab** switch documents, **Ctrl+W** closes the current tab and **Ctrl+Shift+W** closes the app window.
+- Manual zoom and automatic fit modes are saved per document. Use **Ctrl+mouse wheel** to zoom; ordinary scrolling moves through pages.
+- Reader navigation contains thumbnails, available outlines, document search and annotations. Reading appearance contains paged/continuous reading, page themes and split views.
+- Set the application theme in **Settings → Appearance**. The PDF page theme is a separate preference.
 
-The Workspace is a folder you choose and control. Knowex does not modify the source PDF. It saves its own research data beside it in the Workspace.
+Folders load one level at a time, up to 1,000 entries per level. Add a subfolder directly for very large or deep collections. The tree does not follow symbolic links or junctions. If a file moves, open its new location; earlier notes remain in the workspace.
 
-Typical Workspace contents:
+## Evidence, screenshots and notes
 
-- `notes/`: Markdown notes generated from document annotations and video records.
-- `assets/`: saved Evidence images, including page region captures and video captures.
-- `memory/`: Workspace-level Memory Markdown when Memory is enabled.
-- `.knowex/`: local index, temporary capture files, workspace identity, and Trash metadata.
+A capture stays anchored to the document when you open Notes, resize panes or zoom. Escape or Cancel clears an unsaved selection. After saving, a small camera marker opens its note without covering the page with a large rectangle.
 
-Markdown and images are the portable records. Local indexes are derived support data and can be rebuilt by the app.
+Text selections become highlights or underlines. Page notes hold ideas without a text selection. Records can contain the page, source text or image, title, annotation, color, tags and conversation. Note search covers the current document's titles, annotations, tags and source text.
 
-## 4. Reading Documents
+Click a screenshot preview to enlarge it; Escape closes it. System screenshots can be attached to the current document's conversation and stay with that document when switching tabs. Unsent questions survive tab switches during the current app session; put anything needed after exiting into a saved note.
 
-Knowex supports local PDFs. PPT and PPTX files can be converted for reading before they are opened in the document reader.
+Deleted annotations first enter Trash. Use **Tools → Annotation Trash** to restore them; permanent deletion is separate. Closing a tab does not move notes to Trash.
 
-Reader tools include:
+## Configure AI: an API or existing Codex CLI
 
-- paged and continuous scrolling;
-- zoom in, zoom out, actual size, fit width, and fit height;
-- horizontal and vertical split view;
-- thumbnails and document outline when available;
-- document search with fuzzy matching;
-- read aloud for the current page or selected passage;
-- light, sepia, and dark page themes.
+Open **Settings → AI Connections**. You can save several connections. Set one as current for ordinary questions; OCR and background Memory extraction can use separate connections.
 
-The source document remains unchanged. Knowex stores its own annotations in the Workspace.
+### API connections
 
-## 5. Evidence and Annotations
+1. Add a connection, select a provider or compatible service, and enter its name, address, model and API key.
+2. Test text capability. Test image capability separately for screenshots or OCR: a text model may not support images.
+3. Save, set it as current, select a note and ask a question.
 
-Evidence is the center of the Knowex workflow. An Evidence item can come from selected text, a highlight, an underline, a captured page region, or a page label.
+Unsaved input remains while switching settings categories. Closing settings ends that editing session, so save changes you want to keep. Saved credentials show their configured status without displaying the full secret.
 
-Each saved item can have:
+### Codex CLI
 
-- a title;
-- a note or learning comment;
-- color;
-- tags;
-- selected text or an image attachment;
-- page location;
-- related AI chat, Exa search context, or Memory action.
+Knowex can call an independently installed **Codex CLI** and reuse its existing login. A separate API key is not required.
 
-Deleting an annotation moves it to Trash first. Deleted annotations can be restored for the retention period shown in the app.
+1. Make sure the CLI is already logged in. Add it from local tool discovery, or provide a directly executable program path.
+2. Name the connection. Leave the model empty to use the CLI configuration, or specify an available model.
+3. Test, save and set it as current. Ask a short question about selected text and confirm that the answer completes and saves.
 
-Knowex projects saved annotations into Markdown notes so your research record stays readable outside the app.
+This text connection supports document questions and Memory extraction. Use an image-capable API for screenshot questions and OCR. Check the executable, login, model access and network if testing fails. Installing the Codex desktop app does not necessarily provide an independently runnable CLI.
 
-## 6. Markdown Notes
+### Ask, stop and save
 
-Knowex writes document notes under `notes/`. Zotero documents keep their collection hierarchy when possible. Video records are written under `notes/videos/`.
+Select a note and open Ask. **Ctrl+Enter** sends the question. Decide whether to include a screenshot. Requests can include selected text, annotations, the question and relevant conversation history. Enabled Memory injection may add recalled facts.
 
-The app owns marked sections inside those Markdown files for generated Evidence records. You can use the files as local research notes, but avoid editing managed markers unless you know what you are doing.
+Use Cancel while generating. Saved questions and evidence remain; unfinished turns retain their status. Copy Markdown, excerpt an answer into the note or ask a follow-up. Verify claims and numbers against the original source.
 
-## 7. Ask AI
+## OCR with an existing API
 
-AI is optional. Configure AI connections in Settings only if you want to ask questions about Evidence.
+Open **Recognize image text (OCR)** in a screenshot note or video context. Select a saved image-capable API and start recognition. Only the selected image is submitted; this does not scan the whole document or change the current chat connection.
 
-Text questions may send the selected Evidence text, your note, page number, current question, and relevant annotation chat history to the active AI connection.
+Review and edit the result before appending it to a note or using it as video question context. Appending preserves existing notes. You can cancel recognition. If no connection is available, configure and verify image support in AI settings. Text-only Codex connections are not offered for OCR.
 
-Image questions send images only when the current Evidence image or explicitly attached screenshots are included. Knowex has a separate image capability check, because a text-capable model may not understand images.
+## Bilibili, YouTube and local video
 
-Knowex does not automatically upload the whole PDF, the whole Workspace, Zotero data, or API keys to an AI provider.
+Switch to **Video**. Open a Bilibili or YouTube link in the official player, or choose **Open local video**. Local files stay at their original location; playback depends on supported codecs.
 
-Custom and relay endpoints receive the content you send to them. Remote custom endpoints must use HTTPS. Local compatible services can use the explicit localhost path.
+1. Pause at the point you want to record and select the area of interest.
+2. Capture the frame and check its timestamp. YouTube and local files support playback position reporting. **Enter the current seconds manually for Bilibili**; part links retain the selected part.
+3. Optionally run OCR and correct its text, or attach the frame to a question using an image-capable AI connection.
+4. Saved answers, timestamps and screenshots form video notes that can be reviewed and used to return to the source.
 
-## 8. Exa Search
+A captured frame keeps its capture timestamp when playback continues. Knowex does not provide real-time video translation. If an official player fails, check whether its source website plays on your network, then check the link or retry.
 
-Exa is not AI chat. It is a separate search and content retrieval service for papers, preprints, and research web pages.
+## Memory: what is stored and where it applies
 
-You can start Exa from:
+Memory is off by default. Enable it in **Settings → Memory** to save useful preferences or evidence-backed facts. The header's **Memory** entry lets you search, correct, forget or delete records.
 
-- **Tools → Exa Literature Search** in the header;
-- selected text;
-- a saved Evidence item;
-- the Exa area in the annotation panel.
+- **Profile Memory**: preferences across workspaces.
+- **Workspace Memory**: knowledge and conventions for the current project.
+- **Research Memory**: facts associated with documents, annotations and pages.
 
-Search controls include academic-first or web scope, year range, language preference, and result count. Exa highlights are source excerpts returned by Exa, not AI summaries.
+After switching workspaces, only profile records and records from the current workspace are eligible. Identical text from different documents retains separate evidence. Forgetting excludes a record from normal recall; permanent deletion is separate.
 
-Fetching readable Markdown content makes a second Exa request. Current Exa results and fetched content are temporary in the active window unless a future version adds explicit persistence.
+**Memory injection** and **background extraction** have independent switches. Enabling Memory does not send every note to a model. Injection adds related recalled records to questions. Background extraction sends saved content of selected source types to your chosen extraction connection, which can differ from chat.
 
-Exa results are not automatically sent to AI.
+Choose an available extraction connection, source types and running state. Pausing or disabling prevents subsequent automatic processing. Deleting the selected connection clears it and pauses extraction. Review extracted records: model output is not a guarantee of correctness.
 
-## 9. Zotero
+Memory records live in local Markdown; the index speeds up searches. Rebuilding the index does not regenerate facts. Check the workspace, switches and activity records if results look wrong. Do not delete the entire data folder to repair an index.
 
-Knowex can read downloaded PDF attachments from Zotero Desktop through Zotero's local connection. Zotero Desktop must be running, and local application access must be enabled in Zotero settings.
+## Zotero and Exa
 
-Knowex can import Zotero metadata, notes, and annotations into the Workspace when you choose those options. It groups Zotero files under their collection hierarchy where possible.
+**Zotero:** start Zotero Desktop, permit local application communication and download the PDF attachment. Use **Open from Zotero** and select whether to import notes and annotations. Collection organization is retained where available. Knowex does not directly edit Zotero's database.
 
-The local Zotero connection is read-only. Knowex does not edit `zotero.sqlite` directly.
+Export is a separate Zotero Web API operation, requiring a user ID and a key with write permission. Open the Zotero document, choose **File → Export Current Notes to Zotero** and confirm. There is no automatic writeback without that export action.
 
-Optional Zotero Web API write-back is separate. It requires a Zotero user ID and a dedicated Web API key with write permission. Knowex writes back only when you explicitly choose export and confirm.
+**Exa:** configure it separately in **Settings → Exa Search**, then use Search or **Tools → Exa Literature Search**. Searching and fetching readable full text are separate requests. Source snippets are not AI summaries; results are not automatically sent to chat. Copy results into notes to retain them: the research panel primarily holds results for the current session.
 
-## 10. Memory
+## Local data and backups
 
-Memory is optional and disabled by default. It is for long-term facts and preferences that you want Knowex to recall across documents.
+Annotations do not modify source PDFs. In the workspace, `notes/` contains Markdown, `assets/` contains evidence images, `memory/workspace.md` holds workspace Memory and `.knowex/` holds indexes and metadata. Research Memory is associated with document notes. Profile Memory is stored separately in the app's local configuration directory.
 
-When enabled, you can use Remember on Evidence to save important knowledge. Memory Center lets you inspect, search, correct, forget, purge, rebuild derived indexes, and review activity.
+Use **Tools → Local File Paths** to inspect saved records. Back up the entire workspace and original documents/videos. Moving computers also requires handling profile Memory and connection settings separately, and checking source paths and local logins again.
 
-Memory facts are stored in local Markdown. The search index is derived support data and can be rebuilt from Markdown.
+Knowex maintains generated Markdown sections. Add your prose outside them and leave synchronization markers intact. Temporary video note synchronization failures are reported; saved answers and images remain, and reopening retries synchronization.
 
-AI Memory injection is a separate setting. When it is enabled, recalled Memory may be added to AI requests as bounded context. Current Evidence remains the primary context.
+Local reading does not need a network. AI/OCR, Exa and Zotero Web API contact their services; enabled background Memory extraction also calls its selected connection automatically. Opening a document does not upload the entire PDF to AI.
 
-Background Memory extraction is also separate and disabled by default. If you enable it, eligible persisted content is sent only to the AI connection you select for extraction.
+## Troubleshooting
 
-## 11. Video
+| Problem | Check first |
+| --- | --- |
+| A file will not open | Its location, permissions, completeness or encryption. Retry after repairing it. |
+| PPT/PPTX will not open | LibreOffice availability. Conversion preserves static pages, not animations. |
+| Text works but images fail | Test image capability separately; the model, API and connection must support it. |
+| Codex does not respond or reports a login error | Its independent executable, login, model and network. Test a short request again. |
+| OCR has no available connection | Configure an image-capable API; a text CLI cannot perform OCR. |
+| Memory is absent from an answer | Memory and injection switches, current workspace and query relevance. |
+| Notes seem missing | The workspace, tab and selected annotation, then Trash. |
+| Pages remain white in dark mode | App and PDF themes are separate. Change the page theme in Reading appearance. |
 
-Video mode supports Bilibili, YouTube and local files. Keep timestamps, regions, frames and Q&A notes. Bilibili uses its official player; enter the current seconds before taking notes. Choose local files with Open local video; they stay in their original location. There is no real-time translation.
-
-Expand Recognize image text (OCR) in a snapshot note or video context to select an existing image API. Review the result before appending it to the note or using it in a video question. Existing notes and the active chat connection are preserved. Only the explicitly recognized or attached image is sent to the selected API.
-
-## 12. Privacy and Security
-
-Knowex is local-first:
-
-- local reading and notes do not require cloud services;
-- the source PDF is not modified;
-- API credentials are stored through the app's secure credential flow and are not displayed back to the renderer;
-- AI, Exa, and Zotero credentials are independent;
-- Memory is disabled by default;
-- background Memory extraction is disabled by default;
-- no whole-document upload happens automatically.
-
-Cloud services receive only the requests you explicitly make: AI questions, Exa searches or content fetches, and confirmed Zotero Web API write-back.
-
-## 13. Current Limitations
-
-Current limitations include:
-
-- no automatic whole-document AI upload;
-- no automatic cloud knowledge base or collaboration sync;
-- no general OCR workflow for all PDF pages;
-- no EPUB reader;
-- no complete native PDF annotation write-back;
-- no direct Zotero database write;
-- Exa results are not persistently saved and are not automatically summarized by AI;
-- image understanding depends on the configured AI model passing the image capability check.
-
-## 14. Troubleshooting
-
-If AI cannot use images, run the image capability check for the active connection and confirm the model supports image input.
-
-If Exa returns no results, check the API key, relax filters, try English terminology, or switch from academic-first to web scope.
-
-If Zotero shows no documents, start Zotero Desktop, enable local application access, and confirm the PDF attachments are downloaded.
-
-If Memory does not return expected facts, confirm Memory is enabled, inspect Memory Center, and rebuild the derived index if needed.
-
-To find local data paths, open the local file paths view from the app tools.
-
-To reopen this introduction, use Settings -> Help -> Show Getting Started or Help -> Getting Started.
-
-## 15. Tips and Shortcuts
-
-- Open file: `Ctrl+O`
-- Open from Zotero: `Ctrl+Shift+O`
-- Toggle document panel: `Ctrl+Shift+L`
-- Toggle annotation panel: `Ctrl+Shift+R`
-- Capture region: `Ctrl+Shift+S`
-- Highlight text: `Ctrl+Shift+H`
-- Add page label: `Ctrl+Shift+N`
-- Memory Center: `Ctrl+Shift+M`
-- Settings: `Ctrl+,`
-- Previous / next page: `Alt+Left` / `Alt+Right`
-
-Use Evidence as your unit of work. Capture the smallest useful claim, figure, passage, or timestamp, then decide whether it needs a note, AI explanation, Exa search, or Memory.
+Reopen this guide or Getting Started from Help at any time.

@@ -1,8 +1,9 @@
 /** Authoritative four-group desktop menu. The merged header opens these native
  * submenus so accelerators and window roles remain consistent across entry points. */
-import { app, BrowserWindow, dialog, Menu, type MenuItemConstructorOptions } from 'electron'
+import { BrowserWindow, Menu, type MenuItemConstructorOptions } from 'electron'
 import { IPC_CHANNELS } from '../../shared/contracts/channels'
 import type { AppLanguage, MenuCommand } from '../../shared/domain/models'
+import { showAboutDialog } from '../help/user-guide-service'
 
 interface MenuOptions {
   window: BrowserWindow
@@ -92,7 +93,7 @@ export function installApplicationMenu({ window, language, onLanguageChange }: M
         { label: t.userGuide, click: () => send('show-user-guide') },
         { label: t.gettingStarted, click: () => send('show-onboarding') },
         { type: 'separator' },
-        { label: t.about, click: () => void dialog.showMessageBox(window, { type: 'info', title: t.about, message: 'Knowex', detail: `${t.aboutMessage}${app.getVersion()}` }) }
+        { label: t.about, click: () => void showAboutDialog(window.webContents, language) }
       ]
     }
   ]

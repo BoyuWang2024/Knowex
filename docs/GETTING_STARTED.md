@@ -1,56 +1,49 @@
-# Knowex first-use guide
+# Knowex 新手指南 / Getting Started
 
-## 1. Choose a workspace
+## 先完成一条本地笔记
 
-Choose **Workspace** and select a folder you control. Knowex stores its local index, Markdown notes, and screenshot assets there. Source PDFs are copied or read for display and are not modified by annotation tools.
+1. 启动应用，选择一个固定的本地工作区。Knowex 在这里保存笔记、证据图片和项目记忆；原始文献可以放在别处。
+2. 使用“打开文件”打开 PDF，或在资料库“添加文件夹”中选择多个资料目录。PPT/PPTX 需要 LibreOffice 转换；没有该环境时先使用 PDF。
+3. 选中文字建立高亮，或点击“框选区域”保存图表。选区会随页面保持位置；Esc 取消，保存后显示小相机入口。
+4. 在“笔记”中填写批注、标题和标签。切换文献前等待当前草稿保存；不同文献标签分别恢复页码、缩放和选中笔记。
+5. 关闭标签只关闭阅读入口，不删除笔记。重新打开后核对内容，再开始整理更多资料。
 
-## 2. Open a document
+本地阅读和笔记不需要 AI。顶部“帮助 → 新手使用指南”可随时重新打开五步引导；“帮助 → 用户指南”是完整操作参考。
 
-- Choose **Open File** for a local PDF, PPT, or PPTX.
-- Choose **Zotero** for a downloaded PDF attachment in Zotero Desktop.
+## 根据需要连接服务
 
-To connect Zotero locally:
+| 想完成的任务 | 准备方式 |
+| --- | --- |
+| 使用 API 问答 | 在“设置 → AI 连接”添加、测试并保存连接，再“设为当前”。图片能力需单独测试。 |
+| 使用已登录的 Codex CLI | 在本机工具检测中添加独立 CLI，复用其登录，先测试文本。无需为该连接另填 API Key。 |
+| 识别截图文字 | 使用支持图片的 API，在截图或视频上下文中选择 OCR 连接，识别后校对再追加。 |
+| 阅读 Zotero 附件 | 运行 Zotero，允许本机应用通信，下载附件后从 Knowex 打开。 |
+| 导出笔记到 Zotero | 单独配置 Web API 用户 ID 和有写权限的 Key，再从文件菜单发起并确认。 |
+| 搜索外部研究资料 | 单独配置 Exa，通过检索视图或工具菜单发起。 |
+| 保存长期偏好和研究知识 | 启用记忆；注入与后台提取分别配置。后台提取使用单独选定的连接。 |
 
-1. Start Zotero Desktop.
-2. Open **Edit → Settings → Advanced**.
-3. Enable **Allow other applications on this computer to communicate with Zotero**.
-4. Return to Knowex and choose **Check Again**.
+记忆默认关闭。开启后台提取会把所选来源的已保存内容发送给指定服务，和主动问答是两条流程；暂停/停用后停止后续自动处理。
 
-The Local API is read-only. Knowex never opens `zotero.sqlite`.
+## 记录视频画面
 
-## 3. Decide what to sync
+视频模式支持 Bilibili、YouTube 和本地文件。暂停后截取画面，可进行 OCR、图片问答并保存为带时间点的笔记。Bilibili 的时间点需手动填写当前秒数；本地视频保留在原位置。没有视频实时翻译。
 
-Before a Zotero PDF opens, Knowex asks:
+## 保存与排查
 
-- **Import Zotero notes and annotations** — copies existing child notes and PDF annotations into the Knowex workspace and deduplicates them by Zotero item key.
-- **Export Knowex annotations** — creates or updates one child note under the Zotero parent item.
+通过“工具 → 本地文件路径”查看 Markdown 和图片。备份完整工作区及原始文件；个人记忆和连接配置位于应用的本地配置目录，迁移时需另行处理。不要通过删除整个目录修复索引。
 
-Export requires a Zotero user ID and a dedicated Web API key with write access. Configure these under **Settings → Zotero write-back**. Nothing is written unless you select Export and confirm. You can later use the cloud-upload button in the top bar to export new Knowex annotations.
+遇到问题时先检查当前工作区、文件路径和服务测试结果。PDF 损坏或不可用会显示提示，修复后可以重试。文本连接测试通过不代表图片能力已通过。
 
-Knowex remembers the first Open and Sync choice as the default, so the dialog does not interrupt every open. Zotero files are grouped under the same nested collections used in Zotero. Right-click a file in that tree to change synchronization for only that file.
+完整参考：[中文用户指南](../resources/user-guide/zh-CN.md) · [English User Guide](../resources/user-guide/en-US.md)
 
-## 4. Record evidence
+## English quick start
 
-- Select PDF text to create a highlight or underline.
-- Choose **Capture Region** to preserve a page image.
-- Choose **Page Note** to place a note at any page position.
-- Open any annotation in the right sidebar to add a title, comment, tags, or ask AI about its evidence.
+1. Choose a stable local workspace for Knowex records. Keep source files and backups separately as needed.
+2. Open a PDF, or add multiple source folders in the Library. PPT/PPTX requires LibreOffice.
+3. Select text or capture a figure, save the evidence and write a note.
+4. Switch document tabs to restore individual reading positions. Closing a tab retains its notes.
+5. Configure optional API or Codex CLI connections only when needed. Image questions and OCR require an image-capable API; an existing Codex CLI login supports text questions and Memory extraction.
 
-Screenshot annotations display their image as an attachment above the chat input. It stays attached across multiple questions until you remove it, and can be attached again without creating another screenshot.
+Video supports Bilibili, YouTube and local files; enter Bilibili timestamps manually. Memory is off by default, and injection and background extraction have independent switches. Enabled extraction can send selected saved content automatically to its configured service.
 
-All record types are saved in the workspace and rendered into the document's Markdown file. Moving to another annotation or closing the editor saves the current draft automatically. Deleted annotations can be restored from Trash for 30 days.
-
-Under **Settings → Capture and sync**, you can choose a global shortcut for Knowex's page-region tool and decide whether temporary capture files are cleared when the app exits. The shortcut activates Knowex; it does not replace the Windows screenshot function.
-
-## 5. Search
-
-Open the reader navigation sidebar and choose Search. Exact matches and small spelling variations are supported. Result excerpts and matching PDF text are highlighted. Clearing the query removes search highlights.
-
-The in-app guide appears on first launch and can be reopened from **Help → Getting Started**.
-# Optional AI security notes
-
-Configure AI under Settings only if you want annotation-grounded questions. "Configured" does not mean the provider is usable; run the text test for basic calls and the image test separately for screenshots. Model list loading and capability tests may create small provider API requests, but they do not save the connection automatically.
-
-Text requests send the selected annotation text, note, page number, current question, and current annotation chat history. Screenshot requests also send the current screenshot and explicitly attached PNG images. Knowex does not automatically send the whole PDF, other workspace files, the Zotero database, or API keys to the renderer.
-
-If you change the endpoint address or protocol, re-enter the API key. Custom or relay endpoints can receive the API key and annotation content, so confirm the address before saving.
+Open Help → Getting Started for the in-app introduction, or Help → User Guide for the complete reference. Back up the full workspace and original media, and handle profile Memory and connection settings separately when moving computers.
