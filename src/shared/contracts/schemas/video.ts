@@ -68,7 +68,7 @@ export const askVideoInputSchema = z.object({
 
 export type AskVideoInput = z.infer<typeof askVideoInputSchema>
 
-export const videoAgentAskInputSchema = askVideoInputSchema.omit({ requestId: true })
+export const videoAgentAskInputSchema = askVideoInputSchema.extend({ requestId: z.uuid().optional() })
 
 export type VideoAgentAskInput = z.infer<typeof videoAgentAskInputSchema>
 

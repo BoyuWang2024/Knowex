@@ -55,8 +55,14 @@ export class AgentSessionManager {
   ) {}
 
   async start(owner: WebContents, input: AgentStartInput): Promise<{ requestId: string }> {
+    return this.startWithPreparation(owner, () => this.preparer.prepareAsk(input), { requestId: input.requestId })
+  }
+
+  /** Domain preparation runs inside the same ownership, cancellation, timeout
+   * and concurrency boundary as execution. Hooks are built only after it wins. */
+  async startWithPreparation<T extends PreparedAIAsk>(owner: WebContents, prepare: () => Promise<T>, options: { requestId?: string; hooks?(prepared: T): AgentSessionLifecycleHooks } = {}): Promise<{ requestId: string }> {
     this.reserveStartSlot()
-    const requestId = input.requestId ?? randomUUID()
+    const requestId = options.requestId ?? randomUUID()
     const controller = new AbortController()
     const startedAt = Date.now()
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -70,10 +76,10 @@ export class AgentSessionManager {
       owner.once('destroyed', onDestroyed)
       timer = setTimeout(() => controller.abort(new AIError('TIMEOUT', 'The local agent request timed out during preparation.')), normalizeAIRequestTimeoutMs(undefined))
       timer.unref?.()
-      const prepared = await waitForRequest(this.preparer.prepareAsk(input), controller.signal)
+      const prepared = await waitForRequest(prepare(), controller.signal)
       controller.signal.throwIfAborted()
       if (Date.now() - startedAt >= normalizeAIRequestTimeoutMs(prepared.connection.timeoutMs)) throw new AIError('TIMEOUT', 'The local agent request timed out during preparation.')
-      return this.startPreparedAfterSlotReserved(owner, prepared, undefined, { requestId, controller, startedAt })
+      return this.startPreparedAfterSlotReserved(owner, prepared, options.hooks?.(prepared), { requestId, controller, startedAt })
     } finally {
       clearTimeout(timer)
       owner.removeListener('destroyed', onDestroyed)
@@ -213,7 +219,7 @@ export class AgentSessionManager {
     }
     owner.once('destroyed', active.onDestroyed)
     this.active.set(requestId, active)
-    hooks?.onStarted?.(requestId)
+    try { hooks?.onStarted?.(requestId) } catch (error) { this.cleanup(active); throw error }
     active.done = this.run(active, prepared)
     return { requestId }
   }

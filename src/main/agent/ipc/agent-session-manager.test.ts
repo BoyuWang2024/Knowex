@@ -44,6 +44,33 @@ describe('AgentSessionManager', () => {
     vi.useRealTimers()
   })
 
+  it('cancels external video preparation before hooks or backend can run', async () => {
+    const requestId = crypto.randomUUID()
+    let finish!: (value: PreparedAIAsk) => void
+    const execute = vi.fn(), hooks = vi.fn(() => ({ onStarted: vi.fn() }))
+    const manager = new AgentSessionManager({ prepareAsk: vi.fn() }, runtimeWithBackend({ execute }))
+    const owner = new FakeWebContents(1)
+    const starting = manager.startWithPreparation(owner as never, () => new Promise<PreparedAIAsk>(resolve => { finish = resolve }), { requestId, hooks })
+    const assertion = expect(starting).rejects.toMatchObject({ code: 'REQUEST_CANCELLED' })
+    expect(manager.cancel(owner as never, requestId)).toEqual({ cancelled: true })
+    finish(prepared())
+    await assertion
+    expect(hooks).not.toHaveBeenCalled(); expect(execute).not.toHaveBeenCalled()
+    expect(manager.activeCount()).toBe(0)
+    await manager.dispose()
+  })
+
+  it('cleans the reserved session if its domain start hook rejects before execution', async () => {
+    const execute = vi.fn()
+    const owner = new FakeWebContents(1)
+    const manager = new AgentSessionManager({ prepareAsk: vi.fn() }, runtimeWithBackend({ execute }))
+    await expect(manager.startPrepared(owner as never, prepared(), { onStarted() { throw new Error('domain changed') } })).rejects.toThrow('domain changed')
+    expect(manager.activeCount()).toBe(0)
+    expect(owner.listenerCount('destroyed')).toBe(0)
+    expect(execute).not.toHaveBeenCalled()
+    await manager.dispose()
+  })
+
   it('allows the owner to cancel preparation by its provisional request id and never launches late work', async () => {
     const requestId = crypto.randomUUID()
     let finish!: (value: PreparedAIAsk) => void

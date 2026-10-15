@@ -23,12 +23,14 @@ export function registerVideoHandlers({ video, agentSessions }: AppServices): vo
   registerTrustedHandler(IPC_CHANNELS.videoAsk, (_, input: unknown) => video.ask(askVideoInputSchema.parse(input)))
   registerTrustedHandler(IPC_CHANNELS.videoAgentAskStart, async (event, input: unknown) => {
     const parsed = videoAgentAskInputSchema.parse(input)
-    const prepared = await video.prepareAgentAsk(parsed)
-    return agentSessions.startPrepared(event.sender, prepared, {
-      onStarted: (requestId) => video.registerPendingAgentAsk(requestId, event.sender.id, parsed, prepared.workspacePath),
-      onTerminal: (requestId, terminal, delivered) => {
-        if (!delivered || terminal.type !== 'completed') video.discardAgentAsk(requestId)
-      }
+    return agentSessions.startWithPreparation(event.sender, () => video.prepareAgentAsk(parsed), {
+      requestId: parsed.requestId,
+      hooks: prepared => ({
+        onStarted: (requestId) => video.registerPendingAgentAsk(requestId, event.sender.id, parsed, prepared.workspacePath),
+        onTerminal: (requestId, terminal, delivered) => {
+          if (!delivered || terminal.type !== 'completed') video.discardAgentAsk(requestId)
+        }
+      })
     })
   })
   registerTrustedHandler(IPC_CHANNELS.videoAgentAskComplete, (event, input: unknown) => video.completeAgentAsk(completeVideoAgentAskInputSchema.parse(input), event.sender.id))

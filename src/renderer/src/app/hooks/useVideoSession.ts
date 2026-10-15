@@ -138,9 +138,9 @@ export function useVideoSession({ flash, showError }: Options) {
     return response.answer
   }
 
-  const startAgentAsk = async (question: string, history: ChatMessage[], includeImage: boolean): Promise<VideoAgentAskSession> => {
+  const startAgentAsk = async (question: string, history: ChatMessage[], includeImage: boolean, provisionalRequestId: string): Promise<VideoAgentAskSession> => {
     const { videoId, input } = buildCurrentAskSnapshot(question, history, includeImage)
-    const { requestId } = await window.knowex.video.startAgentAsk(input)
+    const { requestId } = await window.knowex.video.startAgentAsk({ ...input, requestId: provisionalRequestId })
     return {
       requestId,
       videoId,

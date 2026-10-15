@@ -32,7 +32,7 @@ interface Props {
   busy: boolean
   aiTransport?: AITransport
   onAsk(question: string, history: ChatMessage[], includeImage: boolean): Promise<string>
-  onStartAgentAsk(question: string, history: ChatMessage[], includeImage: boolean): Promise<VideoAgentAskSession>
+  onStartAgentAsk(question: string, history: ChatMessage[], includeImage: boolean, requestId: string): Promise<VideoAgentAskSession>
   onUpdateKnowledge(input: { id: string; userUnderstanding?: string; status?: VideoKnowledgeItem['status']; important?: boolean }): Promise<void>
   onJump(seconds: number): void
 }
@@ -120,6 +120,8 @@ export function VideoContextPanel({ ocrText, onOcrText, onConfigureAI, section, 
 
   const askLocalAgent = async (requestVideoId: string, prompt: string, history: ChatMessage[], user: ChatMessage, assistant: ChatMessage, generation: number): Promise<void> => {
     activeMode.current = 'agent'
+    const provisionalRequestId = crypto.randomUUID()
+    activeRequestId.current = provisionalRequestId
     setStreamingAssistant(assistant)
     setConversation(cancelledVideoConversation(conversation, user))
     let streamedText = ''
@@ -128,6 +130,7 @@ export function VideoContextPanel({ ocrText, onOcrText, onConfigureAI, section, 
     const cleanup = (): void => {
       if (cleaned) return
       cleaned = true
+      if (activeGeneration.current !== generation) return
       agentRouter.current?.close()
       agentRouter.current = undefined
       unsubscribeAgent.current?.()
@@ -176,7 +179,7 @@ export function VideoContextPanel({ ocrText, onOcrText, onConfigureAI, section, 
     const stream = startBufferedAgentStream({
       router,
       subscribe: window.knowex.ai.agent.subscribe,
-      start: () => onStartAgentAsk(prompt, history, includeImage && Boolean(capturedFrame))
+      start: () => onStartAgentAsk(prompt, history, includeImage && Boolean(capturedFrame), provisionalRequestId)
     })
     unsubscribeAgent.current = stream.unsubscribe
 
@@ -186,11 +189,10 @@ export function VideoContextPanel({ ocrText, onOcrText, onConfigureAI, section, 
         await window.knowex.ai.agent.cancel(agentAsk.requestId).catch(() => undefined)
         return
       }
-      activeRequestId.current = agentAsk.requestId
       router.bind(agentAsk.requestId)
-      if (stopRequested.current) await window.knowex.ai.agent.cancel(agentAsk.requestId)
+      if (!cleaned && stopRequested.current) await window.knowex.ai.agent.cancel(agentAsk.requestId)
     } catch (error) {
-      if (activeGeneration.current === generation && currentVideoId.current === requestVideoId) setConversation(failedVideoConversation(conversation, user, assistant, error, text.askFailed))
+      if (activeGeneration.current === generation && currentVideoId.current === requestVideoId) setConversation(stopRequested.current ? cancelledVideoConversation(conversation, user) : failedVideoConversation(conversation, user, assistant, error, text.askFailed))
       cleanup()
     }
   }
