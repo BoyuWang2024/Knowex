@@ -6,6 +6,7 @@ import { ExaClient } from './exa-client'
 import { ExaSettingsStore } from './exa-settings-store'
 
 export class ExaService {
+  private testSequence = 0
   constructor(
     private readonly settings: ExaSettingsStore,
     private readonly client: ExaClient
@@ -20,10 +21,11 @@ export class ExaService {
   }
 
   async testConnection(): Promise<ExaConnectionTestPublic> {
+    const sequence = ++this.testSequence
+    const { apiKey, revision } = await this.settings.getCredential()
     const startedAt = Date.now()
     let result: ExaConnectionTestPublic
     try {
-      const apiKey = await this.settings.getApiKey()
       const search = await this.client.search({ query: 'recent machine learning research', mode: 'academic', numResults: 1 }, apiKey)
       result = {
         success: true,
@@ -39,7 +41,9 @@ export class ExaService {
         checkedAt: new Date().toISOString()
       }
     }
-    await this.settings.saveTestResult(result)
+    // Multiple windows can test concurrently; an older request may finish last.
+    if (sequence !== this.testSequence) throw new Error('A newer connection test has started. Use its result. / 已开始更新的连接测试，请查看该次结果。')
+    await this.settings.saveTestResult(result, revision)
     return result
   }
 

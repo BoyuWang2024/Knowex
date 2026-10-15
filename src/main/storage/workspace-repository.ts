@@ -1,9 +1,10 @@
 /** Workspace repository owns index migration and atomic writes while preserving document, annotation, Memory, and Video records. */
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { isWorkspaceId } from '../../shared/domain/memory'
 import type { DocumentRecord, LocalFolder, RegionRecord, TranscriptSegment, TrashedRegionRecord, VideoKnowledgeItem, VideoRecord, WorkspaceIdentity, WorkspaceIndex, WorkspaceIndexV1 } from '../../shared/domain/models'
 import { ConfigStore } from './config-store'
+import { serializeFileOperation } from './file-operation-queue'
 
 const EMPTY_INDEX = (): WorkspaceIndex => ({
   version: 2,
@@ -18,8 +19,6 @@ const EMPTY_INDEX = (): WorkspaceIndex => ({
 })
 
 export class WorkspaceRepository {
-  private static readonly pending = new Map<string, Promise<unknown>>()
-
   constructor(private readonly config: ConfigStore) {}
 
   async ensureWorkspace(pinnedPath?: string): Promise<string> {
@@ -349,13 +348,7 @@ export class WorkspaceRepository {
   }
 
   private enqueue<T>(workspacePath: string, operation: () => Promise<T>): Promise<T> {
-    const normalized = resolve(workspacePath)
-    const key = process.platform === 'win32' ? normalized.toLowerCase() : normalized
-    const next = (WorkspaceRepository.pending.get(key) ?? Promise.resolve()).catch(() => undefined).then(operation)
-    WorkspaceRepository.pending.set(key, next)
-    const release = (): void => { if (WorkspaceRepository.pending.get(key) === next) WorkspaceRepository.pending.delete(key) }
-    void next.then(release, release)
-    return next
+    return serializeFileOperation(workspacePath, operation)
   }
 
   private async requirePath(): Promise<string> {

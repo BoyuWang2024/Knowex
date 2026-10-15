@@ -8,6 +8,7 @@ import { normalizeAppearance } from '../../shared/domain/appearance'
 import { DEFAULT_MEMORY_SETTINGS, isBrainId, type MemorySettings } from '../../shared/domain/memory'
 import type { AICapabilities, AIConnectionTestPublic, AIProvider, AISettingsPublic, AITransport, AppLanguage, AppSettingsPublic, CapabilityVerificationPublic, LocalToolStatus, SaveZoteroSyncPreferenceInput, ZoteroOpenOptions, ZoteroSyncPreference, ZoteroWebSettingsPublic } from '../../shared/domain/models'
 import type { CredentialDestinationFingerprint } from '../ai/credential-destination'
+import { serializeFileOperation } from './file-operation-queue'
 
 interface AppConfig {
   workspacePath?: string
@@ -86,7 +87,6 @@ const CURRENT_ONBOARDING_VERSION = 3
 export class ConfigStore {
   // Multiple service instances share this file. Include initial migrations in
   // the same queue as updates so no reader invents a second Memory identity.
-  private static readonly pending = new Map<string, Promise<unknown>>()
 
   private get configPath(): string {
     return join(app.getPath('userData'), 'config.json')
@@ -246,11 +246,7 @@ export class ConfigStore {
   }
 
   private enqueue<T>(path: string, operation: () => Promise<T>): Promise<T> {
-    const next = (ConfigStore.pending.get(path) ?? Promise.resolve()).catch(() => undefined).then(operation)
-    ConfigStore.pending.set(path, next)
-    const release = (): void => { if (ConfigStore.pending.get(path) === next) ConfigStore.pending.delete(path) }
-    void next.then(release, release)
-    return next
+    return serializeFileOperation(path, operation)
   }
 
   private async readUnlocked(path: string): Promise<AppConfig> {

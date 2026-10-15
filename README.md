@@ -115,6 +115,8 @@ Exa 是与 AI 连接注册表分离的网页检索模块，默认使用学术优
 
 Exa 只会在用户确认搜索、抓取正文或测试连接时发送请求，不会因右键、展开面板或输入文字而自动搜索。语言筛选是语义偏好而非严格过滤；检索结果和抓取正文只在当前窗口暂存，不写入工作区，也不会自动发送给 AI 总结。
 
+Exa 凭据保存和测试结果按文件排队写入；更换、清除或重新保存 Key 后，旧连接测试不能覆盖当前状态。旧版配置仍可读取，未知格式会保留原文件并报错。设置页保留保存期间继续输入的草稿；新 Key 保存前不能测试，清除已保存 Key 不会清空正在编辑的替换草稿。后台并发、配置兼容和凭据不回显已通过测试；新增中英文、深色小窗口桌面用例待实际运行。
+
 ### Video 模式
 
 Video 模式支持 Bilibili、YouTube 和本地视频的局部证据记录，不提供实时翻译：
@@ -520,7 +522,7 @@ Knowex/
 │  │  ├─ memory/         # Memory Markdown canonical store、AI context、后台 extraction jobs、PGLite 派生索引、scope routing、rebuild 和 reconcile
 │  │  ├─ notes/          # Markdown 投影
 │  │  ├─ shortcuts/      # 全局截图快捷键生命周期
-│  │  ├─ storage/        # 配置、凭据、工作区索引和维护
+│  │  ├─ storage/        # 配置、凭据、工作区索引和维护；共享文件操作队列
 │  │  ├─ video/          # 多来源视频、只读本地媒体通道、字幕、截图、Markdown 和 AI 后端
 │  │  └─ zotero/         # Local API、数据映射、导入和 Web API 导出
 │  ├─ preload/           # 最小化 contextBridge，不承载业务逻辑
