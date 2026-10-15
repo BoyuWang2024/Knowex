@@ -45,6 +45,8 @@ export interface TranscriptSegment {
 }
 
 export interface CapturedFrame {
+  /** A captured frame is tied to its capture time, even if playback continues. */
+  timestampSeconds?: number
   id: string
   width: number
   height: number

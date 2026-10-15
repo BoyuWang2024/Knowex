@@ -2,6 +2,7 @@
 import { useRef, useState } from 'react'
 import type { NormalizedRect } from '@shared/domain/models'
 import { pixelsToNormalized } from '@shared/video/capture-geometry'
+import { useI18n } from '../../i18n/I18nProvider'
 
 interface Props {
   roi?: NormalizedRect
@@ -10,6 +11,7 @@ interface Props {
 }
 
 export function VideoRoiOverlay({ roi, picking, onChange }: Props): React.JSX.Element {
+  const { language } = useI18n()
   const host = useRef<HTMLDivElement>(null)
   const start = useRef<{ x: number; y: number } | undefined>(undefined)
   const [draft, setDraft] = useState<NormalizedRect>()
@@ -51,7 +53,7 @@ export function VideoRoiOverlay({ roi, picking, onChange }: Props): React.JSX.El
       }}
     >
       {visible && <div className="video-roi-box" style={{ left: `${visible.x * 100}%`, top: `${visible.y * 100}%`, width: `${visible.width * 100}%`, height: `${visible.height * 100}%` }} />}
-      {picking && <div className="video-roi-hint">Drag to select ROI</div>}
+      {picking && <div className="video-roi-hint">{language === 'en-US' ? 'Drag to select · Esc to cancel' : '拖动选择区域 · Esc 取消'}</div>}
     </div>
   )
 }

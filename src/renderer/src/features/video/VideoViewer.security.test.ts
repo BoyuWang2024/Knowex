@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
-const source = readFileSync(resolve('src/renderer/src/features/video/VideoViewer.tsx'), 'utf8')
+const source = readFileSync(resolve('src/renderer/src/features/video/VideoPlayer.tsx'), 'utf8')
 
 describe('VideoViewer iframe message boundary', () => {
   it('posts YouTube player commands only to the resolved target origin', () => {

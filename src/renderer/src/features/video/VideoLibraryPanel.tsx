@@ -1,5 +1,5 @@
-/** Video left panel; opens validated YouTube URLs and lists saved workspace Video records. */
-import { Clock, Link, PlayCircle } from 'lucide-react'
+/** Video library delegates URL/file validation to main and retains failed URL drafts. */
+import { Clock, FolderOpen, Link, PlayCircle } from 'lucide-react'
 import { useState } from 'react'
 import type { VideoRecord } from '@shared/domain/models'
 import { formatTimestamp } from '@shared/video/transcript'
@@ -9,11 +9,12 @@ interface Props {
   videos: VideoRecord[]
   activeVideoId?: string
   busy: boolean
-  onOpen(url: string): Promise<void>
+  onOpen(url: string): Promise<boolean>
+  onOpenLocal(): Promise<void>
   onOpenRecent(video: VideoRecord): Promise<void>
 }
 
-export function VideoLibraryPanel({ videos, activeVideoId, busy, onOpen, onOpenRecent }: Props): React.JSX.Element {
+export function VideoLibraryPanel({ videos, activeVideoId, busy, onOpen, onOpenLocal, onOpenRecent }: Props): React.JSX.Element {
   const { language } = useI18n()
   const text = VIDEO_LIBRARY_TEXT[language]
   const [url, setUrl] = useState('')
@@ -21,17 +22,17 @@ export function VideoLibraryPanel({ videos, activeVideoId, busy, onOpen, onOpenR
   const submit = async (event: React.FormEvent): Promise<void> => {
     event.preventDefault()
     if (!url.trim()) return
-    await onOpen(url)
-    setUrl('')
+    if (await onOpen(url)) setUrl('')
   }
 
   return (
     <div className="video-library">
       <div className="panel-heading"><h2>{text.title}</h2><span className="count-badge">{videos.length}</span></div>
       <form className="video-open-form" onSubmit={(event) => void submit(event)}>
-        <label className="field"><span>{text.youtubeUrl}</span><input value={url} placeholder="https://www.youtube.com/watch?v=..." onChange={(event) => setUrl(event.target.value)} /></label>
+        <label className="field"><span>{text.youtubeUrl}</span><input value={url} placeholder="https://www.bilibili.com/video/..." onChange={(event) => setUrl(event.target.value)} /></label>
         <button type="submit" className="button primary" disabled={busy || !url.trim()}><Link size={15} />{text.openVideo}</button>
       </form>
+      <button type="button" className="button" disabled={busy} onClick={() => void onOpenLocal()}><FolderOpen size={15} />{text.openLocal}</button>
       <div className="video-recent-list">
         <div className="section-label"><Clock size={14} /> {text.recentlyOpened}</div>
         {videos.length === 0 && <p className="empty-copy">{text.emptyRecent}</p>}
@@ -52,14 +53,16 @@ export function VideoLibraryPanel({ videos, activeVideoId, busy, onOpen, onOpenR
 const VIDEO_LIBRARY_TEXT = {
   'zh-CN': {
     title: '视频',
-    youtubeUrl: 'YouTube 链接',
+    youtubeUrl: 'Bilibili / YouTube 链接',
+    openLocal: '打开本地视频',
     openVideo: '打开视频',
     recentlyOpened: '最近打开',
     emptyRecent: '打开过的视频会显示在这里。'
   },
   'en-US': {
     title: 'Videos',
-    youtubeUrl: 'YouTube URL',
+    youtubeUrl: 'Bilibili / YouTube URL',
+    openLocal: 'Open local video',
     openVideo: 'Open Video',
     recentlyOpened: 'Recently opened',
     emptyRecent: 'Opened videos will appear here.'

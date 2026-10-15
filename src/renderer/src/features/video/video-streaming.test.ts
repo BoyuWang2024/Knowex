@@ -12,6 +12,8 @@ describe('video streaming helpers', () => {
     ]
     const frame: CapturedFrame = {
       id: 'frame-1',
+      timestampSeconds: 9,
+      roi: { x: 0.1, y: 0.2, width: 0.3, height: 0.4 },
       width: 640,
       height: 360,
       mimeType: 'image/png',
@@ -24,7 +26,7 @@ describe('video streaming helpers', () => {
     expect(buildVideoAskSnapshot({
       videoId: 'dQw4w9WgXcQ',
       question: 'Explain this moment.',
-      timestampSeconds: 9,
+      timestampSeconds: 45,
       transcript,
       roi: { x: 0.1, y: 0.2, width: 0.3, height: 0.4 },
       capturedFrame: frame,

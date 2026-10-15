@@ -1,5 +1,6 @@
 /** Electron main entry point; lifecycle cleanup must close privileged services before the app quits. */
-import { app, BrowserWindow, protocol, shell } from 'electron'
+import { app, BrowserWindow, protocol, session, shell, webContents } from 'electron'
+import { isYouTubeEmbed, YOUTUBE_CLIENT_REFERER } from '../shared/video/youtube-client'
 import { serveLocalVideo } from './video/local-video-stream'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -144,6 +145,17 @@ function createWindow(): BrowserWindow {
 }
 
 app.whenReady().then(async () => {
+  // File renderers have no HTTP Referer. Identify only our own embedded player;
+  // unrelated web traffic and third-party subframes must remain untouched.
+  session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ['https://www.youtube.com/embed/*', 'https://www.youtube-nocookie.com/embed/*'] }, (details, callback) => {
+    const owner = details.webContentsId === undefined ? undefined : webContents.fromId(details.webContentsId)
+    const headers = { ...details.requestHeaders }
+    if (details.resourceType === 'subFrame' && owner && isTrustedRendererUrl(owner.getURL()) && isYouTubeEmbed(details.url)) {
+      for (const key of Object.keys(headers)) if (key.toLowerCase() === 'referer') delete headers[key]
+      headers.Referer = YOUTUBE_CLIENT_REFERER
+    }
+    callback({ requestHeaders: headers })
+  })
   const config = new ConfigStore()
   let language = await config.getLanguage()
   let mainWindow: BrowserWindow | null = null

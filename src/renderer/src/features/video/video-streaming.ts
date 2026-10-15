@@ -22,11 +22,11 @@ export function buildVideoAskSnapshot(input: VideoAskSnapshotInput): VideoAgentA
   return {
     videoId: input.videoId,
     question: input.question,
-    timestampSeconds: input.timestampSeconds,
+    timestampSeconds: input.includeImage ? input.capturedFrame?.timestampSeconds ?? input.timestampSeconds : input.timestampSeconds,
     transcriptText: input.transcript.map((segment) => `${formatTimestamp(segment.startTimeSeconds)} ${segment.text}`).join('\n'),
     includeImage: input.includeImage,
     imageDataUrl: input.includeImage ? input.capturedFrame?.dataUrl : undefined,
-    roi: input.roi,
+    roi: input.includeImage ? input.capturedFrame?.roi : input.roi,
     history: input.history.filter((message) => !message.localOnly).map(({ role, content }) => ({ role, content }))
   }
 }

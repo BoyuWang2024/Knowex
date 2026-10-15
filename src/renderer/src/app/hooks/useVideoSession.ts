@@ -1,8 +1,7 @@
 /** Renderer Video session hook; guards stale async results while using only Stage 4 validated preload methods. */
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { AskVideoResult, CapturedFrame, ChatMessage, NormalizedRect, TranscriptSegment, VideoKnowledgeItem, VideoRecord } from '@shared/domain/models'
 import { formatTimestamp } from '@shared/video/transcript'
-import { normalizeYouTubeUrl } from '@shared/video/youtube-url'
 import { useI18n } from '../../i18n/I18nProvider'
 import { buildVideoAskSnapshot, type VideoAgentAskInput } from '../../features/video/video-streaming'
 import type { AppNotice } from './useNotice'
@@ -28,6 +27,7 @@ export function useVideoSession({ flash, showError }: Options) {
   const [transcript, setTranscript] = useState<TranscriptSegment[]>([])
   const [knowledge, setKnowledge] = useState<VideoKnowledgeItem[]>([])
   const [busy, setBusy] = useState(false)
+  const [seekRequest, setSeekRequest] = useState<{ seconds: number; sequence: number }>()
   const currentVideoId = useRef<string | null>(null)
   const openSequence = useRef(0)
   const contextSequence = useRef(0)
@@ -36,12 +36,6 @@ export function useVideoSession({ flash, showError }: Options) {
   useEffect(() => {
     currentVideoId.current = current?.videoId ?? null
   }, [current?.videoId])
-
-  const embedUrl = useMemo(() => {
-    if (!current) return undefined
-    const normalized = normalizeYouTubeUrl(current.canonicalUrl)
-    return normalized?.embedUrl
-  }, [current?.canonicalUrl])
 
   const refreshVideos = async (): Promise<void> => setVideos(await window.knowex.video.list())
 
@@ -59,35 +53,37 @@ export function useVideoSession({ flash, showError }: Options) {
 
   useEffect(() => { void refreshVideos().catch(showError) }, [])
 
-  const open = async (url: string): Promise<void> => {
+  const load = async (read: () => Promise<VideoRecord | null>): Promise<boolean> => {
     const sequence = ++openSequence.current
     setBusy(true)
     try {
-      const record = await window.knowex.video.open({ url })
-      if (sequence !== openSequence.current) return
+      const record = await read()
+      if (!record || sequence !== openSequence.current) return false
+      captureSequence.current += 1
       currentVideoId.current = record.videoId
       setCurrent(record)
       setTimestampSeconds(record.lastPositionSeconds)
       setRoi(record.roi)
       setCapturedFrame(undefined)
+      setKnowledge([])
+      setTranscript([])
       await refreshVideos()
       await refreshCurrentContext(record.videoId, record.lastPositionSeconds)
       flash('success', t('notice.videoOpened', { time: formatTimestamp(record.lastPositionSeconds) }))
+      return true
     } catch (error) {
       if (sequence === openSequence.current) showError(error)
+      return false
     } finally {
       if (sequence === openSequence.current) setBusy(false)
     }
   }
 
+  const open = (url: string): Promise<boolean> => load(() => window.knowex.video.open({ url }))
+  const openLocal = async (): Promise<void> => { await load(() => window.knowex.video.openLocal()) }
+
   const openRecent = async (record: VideoRecord): Promise<void> => {
-    openSequence.current += 1
-    currentVideoId.current = record.videoId
-    setCurrent(record)
-    setTimestampSeconds(record.lastPositionSeconds)
-    setRoi(record.roi)
-    setCapturedFrame(undefined)
-    await refreshCurrentContext(record.videoId, record.lastPositionSeconds)
+    await load(() => window.knowex.video.openRecent(record.videoId))
   }
 
   const updatePosition = async (seconds: number, nextRoi = roi, clearRoi = false): Promise<void> => {
@@ -95,12 +91,16 @@ export function useVideoSession({ flash, showError }: Options) {
     const videoId = current.videoId
     const safeSeconds = Math.max(0, Math.floor(seconds))
     if (currentVideoId.current === videoId) setTimestampSeconds(safeSeconds)
+    try {
     const updated = await window.knowex.video.updatePosition({ videoId, lastPositionSeconds: safeSeconds, roi: nextRoi, clearRoi })
     if (currentVideoId.current !== videoId) return
     setCurrent(updated)
     setRoi(updated.roi)
     await refreshCurrentContext(videoId, safeSeconds)
+    } catch (error) { showError(error) }
   }
+
+  const jump = (seconds: number): void => { setSeekRequest({ seconds, sequence: Date.now() }); void updatePosition(seconds) }
 
   const captureFrame = async (bounds: DOMRect): Promise<void> => {
     if (!current) return
@@ -115,12 +115,12 @@ export function useVideoSession({ flash, showError }: Options) {
         roi: captureRoi
       })
       if (sequence !== captureSequence.current || currentVideoId.current !== videoId) return
-      setCapturedFrame(frame)
+      setCapturedFrame({ ...frame, timestampSeconds })
       flash('success', t('notice.videoFrameCaptured', { width: frame.width, height: frame.height }))
     } catch (error) {
       if (sequence === captureSequence.current && currentVideoId.current === videoId) showError(error)
     } finally {
-      if (sequence === captureSequence.current && currentVideoId.current === videoId) setBusy(false)
+      if (sequence === captureSequence.current) setBusy(false)
     }
   }
 
@@ -154,8 +154,8 @@ export function useVideoSession({ flash, showError }: Options) {
   }
 
   return {
-    videos, current, timestampSeconds, setTimestampSeconds, roi, setRoi, capturedFrame, transcript, knowledge, busy, embedUrl,
-    refreshVideos, open, openRecent, updatePosition, captureFrame, ask, startAgentAsk, updateKnowledge
+    videos, current, timestampSeconds, setTimestampSeconds, roi, setRoi, capturedFrame, transcript, knowledge, busy, seekRequest,
+    refreshVideos, open, openLocal, openRecent, updatePosition, captureFrame, ask, startAgentAsk, updateKnowledge, jump
   }
 
   function buildCurrentAskSnapshot(question: string, history: ChatMessage[], includeImage: boolean): { videoId: string; input: VideoAgentAskInput } {

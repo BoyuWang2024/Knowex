@@ -1,7 +1,5 @@
 # Knowex
 
-当前审计进度：多来源视频后端已增加 Bilibili BV/av 分 P 身份与本地视频只读媒体通道，旧 YouTube 数据兼容；播放器入口及完整截帧流程正在验证，尚不代表所有视频来源已通过实际播放测试。
-
 Knowex 是一款面向科研阅读的 Windows 优先、本地优先桌面应用。它可以阅读 PDF 和静态转换后的 PPT/PPTX，将页面中的关键证据保存为截图、文字批注、页面标签和 Markdown 笔记，并支持围绕当前证据进行可选的 AI 问答与 Exa 学术检索。
 
 Knowex 聚焦一条明确的研究阅读流程：
@@ -111,15 +109,18 @@ Exa 只会在用户确认搜索、抓取正文或测试连接时发送请求，�
 
 ### Video 模式
 
-Video 模式用于围绕 YouTube 视频建立局部证据记录：
+Video 模式支持 Bilibili、YouTube 和本地视频的局部证据记录，不提供实时翻译：
 
-- 从资料库的视频面板打开经过校验的 YouTube 链接；
+- 从资料库打开完整 Bilibili BV/av 视频链接或 YouTube 链接，Bilibili 分 P 独立保存；
+- 使用“打开本地视频”选择 MP4、WebM、M4V、MOV、OGV 或 MKV 文件。文件留在原位置，通过只读媒体通道播放，支持进度定位；实际编码仍须 Chromium 支持，建议 MP4/H.264 或 WebM；
 - 保存最近打开的视频、播放时间点和 ROI 区域；
 - 读取当前时间点附近的字幕窗口；
 - 显式截取当前画面作为 Video Ask 的可选图片证据；
 - 将 Video Ask 的问题、回答、状态和用户理解投影到 `notes/videos/` 的 Markdown 中。
 
-嵌入播放器只使用 YouTube origin，播放器消息需要同时通过 `event.origin` 与 `event.source` 校验；向播放器发送命令时使用精确 target origin，不使用 `postMessage('*')`。Knowex 不绕过 YouTube 的嵌入限制，也不会把视频截图发送给 AI，除非用户在 Video Ask 中明确附带。
+播放器只允许 YouTube 和 Bilibili 的官方嵌入地址；YouTube 消息同时校验来源域和窗口，并附带桌面应用标识。本地文件不上传，移动或删除后需重新选择。Bilibili 使用内嵌播放器控制播放，记录前手工填写秒数；平台未公开稳定的进度事件接口，因此不假报自动同步。在线播放取决于网络、账号、地区及视频本身的嵌入权限；可使用“源网站”打开原页面。
+
+截图会先隐藏 ROI 与本地播放控件；画面绑定截取时的时间点，继续播放不会改变该图片的问答定位。截图仅在提问时明确附带才发送给 AI。真实 Electron 测试已覆盖本地播放、定位、干净截图、重开位置及深色英文最小窗口；在线媒体播放正在实测，不能把 URL 校验通过等同于可播放。
 
 ## 基本功能
 
@@ -234,7 +235,7 @@ npm run doctor
 | 本地 AI | 已安装并登录的 Codex CLI 或 Claude Code CLI，且可选择直接 `.exe` | 无法使用本地 CLI 问答 |
 | Exa | Exa API Key 和可用额度 | 无法进行学术网页检索和正文抓取 |
 | Memory | 在设置中显式启用本地 Markdown 记忆；后台提取还需要选择已配置 AI 连接 | 未启用时不会写入或注入 Memory facts |
-| Video | 可嵌入播放的 YouTube 链接；Video Ask 需要已配置 AI 连接 | 可打开/记录视频，但无法进行 AI 提问 |
+| Video | Bilibili / YouTube 可嵌入视频或本地视频；Video Ask 需要已配置 AI 连接 | 可打开/记录视频，但无法进行 AI 提问 |
 
 ## 使用流程
 
@@ -245,7 +246,7 @@ npm run doctor
 5. 在右侧批注中按需展开 **个人学习笔记、Exa 文献检索、AI 问答与翻译**，不需要在多个独立窗口之间重复搬运上下文。
 6. 在个人学习笔记中填写标题、批注、颜色和标签；AI 对话会保存到同一条 Markdown 记录。启用 Memory 后，也可以对当前批注执行 **记住这条**，把该证据写入本地 Memory fact。
 7. 可选：在 **设置 → Exa 搜索** 中保存 Exa Key，再从“研究”菜单或当前证据进入检索。
-8. 可选：切换到 **视频** 模式，打开 YouTube 链接，保存时间点、ROI、字幕上下文和显式截取的画面证据。
+8. 可选：切换到 **视频** 模式，打开 Bilibili / YouTube 链接或本地视频，保存时间点、ROI、字幕上下文和显式截取的画面证据。
 9. 可选：在 **设置 → 记忆** 中开启本地 Memory，再通过顶部记忆入口查看、搜索、综合、回填或诊断 Memory facts。
 
 缩放时使用 `Ctrl + 鼠标滚轮` 或触控板捏合。普通滚轮和触控板滚动保留给连续阅读。
@@ -346,7 +347,7 @@ Memory 的全局 `brainId`、设置和派生 PGLite 索引保存在 Electron 应
 - Exa 会收到用户主动提交的研究问题、当前文字证据、筛选条件或来源 URL；框选图片本身不会发送给 Exa；
 - Exa 抓取内容当前只在窗口中暂存，不写入工作区，也不发送给 AI；
 - Memory 默认关闭；启用后 facts 写入本地 Markdown，后台提取和 AI 注入仍需分别开启；
-- Video 模式只接受经过校验的 YouTube 链接；嵌入播放器消息受 origin/source 校验，截图只有在用户明确附带 Video Ask 时才会发给 AI；
+- Video 模式只接受经过校验的 Bilibili / YouTube 链接或文件选择器注册的本地视频；嵌入播放器消息受 origin/source 校验，截图只有在用户明确附带 Video Ask 时才会发给 AI；
 - `.knowex/tmp/` 是临时目录，不应作为长期备份来源；
 - 永久删除或 30 天到期清理会同时删除关联截图。
 
@@ -452,7 +453,7 @@ Knowex/
 │  │  ├─ notes/          # Markdown 投影
 │  │  ├─ shortcuts/      # 全局截图快捷键生命周期
 │  │  ├─ storage/        # 配置、凭据、工作区索引和维护
-│  │  ├─ video/          # YouTube 记录、字幕窗口、截图证据、Video Markdown 和 Video Ask 后端
+│  │  ├─ video/          # 多来源视频、只读本地媒体通道、字幕、截图、Markdown 和 AI 后端
 │  │  └─ zotero/         # Local API、数据映射、导入和 Web API 导出
 │  ├─ preload/           # 最小化 contextBridge，不承载业务逻辑
 │  ├─ renderer/src/
@@ -491,7 +492,7 @@ Knowex/
 - `src/main/ai/` 通过 Provider Registry 和不同 connector 隔离云端协议与本地 CLI。
 - `src/main/exa/` 是独立检索边界，不进入 AI Provider Registry；其他模块只使用经过映射的公开来源 DTO。
 - `src/main/memory/` 在主进程内维护 Memory 后端；Markdown 是事实权威来源，PGLite 只做派生检索投影和后台 extraction job 队列，AI 注入通过独立 context assembler 接入，renderer 只通过最小化 `memory:*` IPC 管理设置、检索、回填、活动和诊断。
-- `src/main/video/` 在主进程内维护 Video 后端；YouTube URL、截图 ROI、字幕窗口和 Video Ask 通过 shared schemas 校验，AI 调用复用现有 `AIService`，renderer 的 Video 模式只通过 `video:*` preload API 访问这些能力。
+- `src/main/video/` 在主进程内维护 Video 后端；多平台 URL、注册的本地视频、截图 ROI、字幕窗口和 Video Ask 通过 shared schemas 校验，AI 调用复用现有 `AIService`，renderer 的 Video 模式只通过 `video:*` preload API 访问这些能力。
 - `src/main/zotero/` 将 HTTP、纯数据映射、导入流程和显式写回拆分为独立职责。
 - `scripts/environment-utils.mjs` 是维护脚本的统一环境规则来源，避免配置、诊断和 Electron 修复产生版本分叉。
 

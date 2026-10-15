@@ -1,4 +1,4 @@
-/** IPC exposure regression tests; video adds only a validated conversation write. */
+/** IPC exposure regressions: new video actions use registered ids or native pickers, never raw paths. */
 import { describe, expect, it } from 'vitest'
 import { IPC_CHANNELS } from './channels'
 
@@ -28,6 +28,8 @@ describe('Video IPC channels', () => {
 
     expect(videoChannels).toEqual([
       'video:open',
+      'video:open-local',
+      'video:open-recent',
       'video:list',
       'video:update-position',
       'video:capture-frame',
