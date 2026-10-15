@@ -3,10 +3,11 @@ import type { MemoryJobRecord } from '../../shared/domain/memory'
 
 export interface MemoryJobRunnerStore {
   recoverInterrupted(): Promise<number>
-  claim(limit: number): Promise<MemoryJobRecord[]>
+  claim(limit: number, excludedRegionIds?: string[], sourceId?: string): Promise<MemoryJobRecord[]>
   complete(id: string): Promise<MemoryJobRecord | undefined>
   retry(id: string, reasonCode: string): Promise<MemoryJobRecord | undefined>
   block(id: string, reasonCode: string): Promise<MemoryJobRecord | undefined>
+  release(id: string, reasonCode: string): Promise<MemoryJobRecord | undefined>
 }
 
 export interface MemoryJobProcessor {
@@ -19,28 +20,34 @@ export interface MemoryJobRunnerOptions {
   globalConcurrency?: number
   perRegionConcurrency?: number
   drainTimeoutMs?: number
+  sourceId?: () => Promise<string | undefined>
 }
 
 export class MemoryProviderUnavailableError extends Error {
   readonly code = 'PROVIDER_UNAVAILABLE'
 }
 
+export class MemoryExtractionPausedError extends Error {
+  readonly code = 'EXTRACTION_PAUSED'
+}
+
 export class MemoryJobRunner {
   private paused = true
   private disposed = false
-  private draining = false
+  private pumping?: Promise<void>
+  private recovery?: Promise<number>
+  private wakeRequested = false
   private readonly active = new Map<string, { job: MemoryJobRecord; controller: AbortController; done: Promise<void> }>()
 
   constructor(private readonly options: MemoryJobRunnerOptions) {}
 
   async start(): Promise<void> {
-    await this.options.store.recoverInterrupted()
-    this.paused = false
-    await this.wake()
+    await this.resume()
   }
 
   pause(): void {
     this.paused = true
+    for (const entry of this.active.values()) entry.controller.abort(new MemoryExtractionPausedError('Memory extraction paused.'))
   }
 
   async resume(): Promise<void> {
@@ -50,28 +57,46 @@ export class MemoryJobRunner {
   }
 
   async wake(): Promise<void> {
-    if (this.paused || this.disposed || this.draining) return
-    const available = (this.options.globalConcurrency ?? 2) - this.active.size
-    if (available <= 0) return
-    const jobs = await this.options.store.claim(available)
-    for (const job of jobs) {
-      if (this.active.size >= (this.options.globalConcurrency ?? 2)) break
-      if (this.activeRegionCount(job.regionId) >= (this.options.perRegionConcurrency ?? 1)) {
-        await this.options.store.retry(job.id, 'per_source_concurrency')
-        continue
+    if (this.paused || this.disposed) return
+    this.wakeRequested = true
+    if (!this.pumping) this.pumping = this.pump().finally(() => { this.pumping = undefined })
+    await this.pumping
+  }
+
+  private async pump(): Promise<void> {
+    // Recover once even when extraction was disabled at boot and enabled later.
+    this.recovery ??= this.options.store.recoverInterrupted().catch(error => { this.recovery = undefined; throw error })
+    await this.recovery
+    do {
+      this.wakeRequested = false
+      if (this.paused || this.disposed) return
+      const available = (this.options.globalConcurrency ?? 2) - this.active.size
+      if (available <= 0) return
+      const sourceId = await this.options.sourceId?.()
+      if (this.options.sourceId && !sourceId) return
+      const excluded = [...this.active.values()].filter(entry => this.activeRegionCount(entry.job.regionId) >= (this.options.perRegionConcurrency ?? 1)).map(entry => entry.job.regionId)
+      const jobs = await this.options.store.claim(available, excluded, sourceId)
+      for (const job of jobs) {
+        if (this.paused || this.disposed) {
+          await this.options.store.release(job.id, 'extraction_paused')
+        } else if (this.activeRegionCount(job.regionId) >= (this.options.perRegionConcurrency ?? 1)) {
+          await this.options.store.release(job.id, 'per_source_concurrency')
+        } else this.run(job)
       }
-      this.run(job)
-    }
+    } while (this.wakeRequested && !this.paused && !this.disposed)
   }
 
   async dispose(): Promise<void> {
     this.disposed = true
-    this.draining = true
+    await this.pumping
     const timeoutMs = this.options.drainTimeoutMs ?? 5000
-    await Promise.race([
-      Promise.all([...this.active.values()].map((entry) => entry.done)),
-      new Promise<void>((resolve) => setTimeout(resolve, timeoutMs))
-    ])
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      await Promise.race([
+        Promise.all([...this.active.values()].map((entry) => entry.done)),
+        new Promise<void>((resolve) => { timer = setTimeout(resolve, timeoutMs) })
+      ])
+    } finally { clearTimeout(timer) }
     for (const entry of this.active.values()) entry.controller.abort()
   }
 
@@ -81,15 +106,18 @@ export class MemoryJobRunner {
 
   private run(job: MemoryJobRecord): void {
     const controller = new AbortController()
-    const done = this.options.processor.process(job, controller.signal)
-      .then(async () => { await this.options.store.complete(job.id) })
+    const done = Promise.resolve().then(() => this.options.processor.process(job, controller.signal))
+      .then(async () => { controller.signal.throwIfAborted(); await this.options.store.complete(job.id) })
       .catch((error) => {
+        if (controller.signal.aborted) return this.options.store.release(job.id, 'extraction_paused').then(() => undefined)
+        if (error instanceof MemoryExtractionPausedError || error?.code === 'EXTRACTION_PAUSED') return this.options.store.block(job.id, 'extraction_paused').then(() => undefined)
         if (error instanceof MemoryProviderUnavailableError || error?.code === 'PROVIDER_UNAVAILABLE') return this.options.store.block(job.id, 'provider_unavailable').then(() => undefined)
         return this.options.store.retry(job.id, 'processor_error').then(() => undefined)
       })
+      .catch(error => console.warn('Memory job transition failed:', error))
       .finally(() => {
         this.active.delete(job.id)
-        if (!this.paused && !this.disposed) void this.wake()
+        if (!this.paused && !this.disposed) void this.wake().catch(error => console.warn('Memory queue wake failed:', error))
       })
     this.active.set(job.id, { job, controller, done })
   }

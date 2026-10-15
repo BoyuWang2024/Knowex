@@ -4,8 +4,7 @@
 import type { PGlite, Transaction } from '@electric-sql/pglite'
 import type { MemoryFact } from '../../shared/domain/memory'
 import { memoryFactSchema } from '../../shared/contracts/schemas/memory'
-import { openPglite } from './pglite-runtime'
-import { installMemoryIndexSchema } from './memory-index-schema'
+import { acquireMemoryDatabase, type MemoryDatabaseLease } from './memory-database'
 import type { MemoryFileProjection, MemoryIndexPort, MemoryIndexedSearchResult, MemorySnippetProjection } from './memory-index'
 import { buildLexicalTerms, scoreMemoryFact } from './memory-lexical'
 
@@ -16,19 +15,18 @@ export interface PgliteMemoryIndexOptions {
 
 export class PgliteMemoryIndex implements MemoryIndexPort {
   private db?: PGlite
+  private lease?: Promise<MemoryDatabaseLease>
 
   constructor(private readonly options: PgliteMemoryIndexOptions) {}
 
   async initialize(): Promise<void> {
-    if (this.db) return
-    this.db = await openPglite(this.options.dataDir)
-    await installMemoryIndexSchema(this.db)
+    this.lease ??= acquireMemoryDatabase(this.options.dataDir).catch(error => { this.lease = undefined; throw error })
+    this.db = (await this.lease).db
   }
 
   async close(): Promise<void> {
-    if (!this.db) return
-    await this.db.close()
-    this.db = undefined
+    if (!this.lease) return
+    try { await (await this.lease).release() } finally { this.lease = undefined; this.db = undefined }
   }
 
   async upsertFact(fact: MemoryFact): Promise<void> {
@@ -135,13 +133,12 @@ export class PgliteMemoryIndex implements MemoryIndexPort {
   async deleteDerivedIndex(): Promise<void> {
     const db = await this.requireDb()
     const brainId = await this.brainId()
-    for (const table of ['memory_aliases', 'memory_entities', 'memory_snippets', 'memory_facts', 'memory_files', 'memory_sources', 'memory_jobs']) {
-      await db.query(`DELETE FROM ${table} WHERE brain_id = $1`, [brainId])
-    }
-    await db.exec(`
-      DELETE FROM memory_diagnostics;
-      DELETE FROM memory_rebuilds;
-    `)
+    await db.transaction(async tx => {
+      for (const table of ['memory_aliases', 'memory_entities', 'memory_snippets', 'memory_facts', 'memory_files', 'memory_sources']) {
+        await tx.query(`DELETE FROM ${table} WHERE brain_id = $1`, [brainId])
+      }
+      await tx.exec('DELETE FROM memory_diagnostics; DELETE FROM memory_rebuilds;')
+    })
   }
 
   private async requireDb(): Promise<PGlite> {

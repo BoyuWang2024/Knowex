@@ -1,8 +1,62 @@
+/** Runner lifecycle regressions use deferred claims/providers so overlapping
+ * wakes, pauses and shutdown are tested without timing assumptions. */
 import { describe, expect, it, vi } from 'vitest'
 import type { MemoryJobRecord } from '../../shared/domain/memory'
 import { MemoryJobRunner, MemoryProviderUnavailableError } from './memory-job-runner'
 
 describe('MemoryJobRunner', () => {
+  it('coalesces simultaneous wake requests instead of overclaiming capacity', async () => {
+    const store = fakeStore([])
+    let releaseClaim!: (jobs: MemoryJobRecord[]) => void
+    store.claim.mockImplementationOnce(() => new Promise(resolve => { releaseClaim = resolve }))
+    const processor = { process: vi.fn(async () => {}) }
+    const runner = new MemoryJobRunner({ store, processor })
+    const first = runner.resume()
+    await vi.waitFor(() => expect(store.claim).toHaveBeenCalledOnce())
+    const second = runner.wake()
+    expect(store.claim).toHaveBeenCalledOnce()
+    releaseClaim([])
+    await Promise.all([first, second])
+    await runner.dispose()
+  })
+
+  it('does not launch a job whose claim finishes after pause', async () => {
+    const store = fakeStore([])
+    let releaseClaim!: (jobs: MemoryJobRecord[]) => void
+    store.claim.mockImplementationOnce(() => new Promise(resolve => { releaseClaim = resolve }))
+    const processor = { process: vi.fn(async () => {}) }
+    const runner = new MemoryJobRunner({ store, processor })
+    const pending = runner.resume()
+    await vi.waitFor(() => expect(store.claim).toHaveBeenCalledOnce())
+    runner.pause()
+    releaseClaim([job('1', 'a')])
+    await pending
+    expect(processor.process).not.toHaveBeenCalled()
+    await runner.dispose()
+  })
+
+  it('recovers interrupted work when enabled for the first time after startup', async () => {
+    const store = fakeStore([])
+    const runner = new MemoryJobRunner({ store, processor: { process: vi.fn(async () => {}) } })
+    await runner.resume()
+    await runner.resume()
+    expect(store.recoverInterrupted).toHaveBeenCalledOnce()
+    await runner.dispose()
+  })
+
+  it('aborts active work when paused', async () => {
+    const store = fakeStore([job('1', 'a')])
+    let signal!: AbortSignal
+    const runner = new MemoryJobRunner({ store, drainTimeoutMs: 1, processor: { process: vi.fn(async (_job, currentSignal) => {
+      signal = currentSignal
+      await new Promise<void>(resolve => currentSignal.addEventListener('abort', () => resolve(), { once: true }))
+    }) } })
+    await runner.resume()
+    runner.pause()
+    expect(signal.aborted).toBe(true)
+    await runner.dispose()
+  })
+
   it('runs jobs with global concurrency 2 and per-Region concurrency 1', async () => {
     const store = fakeStore([job('1', 'region-a'), job('2', 'region-a'), job('3', 'region-b')])
     const release: Array<() => void> = []
@@ -14,7 +68,7 @@ describe('MemoryJobRunner', () => {
     await runner.start()
 
     expect(processor.process).toHaveBeenCalledTimes(1)
-    expect(store.retry).toHaveBeenCalledWith('2', 'per_source_concurrency')
+    expect(store.release).toHaveBeenCalledWith('2', 'per_source_concurrency')
     release.splice(0).forEach((resolve) => resolve())
     await vi.waitFor(() => expect(store.complete).toHaveBeenCalledWith('1'))
   })
@@ -64,7 +118,8 @@ function fakeStore(initial: MemoryJobRecord[]) {
     claim: vi.fn(async (limit: number) => queue.splice(0, limit)),
     complete: vi.fn(async () => undefined),
     retry: vi.fn(async () => undefined),
-    block: vi.fn(async () => undefined)
+    block: vi.fn(async () => undefined),
+    release: vi.fn(async () => undefined)
   }
 }
 

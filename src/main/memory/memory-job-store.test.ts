@@ -1,9 +1,12 @@
+/** Real queue persistence tests cover atomic claims, workspace isolation and
+ * bounded retries; database behavior is never replaced by a mock. */
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { MemorySignal } from '../../shared/domain/memory'
 import { MemoryJobStore } from './memory-job-store'
+import { openPglite } from './pglite-runtime'
 
 const roots: string[] = []
 const brainId = 'brain_123e4567-e89b-12d3-a456-426614174000'
@@ -15,6 +18,60 @@ afterEach(async () => {
 })
 
 describe('MemoryJobStore', () => {
+  it('migrates a legacy queue key without losing attempts, state or deduplication', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'knowex-memory-job-migration-'))
+    roots.push(root)
+    const options = { dataDir: join(root, 'pglite'), brainId }
+    const store = new MemoryJobStore(options)
+    const original = await store.enqueue({ signal: signal(), sourceId, promptVersion: 'extract-v1' })
+    await store.claim()
+    await store.block(original.id, 'provider_unavailable')
+    await store.close()
+    const legacy = await openPglite(options.dataDir)
+    try {
+      await legacy.query('UPDATE memory_jobs SET idempotency_key = $1 WHERE id = $2', [`extract-v1:annotation:doc-1:note-1:${'a'.repeat(64)}`, original.id])
+      await legacy.query("UPDATE memory_metadata SET value = '1' WHERE key = 'schema_version'")
+    } finally { await legacy.close() }
+    try {
+      const migrated = await store.enqueue({ signal: signal(), sourceId, promptVersion: 'extract-v1' })
+      expect(migrated).toMatchObject({ id: original.id, state: 'blocked', attempts: 1, reasonCode: 'provider_unavailable' })
+      expect(await store.list()).toHaveLength(1)
+    } finally { await store.close() }
+  }, 60_000)
+
+  it('does not consume retry attempts for deferred regions and other workspaces', async () => {
+    await withStore(async store => {
+      const first = await store.enqueue({ signal: signal(), sourceId, promptVersion: 'extract-v1' })
+      await store.enqueue({ signal: { ...signal(), contentHash: 'b'.repeat(64) }, sourceId, promptVersion: 'extract-v1' })
+      const other = await store.enqueue({ signal: signal(), sourceId: 'ws_other', promptVersion: 'extract-v1' })
+      expect(await store.claim(2, ['note-1'], sourceId)).toEqual([])
+      expect(await store.claim(2, [], sourceId)).toHaveLength(1)
+      await store.release(first.id, 'extraction_paused')
+      expect(await store.get(first.id)).toMatchObject({ state: 'queued', attempts: 0 })
+      expect(await store.get(other.id)).toMatchObject({ state: 'queued', attempts: 0 })
+    })
+  }, 60_000)
+
+  it('claims each queued job at most once when consumers wake concurrently', async () => {
+    await withStore(async store => {
+      await store.enqueue({ signal: signal(), sourceId, promptVersion: 'extract-v1' })
+      await store.enqueue({ signal: { ...signal(), regionId: 'note-2' }, sourceId, promptVersion: 'extract-v1' })
+      const claimed = (await Promise.all([store.claim(2), store.claim(2)])).flat()
+      expect(claimed).toHaveLength(2)
+      expect(new Set(claimed.map(job => job.id)).size).toBe(2)
+      expect((await store.list()).map(job => job.attempts)).toEqual([1, 1])
+    })
+  }, 60_000)
+
+  it('keeps identical document locators from different workspaces separate', async () => {
+    await withStore(async store => {
+      const first = await store.enqueue({ signal: signal(), sourceId, promptVersion: 'extract-v1' })
+      const second = await store.enqueue({ signal: signal(), sourceId: 'ws_223e4567-e89b-12d3-a456-426614174000', promptVersion: 'extract-v1' })
+      expect(second.id).not.toBe(first.id)
+      expect(await store.list()).toHaveLength(2)
+    })
+  }, 60_000)
+
   it('persists locator-only jobs and de-duplicates by prompt version idempotency key', async () => {
     await withStore(async (store) => {
       const first = await store.enqueue({ signal: signal(), sourceId, promptVersion: 'extract-v1' })

@@ -1,8 +1,7 @@
 /** Derived PGLite queue for Memory extraction jobs; jobs store only locators and hashes, never source text or provider output. */
 import type { PGlite } from '@electric-sql/pglite'
 import type { MemoryExtractionSignalKind, MemoryJobRecord, MemoryJobState, MemorySignal } from '../../shared/domain/memory'
-import { openPglite } from './pglite-runtime'
-import { installMemoryIndexSchema } from './memory-index-schema'
+import { acquireMemoryDatabase, type MemoryDatabaseLease } from './memory-database'
 
 export interface MemoryJobStoreOptions {
   dataDir: string
@@ -19,6 +18,7 @@ export interface EnqueueMemoryJobInput {
 
 export class MemoryJobStore {
   private db?: PGlite
+  private lease?: Promise<MemoryDatabaseLease>
   private readonly now: () => string
   private readonly idFactory: () => string
 
@@ -28,22 +28,20 @@ export class MemoryJobStore {
   }
 
   async initialize(): Promise<void> {
-    if (this.db) return
-    this.db = await openPglite(this.options.dataDir)
-    await installMemoryIndexSchema(this.db)
+    this.lease ??= acquireMemoryDatabase(this.options.dataDir).catch(error => { this.lease = undefined; throw error })
+    this.db = (await this.lease).db
   }
 
   async close(): Promise<void> {
-    if (!this.db) return
-    await this.db.close()
-    this.db = undefined
+    if (!this.lease) return
+    try { await (await this.lease).release() } finally { this.lease = undefined; this.db = undefined }
   }
 
   async enqueue(input: EnqueueMemoryJobInput): Promise<MemoryJobRecord> {
     const brainId = await this.brainId()
     const db = await this.requireDb()
     const now = this.now()
-    const idempotencyKey = `${input.promptVersion}:${input.signal.kind}:${input.signal.documentId}:${input.signal.regionId}:${input.signal.contentHash}`
+    const idempotencyKey = `${input.sourceId}:${input.promptVersion}:${input.signal.kind}:${input.signal.documentId}:${input.signal.regionId}:${input.signal.contentHash}`
     const id = this.idFactory()
     await db.query(`
       INSERT INTO memory_jobs (brain_id, id, kind, source_id, document_id, region_id, content_hash, prompt_version, idempotency_key, state, reason_code, attempts, updated_at)
@@ -53,17 +51,32 @@ export class MemoryJobStore {
     return (await this.findByIdempotencyKey(idempotencyKey))!
   }
 
-  async claim(limit = 1): Promise<MemoryJobRecord[]> {
+  async claim(limit = 1, excludedRegionIds: string[] = [], sourceId?: string): Promise<MemoryJobRecord[]> {
     const brainId = await this.brainId()
     const db = await this.requireDb()
-    const rows = await db.query<{ id: string }>('SELECT id FROM memory_jobs WHERE brain_id = $1 AND state = $2 ORDER BY updated_at, id LIMIT $3', [brainId, 'queued', limit])
-    const claimed: MemoryJobRecord[] = []
-    for (const row of rows.rows) {
-      await db.query('UPDATE memory_jobs SET state = $1, attempts = attempts + 1, locked_at = $2, updated_at = $2 WHERE brain_id = $3 AND id = $4', ['running', this.now(), brainId, row.id])
-      const job = await this.get(row.id)
-      if (job) claimed.push(job)
-    }
-    return claimed
+    // Exclusive selection and transition prevent two wakes from claiming the
+    // same job. Select one per source region before spending an attempt.
+    return db.transaction(async tx => {
+      const candidates = await tx.query<JobRow>(`SELECT * FROM (
+        SELECT *, row_number() OVER (PARTITION BY source_id, region_id ORDER BY updated_at, id) AS region_order
+        FROM memory_jobs WHERE brain_id = $1 AND state = 'queued'
+          AND NOT (region_id = ANY($2::text[])) AND ($3::text IS NULL OR source_id = $3)
+      ) ranked WHERE region_order = 1 ORDER BY updated_at, id LIMIT $4`, [brainId, excludedRegionIds, sourceId ?? null, Math.max(0, limit)])
+      const claimed: MemoryJobRecord[] = []
+      for (const row of candidates.rows) {
+        const result = await tx.query<JobRow>("UPDATE memory_jobs SET state = 'running', attempts = attempts + 1, locked_at = $1, updated_at = $1 WHERE brain_id = $2 AND id = $3 AND state = 'queued' RETURNING *", [this.now(), brainId, row.id])
+        if (result.rows[0]) claimed.push(rowToJob(result.rows[0]))
+      }
+      return claimed
+    })
+  }
+
+  /** A pause/capacity decision did not attempt extraction; return the lease
+   * without consuming the bounded provider-failure retry budget. */
+  async release(id: string, reasonCode: string): Promise<MemoryJobRecord | undefined> {
+    const db = await this.requireDb()
+    await db.query("UPDATE memory_jobs SET state = 'queued', reason_code = $1, attempts = GREATEST(0, attempts - 1), locked_at = NULL, updated_at = $2 WHERE brain_id = $3 AND id = $4 AND state = 'running'", [reasonCode, this.now(), await this.brainId(), id])
+    return this.get(id)
   }
 
   async complete(id: string): Promise<MemoryJobRecord | undefined> {

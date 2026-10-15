@@ -1,6 +1,6 @@
 /** Edits one cloud or CLI connection without exposing stored secrets. Submit
  * payloads must match the transport-specific IPC contract; drafts stay local. */
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { AIConnectionPublic, AIConnectionTestPublic, AIModelDiscovery, AIModelPublic, AIProviderPresetPublic, AICapabilities, AIEndpointMode, AIProvider, AITransport, CapabilityVerificationPublic, ModelDiscoveryResult } from '@shared/domain/models'
 import type { DiscoverAIModelsInput, SaveAIConnectionInput, TestAIConnectionInput } from '@shared/contracts/ipc'
 import { useI18n } from '../../../i18n/I18nProvider'
@@ -173,8 +173,12 @@ export function AIConnectionEditor({ mode, connection, draft, presets, busy, tes
     verification
   } as DiscoverAIModelsInput)
 
-  useEffect(() => {
+  // Apply provider defaults in the selection event, before the user can type.
+  // A passive effect can race focus/fill and reinsert the old default name.
+  const changeProvider = (nextProvider: AIProvider): void => {
     if (mode === 'edit') return
+    const preset = presets.find(item => item.provider === nextProvider) ?? firstPreset
+    setProvider(preset.provider)
     const draftMatchesProvider = draft?.provider === preset.provider
     setName(draftMatchesProvider ? draft?.name ?? preset.defaultName : preset.defaultName)
     setTransport(draftMatchesProvider ? draft?.transport ?? preset.defaultTransport : preset.defaultTransport)
@@ -191,7 +195,7 @@ export function AIConnectionEditor({ mode, connection, draft, presets, busy, tes
     setVerification(draftMatchesProvider ? draft?.verification ?? emptyVerification : emptyVerification)
     setModels([])
     setDiscovery(undefined)
-  }, [draft, mode, preset])
+  }
 
   const clearNetworkDerivedState = (): void => {
     setVerification(emptyVerification)
@@ -304,7 +308,7 @@ export function AIConnectionEditor({ mode, connection, draft, presets, busy, tes
         <p>{language === 'en-US' ? preset.helpText.enUS : preset.helpText.zhCN}</p>
       </div>
       <label className="field"><span>{text.provider}</span>
-        <select value={provider} disabled={mode === 'edit'} onChange={(event) => setProvider(event.target.value as AIProvider)}>
+        <select value={provider} disabled={mode === 'edit'} onChange={(event) => changeProvider(event.target.value as AIProvider)}>
           {presets.map((item) => <option key={item.provider} value={item.provider}>{language === 'en-US' ? item.label.enUS : item.label.zhCN}</option>)}
         </select>
       </label>

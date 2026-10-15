@@ -2,6 +2,7 @@
 import type { MemoryExtractionSignalKind, MemorySettings, MemorySignal } from '../../shared/domain/memory'
 import type { RegionRecord } from '../../shared/domain/models'
 import { decideMemoryExtractionEligibility, sha256 } from './memory-eligibility'
+import { persistedRegionText } from './memory-source-text'
 
 export interface MemorySignalSink {
   publish(signal: MemorySignal): Promise<void>
@@ -24,8 +25,8 @@ export class MemorySignalService {
 
   async publishRegionUpdate(previous: RegionRecord, updated: RegionRecord): Promise<MemorySignal[]> {
     const signals: MemorySignal[] = []
-    const annotationText = [updated.note.title, updated.note.annotation, updated.asset.selectedText].filter(Boolean).join('\n')
-    const previousAnnotationHash = sha256([previous.note.title, previous.note.annotation, previous.asset.selectedText].filter(Boolean).join('\n').trim())
+    const annotationText = persistedRegionText(updated, 'annotation')
+    const previousAnnotationHash = sha256(persistedRegionText(previous, 'annotation'))
     signals.push(...await this.maybePublish({
       kind: 'annotation',
       documentId: updated.asset.anchor.documentId,
@@ -34,8 +35,8 @@ export class MemorySignalService {
       previousHash: previousAnnotationHash
     }))
 
-    const conversationText = updated.note.conversation.map((message) => `${message.role}: ${message.content}`).join('\n')
-    const previousConversationHash = sha256(previous.note.conversation.map((message) => `${message.role}: ${message.content}`).join('\n').trim())
+    const conversationText = persistedRegionText(updated, 'saved_conversation')
+    const previousConversationHash = sha256(persistedRegionText(previous, 'saved_conversation'))
     signals.push(...await this.maybePublish({
       kind: 'saved_conversation',
       documentId: updated.asset.anchor.documentId,
@@ -53,7 +54,7 @@ export class MemorySignalService {
         kind: 'zotero_import',
         documentId: record.asset.anchor.documentId,
         regionId: record.note.id,
-        text: [record.note.title, record.note.annotation, record.asset.selectedText].filter(Boolean).join('\n')
+        text: persistedRegionText(record, 'zotero_import')
       }))
     }
     return signals

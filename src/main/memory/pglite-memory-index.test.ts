@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest'
 import type { MemoryFact } from '../../shared/domain/memory'
 import { PgliteMemoryIndex } from './pglite-memory-index'
 import { openPglite } from './pglite-runtime'
+import { MemoryJobStore } from './memory-job-store'
 
 async function withTempDir<T>(fn: (dir: string) => Promise<T>): Promise<T> {
   const dir = await mkdtemp(join(tmpdir(), 'knowex-pglite-memory-index-'))
@@ -39,6 +40,47 @@ const fact: MemoryFact = {
 }
 
 describe('PgliteMemoryIndex', () => {
+  it('deletes only search projections while retaining persisted extraction jobs', async () => {
+    await withTempDir(async dir => {
+      const options = { dataDir: join(dir, 'pglite'), brainId: 'brain_123e4567-e89b-12d3-a456-426614174000' }
+      const jobs = new MemoryJobStore(options)
+      await jobs.enqueue({ sourceId: fact.sourceId, promptVersion: 'v1', signal: { id: 'signal-1', kind: 'annotation', documentId: 'doc-1', regionId: 'note-1', contentHash: 'a'.repeat(64), reasonCode: 'eligible', createdAt: fact.createdAt } })
+      await jobs.close()
+      const index = new PgliteMemoryIndex(options)
+      try { await index.deleteDerivedIndex() } finally { await index.close() }
+      try { expect(await jobs.list()).toHaveLength(1) } finally { await jobs.close() }
+    })
+  }, 60_000)
+
+  it('retains facts and queued work when index and queue share the application database', async () => {
+    await withTempDir(async dir => {
+      const options = { dataDir: join(dir, 'pglite'), brainId: 'brain_123e4567-e89b-12d3-a456-426614174000' }
+      const index = new PgliteMemoryIndex(options)
+      const jobs = new MemoryJobStore(options)
+      try {
+        await Promise.all([index.initialize(), jobs.initialize()])
+        await index.upsertFact(fact)
+        await jobs.enqueue({ sourceId: fact.sourceId, promptVersion: 'v1', signal: { id: 'signal-1', kind: 'annotation', documentId: 'doc-1', regionId: 'note-1', contentHash: 'a'.repeat(64), reasonCode: 'eligible', createdAt: fact.createdAt } })
+        // Rebuilding a search index must never erase a running or queued job.
+        await index.deleteDerivedIndex()
+        expect(await jobs.list()).toHaveLength(1)
+        await index.upsertFact(fact)
+      } finally {
+        await jobs.close()
+        await index.close()
+      }
+      const reopenedIndex = new PgliteMemoryIndex(options)
+      const reopenedJobs = new MemoryJobStore(options)
+      try {
+        expect(await reopenedIndex.getFact(fact.id)).toMatchObject({ claim: fact.claim })
+        expect(await reopenedJobs.list()).toHaveLength(1)
+      } finally {
+        await reopenedJobs.close()
+        await reopenedIndex.close()
+      }
+    })
+  }, 60_000)
+
   it('persists snippet identity resolved from the dynamic brain provider', async () => {
     await withTempDir(async (dir) => {
       const dataDir = join(dir, 'pglite')

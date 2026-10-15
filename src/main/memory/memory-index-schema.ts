@@ -1,7 +1,8 @@
-/** Memory Foundation module ported from the donor line; keep it independent from renderer, IPC, and AI wiring while Markdown remains canonical and PGLite remains derived. */
+/** Installs derived Memory tables and backward-compatible migrations. Version 2
+ * scopes existing queue keys to their workspace without resetting job state. */
 import type { PGlite } from '@electric-sql/pglite'
 
-export const MEMORY_INDEX_SCHEMA_VERSION = 1
+export const MEMORY_INDEX_SCHEMA_VERSION = 2
 
 export async function installMemoryIndexSchema(db: PGlite): Promise<void> {
   await db.exec(`
@@ -111,5 +112,6 @@ export async function installMemoryIndexSchema(db: PGlite): Promise<void> {
     CREATE INDEX IF NOT EXISTS memory_facts_terms_idx ON memory_facts USING gin (terms gin_trgm_ops);
     CREATE INDEX IF NOT EXISTS memory_snippets_terms_idx ON memory_snippets USING gin (terms gin_trgm_ops);
   `)
+  await db.query("UPDATE memory_jobs SET idempotency_key = source_id || ':' || idempotency_key WHERE left(idempotency_key, length(source_id) + 1) <> source_id || ':'")
   await db.query("INSERT INTO memory_metadata (key, value) VALUES ('schema_version', $1) ON CONFLICT (key) DO UPDATE SET value = excluded.value", [String(MEMORY_INDEX_SCHEMA_VERSION)])
 }

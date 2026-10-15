@@ -160,7 +160,8 @@ export function createAppServices(config: ConfigStore): AppServices {
   })
   const memoryJobRunner = new MemoryJobRunner({
     store: memoryJobStore,
-    processor: new MemoryExtractionJobProcessor(repository, extraction, memory)
+    sourceId: async () => repository.getWorkspaceIdentity().then(identity => identity.workspaceId).catch(() => undefined),
+    processor: new MemoryExtractionJobProcessor(repository, extraction, memory, memorySettings)
   })
   const currentWorkspaceSourceId = async (): Promise<string> => (await repository.getWorkspaceIdentity()).workspaceId
   const memoryBackfill = new MemoryBackfillService(repository, memorySettings, memoryJobStore, memoryJobRunner, currentWorkspaceSourceId)

@@ -1,11 +1,11 @@
 /** Backfill planner for Memory extraction; preview is read-only and explicit start only queues locator jobs for eligible persisted sources. */
 import type { MemoryBackfillPreview, MemoryBackfillPreviewInput, MemoryBackfillRun, MemoryBackfillStartInput, MemoryExtractionSignalKind, MemorySignal } from '../../shared/domain/memory'
-import type { RegionRecord } from '../../shared/domain/models'
 import type { WorkspaceRepository } from '../storage/workspace-repository'
 import type { MemorySettingsService } from './memory-settings-service'
 import type { MemoryJobStore } from './memory-job-store'
 import type { MemoryJobRunner } from './memory-job-runner'
 import { decideMemoryExtractionEligibility } from './memory-eligibility'
+import { persistedRegionText } from './memory-source-text'
 
 export class MemoryBackfillService {
   private lastPreview?: MemoryBackfillPreview
@@ -34,7 +34,7 @@ export class MemoryBackfillService {
     for (const region of [...index.regions].sort((a, b) => a.note.id.localeCompare(b.note.id))) {
       if (items.length >= limit) break
       for (const kind of sourceKinds) {
-        const text = sourceTextFor(kind, region)
+        const text = persistedRegionText(region, kind)
         const decision = decideMemoryExtractionEligibility({ kind, persisted: true, trashed: trashedIds.has(region.note.id), text })
         items.push({ documentId: region.asset.anchor.documentId, regionId: region.note.id, kind, reasonCode: decision.reason, eligible: decision.eligible })
         if (items.length >= limit) break
@@ -55,7 +55,7 @@ export class MemoryBackfillService {
         continue
       }
       const region = await this.repository.getRegion(item.regionId)
-      const text = sourceTextFor(item.kind, region)
+      const text = persistedRegionText(region, item.kind)
       const decision = decideMemoryExtractionEligibility({ kind: item.kind, persisted: true, text })
       if (!decision.eligible) {
         skipped += 1
@@ -87,11 +87,6 @@ export class MemoryBackfillService {
     this.state = { ...this.state, state: 'cancelled' }
     return this.state
   }
-}
-
-function sourceTextFor(kind: MemoryExtractionSignalKind, region: RegionRecord): string {
-  if (kind === 'saved_conversation') return region.note.conversation.map((message) => `${message.role}: ${message.content}`).join('\n')
-  return [region.note.title, region.note.annotation, region.asset.selectedText].filter(Boolean).join('\n')
 }
 
 function countByReason(items: MemoryBackfillPreview['items']): Record<string, number> {
