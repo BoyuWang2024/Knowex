@@ -20,6 +20,87 @@ async function prepareMemory({ app, page, workspace }) {
   })
 }
 
+test('Memory synthesis works without an open document and citations and entities expose their saved facts', async ({ knowex }, testInfo) => {
+  const { page } = knowex
+  await prepareMemory(knowex)
+  await page.getByRole('button', { name: '记忆', exact: true }).click()
+  await page.getByRole('tab', { name: '综合', exact: true }).click()
+  const panel = page.locator('.memory-synthesis-panel')
+  await page.getByRole('textbox', { name: '问题', exact: true }).fill('石墨烯')
+  await expect(panel.getByRole('button', { name: '综合', exact: true })).toBeEnabled()
+  await panel.getByRole('button', { name: '综合', exact: true }).click()
+  await expect(panel.locator('.memory-synthesis-result')).toContainText('石墨烯测试记忆')
+  await panel.locator('.memory-citations button').first().click()
+  await expect(panel.locator('.memory-detail h3')).toContainText('石墨烯测试记忆')
+  await page.getByRole('tab', { name: '实体', exact: true }).click()
+  await page.getByRole('textbox', { name: '实体', exact: true }).fill('石墨烯')
+  await page.locator('.memory-entity-facts button').first().click()
+  await expect(page.locator('.memory-entity-panel .memory-detail h3')).toContainText('石墨烯测试记忆')
+  await page.locator('.memory-entity-panel').getByRole('button', { name: '低', exact: true }).click()
+  await expect(page.locator('.memory-entity-panel').getByRole('button', { name: '低', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await page.screenshot({ path: testInfo.outputPath('memory-entity-detail.png') })
+  expect(knowex.errors).toEqual([])
+})
+
+test('entity and synthesis errors can be retried and late entity reads do not replace a newer query', async ({ knowex }, testInfo) => {
+  const { app, page } = knowex
+  const saved = await prepareMemory(knowex)
+  await page.evaluate(async () => {
+    const preferences = await window.knowex.preferences.get()
+    await window.knowex.preferences.save({ ...preferences, appearance: { ...preferences.appearance, theme: 'dark' } })
+    await window.knowex.language.set('en-US')
+  })
+  await page.reload(); await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(980, 680))
+  // Explicit failure/timing fixture. The separate test above exercises real
+  // entity and synthesis services; getFact and stored records remain real here.
+  await app.evaluate(({ ipcMain }, factId) => {
+    const state = { queries: [], summarize: 0, finish: undefined }
+    globalThis.knowexMemoryReadFixture = state
+    ipcMain.removeHandler('memory:entity'); ipcMain.removeHandler('memory:synthesize')
+    ipcMain.handle('memory:entity', (_event, { query }) => {
+      state.queries.push(query)
+      if (state.queries.length === 1) throw new Error('Synthetic entity failure.')
+      const result = { entities: [{ slug: query, displayName: query, factIds: [factId] }] }
+      if (query === 'first') return new Promise(resolve => { state.finish = () => resolve(result) })
+      return result
+    })
+    ipcMain.handle('memory:synthesize', () => {
+      if (++state.summarize === 1) throw new Error('Synthetic synthesis failure.')
+      return { answer: '[M1] Synthetic local summary.', citations: [{ factId, sourceId: 'fixture', label: '[M1]' }], contradictions: [], gaps: [], generatedBySynthesis: true, saved: false }
+    })
+  }, saved.factId)
+  await page.getByRole('button', { name: 'Memory', exact: true }).click()
+  await page.getByRole('tab', { name: 'Entities', exact: true }).click()
+  const panel = page.locator('.memory-entity-panel'), input = page.getByRole('textbox', { name: 'Entity', exact: true })
+  await input.fill('retry')
+  await expect(panel.getByRole('alert')).toContainText('Synthetic entity failure')
+  await panel.getByRole('button', { name: 'Retry', exact: true }).click()
+  await expect(panel.locator('.entity-list')).toContainText('retry')
+  await input.fill('first')
+  await expect.poll(() => app.evaluate(() => globalThis.knowexMemoryReadFixture.queries.includes('first'))).toBe(true)
+  await input.fill('second')
+  await expect(panel.locator('.entity-list')).toContainText('second')
+  await app.evaluate(() => globalThis.knowexMemoryReadFixture.finish())
+  await expect(panel.locator('.entity-list')).toContainText('second')
+  await panel.locator('.memory-entity-facts button').click()
+  await expect(panel.locator('.memory-detail h3')).toBeVisible()
+  for (const sample of await textContrasts(panel, 'p, input, button:not(:disabled), strong, h3, dt, dd')) expect(sample.ratio, sample.label).toBeGreaterThanOrEqual(4.5)
+  await page.screenshot({ path: testInfo.outputPath('memory-entity-dark.png') })
+  await page.getByRole('tab', { name: 'Synthesize', exact: true }).click()
+  const synthesis = page.locator('.memory-synthesis-panel'), question = page.getByRole('textbox', { name: 'Question', exact: true })
+  await question.fill('Synthetic local summary')
+  await synthesis.getByRole('button', { name: 'Synthesize', exact: true }).click()
+  await expect(synthesis.getByRole('alert')).toContainText('Synthetic synthesis failure')
+  await expect(question).toHaveValue('Synthetic local summary')
+  await synthesis.getByRole('button', { name: 'Synthesize', exact: true }).click()
+  await expect(synthesis.locator('.memory-synthesis-result')).toContainText('Synthetic local summary')
+  await synthesis.locator('.memory-citations button').focus(); await page.keyboard.press('Enter')
+  await expect(synthesis.locator('.memory-detail h3')).toBeVisible()
+  for (const sample of await textContrasts(synthesis, 'p, textarea, button:not(:disabled), pre, h3, dt, dd')) expect(sample.ratio, sample.label).toBeGreaterThanOrEqual(4.5)
+  await page.screenshot({ path: testInfo.outputPath('memory-synthesis-dark.png') })
+  expect(knowex.errors).toEqual([])
+})
+
 test('a malformed sibling Memory row blocks correction without losing the file or the unsaved draft', async ({ knowex }, testInfo) => {
   const { page, workspace } = knowex
   await prepareMemory(knowex)

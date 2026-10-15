@@ -211,8 +211,10 @@ export interface MemoryActivityItem {
 export interface MemorySynthesizeInput {
   question: string
   sourceIds?: string[]
-  destinationDocumentId: string
+  // Retained for older callers; a read-only summary does not need a destination.
+  destinationDocumentId?: string
   providerConnectionId?: string
+  language?: 'zh-CN' | 'en-US'
 }
 
 export interface MemorySynthesizeResult {

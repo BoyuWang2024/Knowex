@@ -20,6 +20,7 @@
 .memory-search-grid { display: grid; grid-template-columns: minmax(260px, 360px) minmax(0, 1fr); gap: 12px; min-height: 420px; }
 .memory-list-pane { display: flex; flex-direction: column; gap: 8px; }
 .memory-list-pane input { width: 100%; }
+.memory-list-pane input { padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-sm); color: var(--ink); background: var(--surface); font-size: var(--text-control); }
 .memory-fact-card { display: grid; gap: 5px; border: 1px solid var(--line); border-radius: 8px; padding: 9px; background: var(--surface); color: var(--ink); text-align: left; cursor: pointer; }
 .memory-fact-card.active { border-color: var(--accent-label); box-shadow: inset 3px 0 0 var(--green); }
 .memory-fact-card strong, .memory-detail h3 { overflow-wrap: anywhere; }
@@ -45,6 +46,8 @@
 .memory-backfill-counts dd { margin: 0; }
 .memory-inline-actions button:disabled, .memory-activity-row button:disabled { opacity: .55; cursor: not-allowed; }
 .entity-list { display: grid; gap: 8px; }
+.memory-entity-facts { display: grid; gap: 8px; }
+.entity-list button[aria-pressed="true"] { border-color: var(--accent-label); }
 .entity-list button,
 .memory-activity-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; border: 1px solid var(--line); border-radius: 8px; padding: 8px; background: var(--surface); }
 .entity-list button { color: var(--ink); text-align: left; cursor: pointer; }

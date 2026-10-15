@@ -6,34 +6,37 @@ export class MemorySynthesisService {
   constructor(private readonly recall: Pick<MemoryRecallService, 'recall'>) {}
 
   async synthesize(input: MemorySynthesizeInput): Promise<MemorySynthesizeResult> {
+    const chinese = input.language === 'zh-CN'
     const recalled = await this.recall.recall({
       query: input.question,
       sourceIds: input.sourceIds,
       tokenBudget: 4000,
       limit: 25
     })
-    if (!recalled.items.length) {
+    const used = recalled.items.filter(item => item.fact.claim.trim()).slice(0, 8)
+    if (!used.length) {
       return {
-        answer: 'No grounded memory facts were found for this synthesis.',
+        answer: chinese ? '没有找到与问题相关的已保存记忆。' : 'No grounded memory facts were found for this synthesis.',
         citations: [],
         contradictions: [],
-        gaps: ['No recalled facts matched the question.'],
+        gaps: [chinese ? '请换用记忆中的关键词，或先保存相关事实。' : 'No recalled facts matched the question.'],
         generatedBySynthesis: true,
         saved: false
       }
     }
-    const citations: MemoryTraceItem[] = recalled.items.map((item) => ({
+    // A citation must refer to a displayed claim, never to an omitted candidate.
+    const citations: MemoryTraceItem[] = used.map((item) => ({
       factId: item.fact.id,
       label: item.marker,
       sourceId: item.fact.sourceId,
       documentId: item.fact.documentId
     }))
-    const activeClaims = recalled.items.map((item) => item.fact.claim.trim()).filter(Boolean)
+    const activeClaims = used.map((item) => item.fact.claim.trim())
     return {
-      answer: activeClaims.slice(0, 8).map((claim, index) => `${index + 1}. ${claim}`).join('\n'),
+      answer: used.map((item, index) => `${index + 1}. ${item.marker} ${item.fact.claim.trim()}`).join('\n'),
       citations,
       contradictions: findContradictions(activeClaims),
-      gaps: recalled.items.length < 2 ? ['Only one fact was available; treat synthesis as narrow.'] : [],
+      gaps: used.length < 2 ? [chinese ? '当前仅有一条相关事实，摘要覆盖范围有限。' : 'Only one fact was available; treat synthesis as narrow.'] : [],
       generatedBySynthesis: true,
       saved: false
     }

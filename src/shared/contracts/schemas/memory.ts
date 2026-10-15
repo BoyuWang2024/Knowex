@@ -141,7 +141,8 @@ export const retryMemoryActivityInputSchema = z.object({
 export const synthesizeMemoryInputSchema = z.object({
   question: z.string().trim().min(1).max(20_000),
   sourceIds: z.array(memorySourceIdSchema).max(20).optional(),
-  destinationDocumentId: memoryDocumentIdSchema,
+  destinationDocumentId: memoryDocumentIdSchema.optional(),
+  language: z.enum(['zh-CN', 'en-US']).optional(),
   providerConnectionId: z.string().trim().min(1).max(120).optional()
 }).strict()
 

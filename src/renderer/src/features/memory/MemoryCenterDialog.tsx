@@ -39,7 +39,7 @@ export function MemoryCenterDialog({ open, memory, documentId, onClose }: { open
         <div ref={bodyRef} className="memory-center-body" tabIndex={0} role="region" aria-label={text[tab]}>
         {tab === 'overview' && <MemoryOverview memory={memory} />}
         {tab === 'search' && <MemorySearchPanel refreshKey={refreshKey} />}
-        {tab === 'entities' && <MemoryEntityPanel />}
+        {tab === 'entities' && <MemoryEntityPanel refreshKey={refreshKey} />}
         {tab === 'synthesize' && <MemorySynthesisPanel documentId={documentId} />}
         {tab === 'backfill' && <MemoryBackfillDialog refreshKey={refreshKey} />}
         {tab === 'activity' && <MemoryActivityPanel />}
