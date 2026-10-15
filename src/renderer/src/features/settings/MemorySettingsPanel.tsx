@@ -1,4 +1,5 @@
-/** Memory settings pane for the 0.7 settings shell; it saves only through the typed Memory preload API and never exposes raw files or indexes. */
+/** Memory settings pane saves through typed IPC. Live settings and save receipts
+ * merge only unchanged fields; edits made during an in-flight save must survive. */
 import { PauseCircle, PlayCircle } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { AIConnectionPublic } from '@shared/domain/models'
@@ -14,6 +15,9 @@ export function MemorySettingsPanel({ settings, connections, onSaved, onError }:
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
   const previousSettings = useRef(settings)
+  const editRevision = useRef(0)
+  const saveInFlight = useRef(false)
+  const edited = (): void => { editRevision.current++; setSaved(false) }
 
   useEffect(() => {
     const previous = previousSettings.current
@@ -22,15 +26,21 @@ export function MemorySettingsPanel({ settings, connections, onSaved, onError }:
   }, [settings])
 
   const save = async (): Promise<void> => {
+    if (saveInFlight.current) return
+    saveInFlight.current = true
+    const submitted = draft, revision = editRevision.current
     setSaving(true)
+    setSaved(false)
     try {
-      const saved = await window.knowex.memory.saveSettings(draft)
-      setDraft(saved)
-      setSaved(true)
+      const saved = await window.knowex.memory.saveSettings(submitted)
+      setDraft(current => mergeMemorySettingsDraft(current, submitted, saved))
+      previousSettings.current = saved
+      setSaved(revision === editRevision.current)
       onSaved(saved)
     } catch (error) {
       onError(error)
     } finally {
+      saveInFlight.current = false
       setSaving(false)
     }
   }
@@ -41,7 +51,7 @@ export function MemorySettingsPanel({ settings, connections, onSaved, onError }:
   const providerMissing = !configuredConnections.some(connection => connection.id === draft.extractionConnectionId)
 
   return (
-    <section className="memory-settings-panel" aria-label={text.center} onChange={() => setSaved(false)}>
+    <section className="memory-settings-panel" aria-label={text.center} onChange={edited}>
       <div className="settings-card">
         <div className="privacy-note"><p>{text.localMarkdownConsent}</p></div>
         <div className="settings-toggle-list">
@@ -60,7 +70,7 @@ export function MemorySettingsPanel({ settings, connections, onSaved, onError }:
         </div>
         <label className="field settings-control"><span>{text.provider}</span><select value={draft.extractionConnectionId ?? ''} disabled={!draft.enabled} onChange={(event) => setDraft({ ...draft, extractionConnectionId: event.target.value || undefined })}><option value="">{text.selectConfiguredProvider}</option>{providerMissing && draft.extractionConnectionId && <option value={draft.extractionConnectionId} disabled>{language === 'en-US' ? 'Saved provider unavailable' : '已保存的服务不可用'}</option>}{configuredConnections.map((connection) => <option key={connection.id} value={connection.id}>{connection.name}</option>)}</select></label>
         {extractionNeedsProvider && providerMissing && <p className="settings-help error">{text.extractionRequiresProvider}</p>}
-        <button type="button" className="button" disabled={!draft.enabled} onClick={() => { setSaved(false); setDraft({ ...draft, backgroundExtraction: { ...draft.backgroundExtraction, paused: !draft.backgroundExtraction.paused } }) }}>{draft.backgroundExtraction.paused ? <PlayCircle size={15} /> : <PauseCircle size={15} />}{draft.backgroundExtraction.paused ? text.resumeExtraction : text.pauseExtraction}</button>
+        <button type="button" className="button" disabled={!draft.enabled} onClick={() => { edited(); setDraft({ ...draft, backgroundExtraction: { ...draft.backgroundExtraction, paused: !draft.backgroundExtraction.paused } }) }}>{draft.backgroundExtraction.paused ? <PlayCircle size={15} /> : <PauseCircle size={15} />}{draft.backgroundExtraction.paused ? text.resumeExtraction : text.pauseExtraction}</button>
       </div>
 
       <div className="dialog-actions">{saved && <span role="status">{text.saved}</span>}<button type="button" className="button primary" disabled={saving || (extractionNeedsProvider && providerMissing)} onClick={() => void save()}>{saving ? text.saving : text.saveMemorySettings}</button></div>

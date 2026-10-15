@@ -2,6 +2,43 @@
  * fixture is saved as a path only; no CLI or external provider is invoked. */
 import { test, expect, finishOnboarding } from './fixtures.mjs'
 
+test('Memory save receipts preserve settings edited while the request was pending', async ({ knowex }) => {
+  const { app, page } = knowex
+  await finishOnboarding(page)
+  const settings = await page.evaluate(() => window.knowex.memory.getSettings())
+  // Controlled receipts exercise form ownership; the existing tests below cover
+  // real configuration storage and deleted-provider reconciliation separately.
+  await app.evaluate(({ ipcMain }, initial) => {
+    globalThis.memorySettingsFixture = initial
+    ipcMain.removeHandler('memory:get-settings'); ipcMain.removeHandler('memory:save-settings')
+    ipcMain.handle('memory:get-settings', () => globalThis.memorySettingsFixture)
+    ipcMain.handle('memory:save-settings', (_event, input) => new Promise(resolve => {
+      globalThis.finishMemorySettingsSave = () => { globalThis.memorySettingsFixture = input; resolve(input) }
+    }))
+  }, settings)
+  await page.getByTitle('设置', { exact: true }).click()
+  await page.locator('.settings-nav-item').filter({ has: page.locator('strong', { hasText: '记忆' }) }).click()
+  const panel = page.locator('.memory-settings-panel')
+  await panel.getByLabel('启用本地 Markdown 记忆', { exact: true }).check()
+  await panel.getByRole('button', { name: '保存记忆设置', exact: true }).click()
+  await expect(panel.getByRole('button', { name: '正在保存...', exact: true })).toBeDisabled()
+  await panel.getByLabel('在 AI 请求中使用召回的记忆', { exact: true }).check()
+  await panel.getByLabel('已保存批注', { exact: true }).check()
+  await app.evaluate(() => globalThis.finishMemorySettingsSave())
+  await expect(panel.getByRole('button', { name: '保存记忆设置', exact: true })).toBeEnabled()
+  await expect(panel.getByLabel('在 AI 请求中使用召回的记忆', { exact: true })).toBeChecked()
+  await expect(panel.getByLabel('已保存批注', { exact: true })).toBeChecked()
+  await expect(panel.getByRole('status')).toHaveCount(0)
+  expect((await page.evaluate(() => window.knowex.memory.getSettings())).injectIntoAI).toBe(false)
+  await page.evaluate(() => window.knowex.language.set('en-US'))
+  await panel.getByRole('button', { name: 'Save Memory Settings', exact: true }).focus(); await page.keyboard.press('Enter')
+  await expect(panel.getByRole('button', { name: 'Saving...', exact: true })).toBeDisabled()
+  await app.evaluate(() => globalThis.finishMemorySettingsSave())
+  await expect(panel.getByRole('status')).toHaveText('Saved locally')
+  expect((await page.evaluate(() => window.knowex.memory.getSettings())).injectIntoAI).toBe(true)
+  expect(knowex.errors).toEqual([])
+})
+
 test('deleting the extraction connection refreshes Memory while retaining unsaved source choices', async ({ knowex }, testInfo) => {
   const { page } = knowex
   await finishOnboarding(page)

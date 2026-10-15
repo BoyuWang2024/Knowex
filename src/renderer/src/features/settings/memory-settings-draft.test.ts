@@ -11,3 +11,12 @@ it('preserves edited fields while incorporating deletion of the selected provide
     ...next, injectIntoAI: true, backgroundExtraction: { ...next.backgroundExtraction, annotations: true }
   })
 })
+
+it('merges a save receipt without discarding fields edited after submission', () => {
+  const submitted = { ...DEFAULT_MEMORY_SETTINGS, enabled: true }
+  const draft = { ...submitted, injectIntoAI: true, backgroundExtraction: { ...submitted.backgroundExtraction, annotations: true, paused: false } }
+  const receipt = { ...submitted, defaultTokenBudget: 1800 }
+  expect(mergeMemorySettingsDraft(draft, submitted, receipt)).toEqual({
+    ...draft, defaultTokenBudget: 1800
+  })
+})
