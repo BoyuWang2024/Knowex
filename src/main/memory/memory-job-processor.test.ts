@@ -12,6 +12,15 @@ const settings = { ...DEFAULT_MEMORY_SETTINGS, enabled: true, extractionConnecti
 const settingsService = { getSettings: async () => settings }
 
 describe('MemoryExtractionJobProcessor', () => {
+  it('does not commit repeated candidates from the same provider response', async () => {
+    const region = makeRegion('The user prefers concise summaries.')
+    const candidate = { claim: 'User prefers concise summaries.', kind: 'preference', evidenceQuote: 'prefers concise summaries', confidence: .9, entitySlugs: [] }
+    const remember = vi.fn(async () => ({ factId: 'mem_1', status: 'committed' as const }))
+    const processor = new MemoryExtractionJobProcessor({ getRegion: async () => region }, { extract: async () => ({ candidates: [candidate, { ...candidate, claim: 'USER PREFERS CONCISE SUMMARIES.' }] }) } as never, { listFacts: async () => [], remember }, settingsService)
+    expect(await processor.process(job(region))).toEqual({ committed: 1, skipped: 1 })
+    expect(remember).toHaveBeenCalledOnce()
+  })
+
   it('rehydrates persisted Region text, verifies hash, and commits host-owned research facts', async () => {
     const region = makeRegion('The user prefers concise summaries.')
     const remember = vi.fn(async (input) => ({ factId: 'mem_1', status: 'committed' as const, fact: input }))

@@ -51,6 +51,41 @@ function replyWithFact(request, response) {
   response.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ candidates: [{ claim: sourceClaim, kind: 'fact', evidenceQuote: sourceClaim, confidence: .9, entitySlugs: [] }] }) } }] }))
 }
 
+test('extraction keeps separate evidence, accepts new facts in a note and treats no candidates as success', async ({ knowex }) => {
+  const { page } = knowex
+  const api = await setupJobs(knowex)
+  try {
+    api.control.respond = replyWithFact
+    await configureExtraction(page)
+    const first = await createNote(page)
+    const second = await createNote(page)
+    const activity = () => page.evaluate(() => window.knowex.memory.listActivity())
+    await expect.poll(async () => (await activity()).filter(item => item.metadata.state === 'succeeded').length).toBe(2)
+    let facts = await page.evaluate(() => window.knowex.memory.listFacts())
+    expect(facts).toHaveLength(2)
+    expect(new Set(facts.map(fact => fact.provenance.regionId))).toEqual(new Set([first.note.id, second.note.id]))
+    const nextClaim = 'Synthetic memory: preserve the separate sample identifier ALPHA.'
+    api.control.respond = (_request, response) => {
+      response.writeHead(200, { 'Content-Type': 'application/json' })
+      response.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ candidates: [claim, nextClaim, nextClaim.toUpperCase()].map(value => ({ claim: value, kind: 'fact', evidenceQuote: value === claim ? claim : nextClaim, confidence: .9, entitySlugs: [] })) }) } }] }))
+    }
+    await page.evaluate(async ({ id, text }) => window.knowex.region.update({ regionId: id, title: '', annotation: text, tags: [], conversation: [] }), { id: first.note.id, text: claim + '\n' + nextClaim })
+    await expect.poll(async () => (await activity()).filter(item => item.metadata.state === 'succeeded').length).toBe(3)
+    facts = await page.evaluate(() => window.knowex.memory.listFacts())
+    expect(facts.filter(fact => fact.provenance.regionId === first.note.id)).toHaveLength(2)
+    api.control.respond = (_request, response) => {
+      response.writeHead(200, { 'Content-Type': 'application/json' })
+      response.end(JSON.stringify({ choices: [{ message: { content: '{"candidates":[]}' } }] }))
+    }
+    await createNote(page, 'This is a temporary observation with nothing durable to extract.')
+    await expect.poll(async () => (await activity()).filter(item => item.metadata.state === 'succeeded').length).toBe(4)
+    expect((await activity()).every(item => item.metadata.attempts === 1)).toBe(true)
+    expect(api.requests).toHaveLength(4)
+    expect(await page.evaluate(() => window.knowex.memory.listFacts())).toHaveLength(3)
+    expect(knowex.errors).toEqual([])
+  } finally { api.close() }
+})
+
 test('backfill pause survives reopening, resumes only its batch, and cancel stops the remaining request', async ({ knowex }, testInfo) => {
   const { page, app } = knowex
   const api = await setupJobs(knowex)

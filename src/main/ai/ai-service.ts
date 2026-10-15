@@ -13,6 +13,8 @@ import { PromptBuilder } from './prompt-builder'
 import { ProviderRegistry } from './provider-registry'
 import { assertAIRequestBudget } from './request-budget'
 import { buildImageOcrRequest } from './image-ocr'
+import { normalizeAIRequestTimeoutMs, waitForRequest } from './request-lifecycle'
+export { normalizeAIRequestTimeoutMs } from './request-lifecycle'
 
 export interface PreparedAIAsk {
   connection: StoredAIConnection
@@ -135,23 +137,6 @@ export class AIService {
   }
 }
 
-export function normalizeAIRequestTimeoutMs(value: number | undefined, minimum = 10_000, maximum = 180_000): number {
-  if (typeof value !== 'number' || !Number.isFinite(value)) return 90_000
-  return Math.min(maximum, Math.max(minimum, Math.floor(value)))
-}
-
 function isLocalTransport(transport: string): boolean {
   return transport === 'codex-cli' || transport === 'claude-code-cli'
-}
-
-/** Always observe the underlying promise after abort to avoid unhandled late
- * rejections. The work checks the signal before each external side effect. */
-function waitForRequest<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const onAbort = (): void => reject(signal.reason)
-    signal.addEventListener('abort', onAbort, { once: true })
-    if (signal.aborted) onAbort()
-    work.then(resolve, error => reject(signal.aborted ? signal.reason : error))
-      .finally(() => signal.removeEventListener('abort', onAbort))
-  })
 }

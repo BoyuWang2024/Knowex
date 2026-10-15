@@ -12,7 +12,7 @@ const candidateSchema = z.object({
 }).strict()
 
 const outputSchema = z.object({
-  candidates: z.array(candidateSchema).min(1).max(MEMORY_LIMITS.automaticCandidateMaxCount)
+  candidates: z.array(candidateSchema).max(MEMORY_LIMITS.automaticCandidateMaxCount)
 }).strict()
 
 export interface MemoryExtractionCandidate {

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { StoredAIConnection } from '../storage/config-store'
 import type { AIRequest } from '../ai/ai-types'
 import { MemoryExtractionService } from './memory-extraction-service'
@@ -14,7 +14,37 @@ const connection = {
   updatedAt: '2026-08-11T00:00:00.000Z'
 } as StoredAIConnection
 
+afterEach(() => vi.useRealTimers())
+
 describe('MemoryExtractionService', () => {
+  it('bounds an unresponsive provider even when a caller supplies a signal', async () => {
+    vi.useFakeTimers()
+    let signal: AbortSignal | undefined
+    const service = new MemoryExtractionService({ getConnection: async () => connection }, { ask: vi.fn((_request, context) => {
+      signal = context.signal
+      return new Promise<never>(() => {})
+    }) })
+    const pending = service.extract({ sourceText: 'Persisted source only.', signal: new AbortController().signal })
+    const assertion = expect(pending).rejects.toMatchObject({ code: 'TIMEOUT' })
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(signal?.aborted).toBe(true)
+    await assertion
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('cancels connection preparation and never calls the provider after a late lookup', async () => {
+    let finish!: (value: StoredAIConnection) => void
+    const ask = vi.fn()
+    const service = new MemoryExtractionService({ getConnection: () => new Promise(resolve => { finish = resolve }) }, { ask })
+    const controller = new AbortController()
+    const pending = service.extract({ sourceText: 'Persisted source only.', signal: controller.signal })
+    const assertion = expect(pending).rejects.toThrow('cancelled')
+    controller.abort(new Error('cancelled'))
+    finish(connection)
+    await assertion
+    expect(ask).not.toHaveBeenCalled()
+  })
+
   it('uses explicit connection lookup and a deterministic provider without ordinary AIService.ask, memory, or images', async () => {
     let request: AIRequest | undefined
     const provider = {

@@ -6,7 +6,7 @@ import { decideMemoryCandidateDedup } from './memory-dedup'
 describe('Memory extraction dedup', () => {
   it.each([
     ['exact active duplicate', [fact({ claim: 'User prefers Chinese.', state: 'active' })], 'exact_active_duplicate'],
-    ['same Region kind duplicate', [fact({ claim: 'Different fact.', state: 'active', regionId: 'note-1' })], 'same_region_kind_duplicate'],
+    ['different fact of the same Region kind', [fact({ claim: 'Different fact.', state: 'active', regionId: 'note-1' })], 'new_fact'],
     ['forgotten duplicate', [fact({ claim: 'User prefers Chinese.', state: 'forgotten' })], 'forgotten_duplicate'],
     ['separate research evidence', [fact({ claim: 'Different fact.', state: 'active', regionId: 'note-2' })], 'new_fact'],
     ['expired fact stays separate', [fact({ claim: 'Old fact.', state: 'active', validUntil: '2026-01-01T00:00:00.000Z' })], 'new_fact']
@@ -17,9 +17,18 @@ describe('Memory extraction dedup', () => {
       evidenceQuote: 'prefers Chinese',
       confidence: 0.9,
       entitySlugs: []
-    }, existing, { regionId: 'note-1' })
+    }, existing, { sourceId: 'ws_123e4567-e89b-12d3-a456-426614174000', documentId: 'doc-1', regionId: 'note-1' })
 
     expect(decision.reason).toBe(reason)
+  })
+
+  it.each(['source', 'document', 'region', 'kind'] as const)('retains matching text with a different %s', difference => {
+    const existing = fact({ claim: 'User prefers Chinese.', state: 'active' })
+    if (difference === 'source') existing.sourceId = 'ws_other'
+    if (difference === 'document') existing.documentId = 'other-document'
+    if (difference === 'region') existing.provenance.regionId = 'other-region'
+    if (difference === 'kind') existing.kind = 'fact'
+    expect(decideMemoryCandidateDedup({ claim: existing.claim, kind: 'preference', evidenceQuote: 'Chinese', confidence: 1, entitySlugs: [] }, [existing], { sourceId: 'ws_123e4567-e89b-12d3-a456-426614174000', documentId: 'doc-1', regionId: 'note-1' }).action).toBe('keep')
   })
 })
 
@@ -38,7 +47,7 @@ function fact(input: { claim: string; state: MemoryFact['state']; regionId?: str
     state: input.state,
     evidenceLevel: 'direct_quote',
     validUntil: input.validUntil,
-    provenance: { type: 'automatic_extraction', sourceId: 'ws_123e4567-e89b-12d3-a456-426614174000', documentId: 'doc-1', regionId: input.regionId, evidenceSha256: 'a'.repeat(64) },
+    provenance: { type: 'automatic_extraction', sourceId: 'ws_123e4567-e89b-12d3-a456-426614174000', documentId: 'doc-1', regionId: input.regionId ?? 'note-1', evidenceSha256: 'a'.repeat(64) },
     createdAt: '2026-08-11T00:00:00.000Z'
   }
 }

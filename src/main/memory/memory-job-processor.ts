@@ -2,7 +2,7 @@
 import type { RegionRecord } from '../../shared/domain/models'
 import type { MemoryFact, MemoryJobRecord, MemoryMutationResult, RememberMemoryInput } from '../../shared/domain/memory'
 import type { MemoryExtractionService } from './memory-extraction-service'
-import { decideMemoryCandidateDedup } from './memory-dedup'
+import { decideMemoryCandidateDedup, normalizeMemoryClaim } from './memory-dedup'
 import { sha256 } from './memory-eligibility'
 import { persistedRegionText } from './memory-source-text'
 import { shouldQueueMemorySignal } from './memory-signal-service'
@@ -41,10 +41,12 @@ export class MemoryExtractionJobProcessor {
     const existing = await this.memory.listFacts()
     let committed = 0
     let skipped = 0
+    const accepted = new Set<string>()
     for (const candidate of extracted.candidates) {
       await this.assertRunnable(job, signal)
-      const dedup = decideMemoryCandidateDedup(candidate, existing, { documentId: job.documentId, regionId: job.regionId })
-      if (dedup.action === 'skip') {
+      const key = `${candidate.kind}:${normalizeMemoryClaim(candidate.claim)}`
+      const dedup = decideMemoryCandidateDedup(candidate, existing, { sourceId: job.sourceId, documentId: job.documentId, regionId: job.regionId })
+      if (dedup.action === 'skip' || accepted.has(key)) {
         skipped += 1
         continue
       }
@@ -62,7 +64,7 @@ export class MemoryExtractionJobProcessor {
         context: candidate.evidenceQuote,
         provenance: { type: 'automatic_extraction', evidenceSha256: job.contentHash }
       })
-      if (result.status === 'committed' || result.status === 'pending_reconcile') committed += 1
+      if (result.status === 'committed' || result.status === 'pending_reconcile') { committed += 1; accepted.add(key) }
     }
     return { committed, skipped }
   }
