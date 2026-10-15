@@ -1,3 +1,6 @@
+/** Exercises connection CRUD and saved diagnostics without real providers.
+ * Public results must preserve configuration and distinguish launch failures
+ * from failures after the CLI has already started. */
 import { describe, expect, it, vi } from 'vitest'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -7,6 +10,7 @@ import type { StoredAIConfigV2 } from '../storage/config-store'
 import type { CredentialStore } from '../storage/credential-store'
 import type { ConfigStore } from '../storage/config-store'
 import { AIConnectionService } from './ai-connection-service'
+import { AIError } from './ai-errors'
 import { ProviderRegistry } from './provider-registry'
 import type { AIConnector } from './connectors/ai-connector'
 import type { ModelDiscoveryService } from './model-discovery-service'
@@ -75,6 +79,24 @@ type DeepSeekInput = Omit<typeof baseInput, 'capabilities'> & {
 }
 
 describe('AIConnectionService', () => {
+  it.each([
+    ['LOCAL_TOOL_NETWORK_ERROR', 'unavailable'], ['LOCAL_TOOL_EMPTY_OUTPUT', 'unavailable'],
+    ['LOCAL_TOOL_INVALID_JSON', 'unavailable'], ['LOCAL_TOOL_EXIT_ERROR', 'unavailable'],
+    ['LOCAL_TOOL_LAUNCH_FAILED', 'launch-failed']
+  ] as const)('classifies %s accurately, including old saved receipts', async (errorCode, status) => {
+    const input = { id: 'local-diagnostic', name: 'CLI fixture', provider: 'codex' as const, transport: 'codex-cli' as const, executablePath: process.execPath, capabilities: { text: true, vision: false, streaming: false } }
+    const now = new Date().toISOString()
+    const { config, credentials } = makeConfig({ connections: [{ ...input, timeoutMs: 30_000, localToolStatus: 'launch-failed', createdAt: now, updatedAt: now, lastTest: { success: false, provider: 'codex', transport: 'codex-cli', errorCode, message: 'Synthetic failure', latencyMs: 1, checkedAt: now } }] })
+    const registry = new ProviderRegistry()
+    registry.register({ transport: 'codex-cli', ask: vi.fn(async () => { throw new AIError(errorCode, 'Synthetic failure') }) })
+    const service = new AIConnectionService(config, credentials, registry)
+    expect((await service.getSettings()).connections[0]).toMatchObject({ localToolStatus: status, lastTest: { errorCode } })
+    expect((await config.getAIConfig()).connections[0].localToolStatus).toBe('launch-failed')
+    await service.testConnection(input)
+    expect((await config.getAIConfig()).connections[0]).toMatchObject({ localToolStatus: status, lastTest: { success: false, errorCode } })
+    expect((await service.getSettings()).connections[0]).toMatchObject({ executablePath: input.executablePath, configured: true })
+  })
+
   it('adds a cloud connection and returns a public DTO without secrets', async () => {
     const { config, credentials } = makeConfig()
     const service = new AIConnectionService(config, credentials)

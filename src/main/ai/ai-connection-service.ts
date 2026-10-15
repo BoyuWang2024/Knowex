@@ -506,7 +506,11 @@ export class AIConnectionService {
         model: connection.model,
         executablePath: connection.executablePath,
         localToolVersion: connection.localToolVersion,
-        localToolStatus: connection.localToolStatus,
+        // Older receipts collapsed every LOCAL_TOOL_* error into launch-failed.
+        // Correct that public label without rewriting credentials/configuration.
+        localToolStatus: connection.localToolStatus === 'launch-failed' && connection.lastTest?.success === false && connection.lastTest.errorCode?.startsWith('LOCAL_TOOL_')
+          ? localStatusFromErrorCode(connection.lastTest.errorCode)
+          : connection.localToolStatus,
         configured: isLocalTransport(connection.transport) ? Boolean(connection.executablePath) : await this.credentials.hasAIKey(connection.id),
         hasSecret: isLocalTransport(connection.transport) ? false : await this.credentials.hasAIKey(connection.id),
         active: connection.id === ai.activeConnectionId,
@@ -661,6 +665,7 @@ function localStatusFromErrorCode(errorCode?: string): LocalToolStatus {
   if (errorCode === 'LOCAL_TOOL_NOT_AUTHENTICATED') return 'not-authenticated'
   if (errorCode === 'LOCAL_TOOL_VERSION_UNSUPPORTED') return 'version-unsupported'
   if (errorCode === 'LOCAL_TOOL_TIMEOUT' || errorCode === 'REQUEST_TIMEOUT') return 'unavailable'
-  if (errorCode?.startsWith('LOCAL_TOOL_')) return 'launch-failed'
+  if (errorCode === 'LOCAL_TOOL_LAUNCH_FAILED') return 'launch-failed'
+  if (errorCode?.startsWith('LOCAL_TOOL_')) return 'unavailable'
   return 'unknown'
 }
