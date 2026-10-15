@@ -56,6 +56,10 @@ Knowex 不替代 Zotero，不自动上传整篇文档，不执行 OCR，也不�
 - 索引和笔记采用临时文件加原子替换，降低写入中断造成损坏的风险。
 - 当前整合分支已经包含 Memory 与 Video 的基础整合：Memory facts 以 Markdown 为权威来源，PGLite 只作为可删除、可重建的派生索引；AI 可选注入和后台提取后端已经接入。顶部工作模式可在文档与视频之间切换，Memory Center 作为跨模式入口提供检索、实体、综合、回填、活动和诊断能力。
 
+记忆中心的“搜索”页可在详情中修正事实、调整重要性或忘记事实。忘记保留记录并停止召回；永久删除需要输入 `DELETE` 确认。操作使用应用内表单，错误就近显示，保存失败时保留输入。Markdown 已保存而派生索引失败时，会提示索引待协调；检索会按当前范围与关键词回退读取本地 Markdown，引用继续对应实际采用的事实。
+
+设置与记忆中心支持 Tab 焦点循环和 Esc 关闭，关闭后焦点回到原入口。首次启动尚未选择工作区时，文档和视频列表均显示空状态。
+
 ### AI 只处理用户明确提交的证据
 
 文字问答可以发送选中文字、页码、个人批注、当前问题和当前批注的对话历史。截图问答还可以发送当前截图以及用户明确附加的 PNG 图片。
@@ -365,8 +369,11 @@ Memory 的全局 `brainId`、设置和派生 PGLite 索引保存在 Electron 应
 npm run typecheck
 npm run test
 npm run build
+npm run test:e2e
 npm run package:win
 ```
+
+`npm run test:e2e` 需要先完成构建，在隔离的配置目录和临时工作区中启动真实 Electron，检查首次启动、设置键盘导航和记忆编辑等流程。测试使用合成内容，不读取个人资料；截图及结果保存在 `test-results/electron/`，均不提交到 Git。新增或调整界面流程时应补充对应端到端回归。
 
 预加载脚本运行于 Electron 沙箱中；其使用的 Zod 校验代码必须随 preload 一起打包，不能作为运行时外部依赖加载。修改预加载构建配置后，请停止开发进程并重新执行 `npm run dev`。
 
@@ -440,6 +447,7 @@ Knowex/
 │  ├─ environment-utils.mjs         # 统一路径、命令与 npm 检测规则
 │  └─ ensure-electron-runtime.mjs   # Electron 安装和注册修复
 ├─ docs/                  # 架构、开发、能力、安全和审计文档
+├─ tests/e2e/             # 隔离配置的真实 Electron 端到端测试
 ├─ resources/             # 打包资源和非私密测试资产
 └─ package.json           # 开发、验证、构建和 Windows 打包命令
 ```

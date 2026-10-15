@@ -1,6 +1,7 @@
 /** Cross-mode Memory Center; surfaces search, entities, backfill, activity, diagnostics, and read-only synthesis. */
 import { Brain, Search, Sparkles, X } from 'lucide-react'
 import { useState } from 'react'
+import { useModalFocus } from '../../components/useModalFocus'
 import type { MemoryRendererState } from '@shared/domain/memory'
 import { useI18n } from '../../i18n/I18nProvider'
 import { MemoryActivityPanel } from './MemoryActivityPanel'
@@ -19,15 +20,16 @@ export function MemoryCenterDialog({ open, memory, documentId, onClose }: { open
   const text = MEMORY_TEXT[language]
   const [tab, setTab] = useState<Tab>('overview')
   const [refreshKey, setRefreshKey] = useState(0)
+  const dialogRef = useModalFocus(open, onClose)
   if (!open) return null
   const tabs: Array<[Tab, string]> = [['overview', text.overview], ['search', text.search], ['entities', text.entities], ['synthesize', text.synthesize], ['backfill', text.backfill], ['activity', text.activity], ['diagnostics', text.diagnostics]]
   return (
     <div className="dialog-backdrop" role="presentation" onMouseDown={onClose}>
-      <section className="dialog memory-center" role="dialog" aria-modal="true" aria-labelledby="memory-center-title" onMouseDown={(event) => event.stopPropagation()}>
+      <section ref={dialogRef} className="dialog memory-center" role="dialog" aria-modal="true" aria-labelledby="memory-center-title" onMouseDown={(event) => event.stopPropagation()}>
         <div className="dialog-header">
           <h2 id="memory-center-title"><Brain size={19} /> {text.center}</h2>
           <div className={`memory-status ${memory.status.status}`}>{memory.loading ? text.loading : text[memory.status.status]}</div>
-          <button type="button" className="icon-button" onClick={onClose}><X size={18} /></button>
+          <button type="button" className="icon-button" aria-label={text.close} onClick={onClose}><X size={18} /></button>
         </div>
         <div className="memory-tabs" role="tablist" aria-label={text.center}>
           {tabs.map(([value, label]) => <button key={value} type="button" role="tab" aria-selected={tab === value} className={tab === value ? 'active' : ''} onClick={() => setTab(value)}>{label}</button>)}

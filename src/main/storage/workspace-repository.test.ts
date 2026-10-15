@@ -52,6 +52,12 @@ afterEach(async () => {
 })
 
 describe('workspace lifecycle', () => {
+  it('returns empty document and video libraries before the first workspace is selected', async () => {
+    const repository = new WorkspaceRepository({ getWorkspacePath: async () => null } as unknown as ConfigStore)
+    await expect(repository.listDocuments()).resolves.toEqual([])
+    await expect(repository.listVideos()).resolves.toEqual([])
+  })
+
   it('initializes additive Video defaults in new workspaces', async () => {
     const { path } = await makeRepository()
     const created = await readRawIndex(path)

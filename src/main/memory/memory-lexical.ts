@@ -1,4 +1,15 @@
-/** Memory Foundation module ported from the donor line; keep it independent from renderer, IPC, and AI wiring while Markdown remains canonical and PGLite remains derived. */
+/** Shared lexical rules for the derived index and canonical Markdown fallback.
+ * Both paths must match the same claims and metadata, including Chinese terms. */
+import type { MemoryFact } from '../../shared/domain/memory'
+
+/** Scores query terms without I/O; metadata and normalized claim text use the
+ * same representation whether a database row exists or not. */
+export function scoreMemoryFact(fact: MemoryFact, queryTerms: string[]): number {
+  const terms = new Set(buildLexicalTerms([fact.claim, fact.entitySlugs.join(' '), fact.kind, fact.notability].join(' ')))
+  const claim = normalizeLexicalText(fact.claim)
+  return queryTerms.reduce((score, term) => score + (terms.has(term) || claim.includes(term) ? 1 : 0), 0)
+}
+
 export function normalizeLexicalText(value: string): string {
   return value
     .normalize('NFKC')

@@ -1,10 +1,12 @@
-/** Regression coverage for the Stage 1 Memory Foundation donor port and its canonical Markdown invariants. */
+/** Real PGlite persistence tests for Memory projections, identity and concurrent
+ * writes. No database mock may hide transaction or lifecycle races. */
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { describe, expect, it } from 'vitest'
 import type { MemoryFact } from '../../shared/domain/memory'
 import { PgliteMemoryIndex } from './pglite-memory-index'
+import { openPglite } from './pglite-runtime'
 
 async function withTempDir<T>(fn: (dir: string) => Promise<T>): Promise<T> {
   const dir = await mkdtemp(join(tmpdir(), 'knowex-pglite-memory-index-'))
@@ -37,6 +39,44 @@ const fact: MemoryFact = {
 }
 
 describe('PgliteMemoryIndex', () => {
+  it('persists snippet identity resolved from the dynamic brain provider', async () => {
+    await withTempDir(async (dir) => {
+      const dataDir = join(dir, 'pglite')
+      const brainId = 'brain_123e4567-e89b-12d3-a456-426614174000'
+      const index = new PgliteMemoryIndex({ dataDir, brainId: async () => brainId })
+      try {
+        await index.replaceFileProjection({ sourceId: fact.sourceId, filePath: join(dir, 'memory.md'), fileSha256: 'b'.repeat(64), fenceVersion: 1, facts: [fact], snippets: [{ id: 'snippet-dynamic', text: 'attention memory', terms: ['attention'], factId: fact.id }] })
+      } finally {
+        await index.close()
+      }
+      const db = await openPglite(dataDir)
+      try {
+        const rows = await db.query<{ brain_id: string }>('SELECT brain_id FROM memory_snippets WHERE snippet_id = $1', ['snippet-dynamic'])
+        expect(rows.rows).toEqual([{ brain_id: brainId }])
+      } finally {
+        await db.close()
+      }
+    })
+  })
+
+  it('preserves independent projections when files are reconciled concurrently', async () => {
+    await withTempDir(async (dir) => {
+      const index = new PgliteMemoryIndex({ dataDir: join(dir, 'pglite'), brainId: 'brain_123e4567-e89b-12d3-a456-426614174000' })
+      await index.initialize()
+      try {
+        await Promise.all([1, 2, 3].map((id) => index.replaceFileProjection({
+          sourceId: fact.sourceId, filePath: join(dir, `${id}.md`), fileSha256: String(id).repeat(64), fenceVersion: 1,
+          facts: [{ ...fact, id: `mem_123e4567-e89b-12d3-a456-42661417400${id}` }], snippets: []
+        })))
+        expect((await index.listFacts()).map(item => item.id)).toEqual([
+          'mem_123e4567-e89b-12d3-a456-426614174001', 'mem_123e4567-e89b-12d3-a456-426614174002', 'mem_123e4567-e89b-12d3-a456-426614174003'
+        ])
+      } finally {
+        await index.close()
+      }
+    })
+  })
+
   it('transactionally replaces a file projection and stamps freshness metadata', async () => {
     await withTempDir(async (dir) => {
       const index = new PgliteMemoryIndex({ dataDir: join(dir, 'pglite'), brainId: 'brain_123e4567-e89b-12d3-a456-426614174000' })

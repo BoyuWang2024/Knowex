@@ -5,6 +5,7 @@
  */
 import { Bot, BookOpen, Brain, CheckCircle2, CircleHelp, FileText, Info, KeyRound, PlayCircle, Search, SlidersHorizontal, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { useModalFocus } from '../../components/useModalFocus'
 import type { AIProviderPresetPublic, AISettingsPublic, AppLanguage, AppSettingsPublic, ZoteroWebSettingsPublic } from '@shared/domain/models'
 import type { MemorySettings } from '@shared/domain/memory'
 import { useI18n } from '../../i18n/I18nProvider'
@@ -40,6 +41,7 @@ export function SettingsDialog({ open, initialSection = 'general', settings, pro
   const text = copy(language)
   const [section, setSection] = useState<SettingsSection>(initialSection)
   const [saving, setSaving] = useState(false)
+  const dialogRef = useModalFocus(open, onClose, !saving)
   const [receipt, setReceipt] = useState<SaveReceipt>()
   const [zoteroUserId, setZoteroUserId] = useState(zoteroSettings.userId)
   const [zoteroApiKey, setZoteroApiKey] = useState('')
@@ -105,7 +107,7 @@ export function SettingsDialog({ open, initialSection = 'general', settings, pro
 
   return (
     <div className="dialog-backdrop" role="presentation" onMouseDown={onClose}>
-      <section className="dialog settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settings-title" onMouseDown={(event) => event.stopPropagation()}>
+      <section ref={dialogRef} className="dialog settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settings-title" onMouseDown={(event) => event.stopPropagation()}>
         <header className="settings-header">
           <div><span>{text.preferences}</span><h2 id="settings-title">{t('settings.title')}</h2></div>
           <button type="button" className="icon-button" aria-label={t('common.close')} onClick={onClose}><X size={18} /></button>

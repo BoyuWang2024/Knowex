@@ -58,9 +58,9 @@ export class MemoryMarkdownStore {
       createdAt: this.now(),
       context: input.context
     }
-    await this.writeFacts(route.root, route.filePath, (facts) => [...facts, fact])
+    const projectionReady = await this.writeFacts(route.root, route.filePath, (facts) => [...facts, fact])
     this.track(fact.id, route.root, route.filePath)
-    return await this.indexFact(fact)
+    return await this.indexFact(fact, projectionReady)
   }
 
   async getFact(input: GetMemoryFactInput): Promise<MemoryFact | undefined> {
@@ -92,11 +92,11 @@ export class MemoryMarkdownStore {
   async purge(input: PurgeMemoryInput): Promise<MemoryMutationResult> {
     const found = await this.findFact(input.factId)
     if (!found) throw new Error('Memory fact not found.')
-    await this.writeFacts(found.root, found.filePath, (facts) => facts.filter((fact) => fact.id !== input.factId))
+    const projectionReady = await this.writeFacts(found.root, found.filePath, (facts) => facts.filter((fact) => fact.id !== input.factId))
     this.factPaths.delete(input.factId)
     try {
       await this.options.index?.deleteFact(input.factId)
-      return { factId: input.factId, status: 'committed' }
+      return { factId: input.factId, status: projectionReady ? 'committed' : 'pending_reconcile' }
     } catch {
       return { factId: input.factId, status: 'pending_reconcile' }
     }
@@ -118,16 +118,18 @@ export class MemoryMarkdownStore {
     const found = await this.findFact(factId)
     if (!found) throw new Error('Memory fact not found.')
     let updated: MemoryFact | undefined
-    await this.writeFacts(found.root, found.filePath, (facts) => facts.map((fact) => {
+    const projectionReady = await this.writeFacts(found.root, found.filePath, (facts) => facts.map((fact) => {
       if (fact.id !== factId) return fact
       updated = mutate(fact)
       return updated
     }))
     if (!updated) throw new Error('Memory fact not found.')
-    return await this.indexFact(updated)
+    return await this.indexFact(updated, projectionReady)
   }
 
-  private async writeFacts(root: string, filePath: string, mutate: (facts: MemoryFact[]) => MemoryFact[]): Promise<void> {
+  /** Commit canonical text first. A false result means only the disposable
+   * projection needs repair; callers must not misreport the saved fact as lost. */
+  private async writeFacts(root: string, filePath: string, mutate: (facts: MemoryFact[]) => MemoryFact[]): Promise<boolean> {
     await this.editorFor(root).update({
       root,
       targetPath: filePath,
@@ -150,14 +152,19 @@ export class MemoryMarkdownStore {
         documentId: parsed.facts[0]?.documentId
       })
     }
-    if (sourceId) await this.options.index?.replaceFileProjection?.({
-      sourceId,
-      filePath,
-      fileSha256: sha256Markdown(markdown),
-      fenceVersion: 1,
-      facts: parsed.facts,
-      snippets: []
-    })
+    try {
+      if (sourceId) await this.options.index?.replaceFileProjection?.({
+        sourceId,
+        filePath,
+        fileSha256: sha256Markdown(markdown),
+        fenceVersion: 1,
+        facts: parsed.facts,
+        snippets: []
+      })
+      return true
+    } catch {
+      return false
+    }
   }
 
   private async findFact(factId: string): Promise<{ fact: MemoryFact; root: string; filePath: string } | undefined> {
@@ -174,7 +181,8 @@ export class MemoryMarkdownStore {
     return undefined
   }
 
-  private async indexFact(fact: MemoryFact): Promise<MemoryMutationResult> {
+  private async indexFact(fact: MemoryFact, projectionReady: boolean): Promise<MemoryMutationResult> {
+    if (!projectionReady) return { fact, factId: fact.id, status: 'pending_reconcile' }
     try {
       if (!this.options.index?.replaceFileProjection) await this.options.index?.upsertFact(fact)
       return { fact, factId: fact.id, status: 'committed' }

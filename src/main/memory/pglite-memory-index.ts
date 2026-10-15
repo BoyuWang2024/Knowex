@@ -1,11 +1,13 @@
-/** Memory Foundation module ported from the donor line; keep it independent from renderer, IPC, and AI wiring while Markdown remains canonical and PGLite remains derived. */
-import type { PGlite } from '@electric-sql/pglite'
+/** Derived Memory projections; Markdown stays canonical. File replacement must
+ * use PGlite's exclusive transaction API so parallel reconciliation cannot mix
+ * BEGIN/COMMIT boundaries or erase another file's entities. */
+import type { PGlite, Transaction } from '@electric-sql/pglite'
 import type { MemoryFact } from '../../shared/domain/memory'
 import { memoryFactSchema } from '../../shared/contracts/schemas/memory'
 import { openPglite } from './pglite-runtime'
 import { installMemoryIndexSchema } from './memory-index-schema'
 import type { MemoryFileProjection, MemoryIndexPort, MemoryIndexedSearchResult, MemorySnippetProjection } from './memory-index'
-import { buildLexicalTerms } from './memory-lexical'
+import { buildLexicalTerms, scoreMemoryFact } from './memory-lexical'
 
 export interface PgliteMemoryIndexOptions {
   dataDir: string
@@ -48,10 +50,9 @@ export class PgliteMemoryIndex implements MemoryIndexPort {
   async replaceFileProjection(input: MemoryFileProjection): Promise<void> {
     const db = await this.requireDb()
     const brainId = await this.brainId()
-    const generation = input.generation ?? await this.nextGeneration()
     const now = new Date().toISOString()
-    await db.query('BEGIN')
-    try {
+    await db.transaction(async (db) => {
+      const generation = input.generation ?? await this.nextGeneration(db, brainId)
       await db.query('INSERT INTO memory_sources (brain_id, source_id, updated_at) VALUES ($1, $2, $3) ON CONFLICT (brain_id, source_id) DO UPDATE SET updated_at = excluded.updated_at', [brainId, input.sourceId, now])
       await db.query('DELETE FROM memory_facts WHERE brain_id = $1 AND source_id = $2 AND file_path = $3', [brainId, input.sourceId, input.filePath])
       await db.query('DELETE FROM memory_snippets WHERE brain_id = $1 AND source_id = $2 AND file_path = $3', [brainId, input.sourceId, input.filePath])
@@ -88,14 +89,10 @@ export class PgliteMemoryIndex implements MemoryIndexPort {
         ])
       }
       for (const snippet of input.snippets) {
-        await this.insertSnippet(db, input, snippet, generation, now)
+        await this.insertSnippet(db, brainId, input, snippet, generation)
       }
       await this.rebuildEntities(db, brainId, input.sourceId, generation)
-      await db.query('COMMIT')
-    } catch (error) {
-      await db.query('ROLLBACK')
-      throw error
-    }
+    })
   }
 
   async getFact(factId: string): Promise<MemoryFact | undefined> {
@@ -119,7 +116,7 @@ export class PgliteMemoryIndex implements MemoryIndexPort {
       .map((row) => {
         const fact = memoryFactSchema.parse(JSON.parse(row.fact_json))
         const termSet = row.terms.split(/\s+/).filter(Boolean)
-        const score = terms.reduce((sum, term) => sum + (termSet.includes(term) || fact.claim.toLowerCase().includes(term) ? 1 : 0), 0)
+        const score = scoreMemoryFact(fact, terms)
         return { fact, filePath: row.file_path, fileSha256: row.file_sha256, terms: termSet, score }
       })
       .filter((item) => item.fact.state === 'active')
@@ -152,21 +149,19 @@ export class PgliteMemoryIndex implements MemoryIndexPort {
     return this.db!
   }
 
-  private async nextGeneration(): Promise<number> {
-    const db = await this.requireDb()
-    const result = await db.query<{ generation: number }>('SELECT COALESCE(MAX(generation), 0) + 1 AS generation FROM memory_files WHERE brain_id = $1', [await this.brainId()])
+  private async nextGeneration(db: Transaction, brainId: string): Promise<number> {
+    const result = await db.query<{ generation: number }>('SELECT COALESCE(MAX(generation), 0) + 1 AS generation FROM memory_files WHERE brain_id = $1', [brainId])
     return Number(result.rows[0]?.generation ?? 1)
   }
 
-  private async insertSnippet(db: PGlite, input: MemoryFileProjection, snippet: MemorySnippetProjection, generation: number, now: string): Promise<void> {
+  private async insertSnippet(db: Transaction, brainId: string, input: MemoryFileProjection, snippet: MemorySnippetProjection, generation: number): Promise<void> {
     await db.query(`
       INSERT INTO memory_snippets (brain_id, source_id, snippet_id, fact_id, file_path, text, terms, file_sha256, generation)
       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-    `, [this.options.brainId, input.sourceId, snippet.id, snippet.factId, input.filePath, snippet.text, snippet.terms.join(' '), input.fileSha256, generation])
-    void now
+    `, [brainId, input.sourceId, snippet.id, snippet.factId, input.filePath, snippet.text, snippet.terms.join(' '), input.fileSha256, generation])
   }
 
-  private async rebuildEntities(db: PGlite, brainId: string, sourceId: string, generation: number): Promise<void> {
+  private async rebuildEntities(db: Transaction, brainId: string, sourceId: string, generation: number): Promise<void> {
     const facts = await db.query<{ fact_id: string; entity_slugs: string }>('SELECT fact_id, entity_slugs FROM memory_facts WHERE brain_id = $1 AND source_id = $2', [brainId, sourceId])
     const byEntity = new Map<string, string[]>()
     for (const row of facts.rows) {

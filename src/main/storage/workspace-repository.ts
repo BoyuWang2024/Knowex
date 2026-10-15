@@ -194,6 +194,8 @@ export class WorkspaceRepository {
   }
 
   async listVideos(): Promise<VideoRecord[]> {
+    // Video and document libraries are both valid empty views before onboarding.
+    if (!await this.config.getWorkspacePath()) return []
     return (await this.readIndex()).videos.sort((a, b) => b.openedAt.localeCompare(a.openedAt))
   }
 

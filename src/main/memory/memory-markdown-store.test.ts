@@ -35,6 +35,21 @@ function makeStore(root: string, index?: MemoryIndexPort): MemoryMarkdownStore {
 }
 
 describe('MemoryMarkdownStore', () => {
+  it('reports committed Markdown as pending when full-file projection fails', async () => {
+    await withTempDir(async (root) => {
+      const store = makeStore(root, {
+        upsertFact: vi.fn(), deleteFact: vi.fn(),
+        replaceFileProjection: async () => { throw new Error('derived database unavailable') }
+      })
+      const result = await store.remember({ layer: 'workspace', claim: 'Canonical fact remains saved.', kind: 'fact' })
+      expect(result.status).toBe('pending_reconcile')
+      expect(await store.getFact({ factId: result.factId })).toMatchObject({ claim: 'Canonical fact remains saved.' })
+      const corrected = await store.correct({ factId: result.factId, claim: 'Canonical correction remains saved.', reason: 'Correct the test claim.' })
+      expect(corrected.status).toBe('pending_reconcile')
+      expect(parseFactsFence(await readFile(join(root, 'memory', 'workspace.md'), 'utf8')).facts[0].claim).toBe('Canonical correction remains saved.')
+    })
+  })
+
   it('commits Remember to canonical Markdown before derived indexing', async () => {
     await withTempDir(async (root) => {
       const upsertFact = vi.fn(async () => undefined)

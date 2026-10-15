@@ -1,0 +1,4 @@
+# Offline font checksums describe upstream bytes. Keep license files LF on
+# Windows too, rather than silently changing distributed OFL notices on checkout.
+src/renderer/public/fonts/*-OFL.txt text eol=lf
+*.ttf binary
