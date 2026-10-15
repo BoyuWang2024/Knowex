@@ -20,6 +20,32 @@ async function prepareMemory({ app, page, workspace }) {
   })
 }
 
+test('a malformed sibling Memory row blocks correction without losing the file or the unsaved draft', async ({ knowex }, testInfo) => {
+  const { page, workspace } = knowex
+  await prepareMemory(knowex)
+  const path = join(workspace, 'memory', 'workspace.md')
+  const original = await readFile(path, 'utf8')
+  const row = original.split('\n').find(line => line.startsWith('| mem_'))
+  const invalid = row.replace(/mem_[0-9a-f-]+/i, 'mem_123e4567-e89b-12d3-a456-426614174009').replace(' | active |', ' | invalid-state |')
+  const damaged = original.replace('<!-- KNOWEX:MEMORY:FACTS:END -->', invalid + '\n<!-- KNOWEX:MEMORY:FACTS:END -->')
+  await page.getByRole('button', { name: '记忆', exact: true }).click()
+  await page.getByRole('tab', { name: '搜索', exact: true }).click()
+  await page.getByRole('button', { name: '修正', exact: true }).click()
+  const draft = page.getByRole('textbox', { name: '修正事实表述', exact: true })
+  await draft.fill('已修复后保存的石墨烯事实。')
+  await writeFile(path, damaged, 'utf8')
+  await page.getByRole('button', { name: '保存修正', exact: true }).click()
+  await expect(page.locator('.memory-detail').getByRole('alert')).toContainText('请先修复文件')
+  await expect(draft).toHaveValue('已修复后保存的石墨烯事实。')
+  expect(await readFile(path, 'utf8')).toBe(damaged)
+  await page.screenshot({ path: testInfo.outputPath('memory-invalid-preserved.png') })
+  await writeFile(path, original, 'utf8')
+  await page.getByRole('button', { name: '保存修正', exact: true }).click()
+  await expect(page.locator('.memory-detail h3')).toHaveText('已修复后保存的石墨烯事实。')
+  expect(await readFile(path, 'utf8')).toContain('已修复后保存的石墨烯事实。')
+  expect(knowex.errors).toEqual([])
+})
+
 test('diagnostics rebuild reports corrupt and removed Markdown and supports a successful retry', async ({ knowex }, testInfo) => {
   const { page, app, workspace } = knowex
   await prepareMemory(knowex)

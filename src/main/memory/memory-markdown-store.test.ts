@@ -1,10 +1,10 @@
 /** Verifies the backend Memory store writes canonical Markdown before touching derived indexes. */
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { describe, expect, it, vi } from 'vitest'
 import { AtomicMarkdownEditor } from './atomic-markdown-editor'
-import { parseFactsFence } from './facts-fence'
+import { parseFactsFence, renderFactsFence } from './facts-fence'
 import type { MemoryIndexPort } from './memory-index'
 import { MemoryMarkdownStore } from './memory-markdown-store'
 import { MemoryScopeRouter } from './memory-scope-router'
@@ -29,12 +29,33 @@ function makeStore(root: string, index?: MemoryIndexPort): MemoryMarkdownStore {
     }),
     editor: new AtomicMarkdownEditor(),
     index,
-    idFactory: () => 'mem_123e4567-e89b-12d3-a456-426614174000',
     now: () => '2026-08-15T00:00:00.000Z'
   })
 }
 
 describe('MemoryMarkdownStore', () => {
+  it.each(['remember', 'correct', 'purge'] as const)('refuses %s when another canonical row is invalid, preserving the complete file', async action => {
+    await withTempDir(async root => {
+      const upsertFact = vi.fn(), deleteFact = vi.fn()
+      const store = makeStore(root, { upsertFact, deleteFact })
+      const initial = await store.remember({ layer: 'workspace', claim: 'Valid original fact.', kind: 'fact' })
+      const path = join(root, 'memory', 'workspace.md')
+      const [valid] = parseFactsFence(await readFile(path, 'utf8')).facts
+      const damaged = '# User-authored notes must remain.\n' + renderFactsFence([valid, { ...valid, id: 'mem_123e4567-e89b-12d3-a456-426614174001', claim: 'Unparseable sibling fact.', state: 'invalid-state' as never }])
+      await writeFile(path, damaged, 'utf8')
+      upsertFact.mockClear(); deleteFact.mockClear()
+      const change = () => action === 'remember' ? store.remember({ layer: 'workspace', claim: 'New fact.', kind: 'fact' })
+        : action === 'correct' ? store.correct({ factId: initial.factId, claim: 'Changed.', reason: 'Fixture correction.' })
+        : store.purge({ factId: initial.factId, confirm: true })
+      await expect(change()).rejects.toThrow(/invalid|repair/i)
+      expect(await readFile(path, 'utf8')).toBe(damaged)
+      expect(upsertFact).not.toHaveBeenCalled(); expect(deleteFact).not.toHaveBeenCalled()
+      await writeFile(path, '# Repaired notes.\n' + renderFactsFence([valid]), 'utf8')
+      await expect(change()).resolves.toMatchObject({ status: 'committed' })
+      expect(parseFactsFence(await readFile(path, 'utf8')).diagnostics).toEqual([])
+    })
+  })
+
   it('replaces the last fact with an empty projection using its known source identity', async () => {
     await withTempDir(async root => {
       const replaceFileProjection = vi.fn(async () => {})

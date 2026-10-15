@@ -144,6 +144,9 @@ export class MemoryMarkdownStore {
       targetPath: filePath,
       transform: (existing) => {
         const parsed = parseFactsFence(existing)
+        // Partial parsing is useful for read-only recovery, but rewriting only
+        // those rows would silently discard the user's invalid canonical data.
+        if (parsed.diagnostics.length) throw new Error('记忆文件含无效事实行，请先修复文件后重试。 / Memory contains invalid fact rows; repair the source file before saving.')
         return replaceFactsFence(existing || '# Knowex Memory\n', mutate(parsed.facts), { unknownColumnsByFactId: parsed.unknownColumnsByFactId })
       }
     })
