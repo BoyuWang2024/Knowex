@@ -3,7 +3,7 @@
  * real tool installation when several suites share a worker pool. */
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LocalToolDetectionService } from './local-tool-detection-service'
 import type { SecureProcessRunnerLike } from './secure-process-runner'
@@ -74,7 +74,7 @@ describe('LocalToolDetectionService', () => {
     const codex = await touchExecutable('codex.exe')
     const claude = await touchExecutable('claude.exe')
     const runner = { run: vi.fn(async ({ executablePath, args }: { executablePath: string; args: string[] }) => ({
-      stdout: executablePath.includes('codex')
+      stdout: basename(executablePath).toLowerCase() === 'codex.exe'
         ? (args.join(' ') === 'exec --help' ? 'Usage: codex exec [OPTIONS]' : 'codex 1.0.0')
         : args[0] === '--version' ? '2.1.163 (Claude Code)' : args[0] === '--help' ? 'Claude Code - use -p/--print\n--output-format json' : '{"loggedIn":true}',
       stderr: '',
@@ -281,7 +281,7 @@ describe('LocalToolDetectionService', () => {
     await expect(service.detect('codex')).resolves.toMatchObject({ status: 'available', executablePath: good.file })
   })
 
-  it('reports not installed only after all non-desktop candidates fail', async () => {
+  it('retains the actual failure for an installed Codex executable when every candidate fails', async () => {
     const bad = await touchExecutable('codex.exe')
     vi.stubEnv('PATH', bad.dir)
     const runner = { run: vi.fn(async ({ args }: { args: string[] }) => {
@@ -290,6 +290,6 @@ describe('LocalToolDetectionService', () => {
     }) } satisfies SecureProcessRunnerLike
     const service = new LocalToolDetectionService(runner)
 
-    await expect(service.detect('codex')).resolves.toMatchObject({ installed: false, status: 'not-installed' })
+    await expect(service.detect('codex')).resolves.toMatchObject({ installed: true, status: 'launch-failed', executablePath: bad.file })
   })
 })

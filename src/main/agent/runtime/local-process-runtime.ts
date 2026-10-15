@@ -1,9 +1,11 @@
 /** Owns streaming local agents and bounded shutdown. Network configuration is
- * shared with SecureProcessRunner; cancellation must prevent a late launch. */
+ * shared with SecureProcessRunner; cancellation must prevent a late launch.
+ * Diagnostic tails preserve UTF-8 chunks and own early stdin-close failures. */
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import { StringDecoder } from 'node:string_decoder'
 import { mkdir } from 'node:fs/promises'
 import type { LocalProcessExit, LocalProcessOptions, LocalProcessRuntime, OwnedProcess, ProcessDiagnostics } from '../core/agent-types'
-import { assertExecutableFile, isSafeExecutablePath, stripAnsi } from '../../ai/secure-process-runner'
+import { assertExecutableFile, isClosedStdinError, isSafeExecutablePath, stripAnsi } from '../../ai/secure-process-runner'
 import { createLocalToolEnvironment, type LocalToolEnvironmentFactory } from '../../ai/local-tool-environment'
 import { AIError } from '../../ai/ai-errors'
 import { BoundedTextBuffer, createProcessDiagnostics } from './process-redaction'
@@ -86,8 +88,12 @@ class NodeOwnedProcess implements OwnedProcess {
     this.stdout = child.stdout
     this.stderr = child.stderr
     this.waitPromise = this.createWaitPromise()
-    child.stdout.on('data', (chunk: Buffer) => options.stdoutTail.append(stripAnsi(chunk.toString('utf8'))))
-    child.stderr.on('data', (chunk: Buffer) => options.stderrTail.append(stripAnsi(chunk.toString('utf8'))))
+    for (const [stream, tail] of [[child.stdout, options.stdoutTail], [child.stderr, options.stderrTail]] as const) {
+      const decoder = new StringDecoder('utf8')
+      // Protocol readers may opt into decoded strings on the same stream.
+      stream.on('data', (chunk: Buffer | string) => tail.append(stripAnsi(typeof chunk === 'string' ? chunk : decoder.write(chunk))))
+      stream.on('end', () => tail.append(stripAnsi(decoder.end())))
+    }
     if (options.stdin !== undefined) child.stdin.end(options.stdin, 'utf8')
   }
 
@@ -133,7 +139,18 @@ class NodeOwnedProcess implements OwnedProcess {
       this.child.on('error', (error) => {
         clearTimeout(timeout)
         this.options.signal?.removeEventListener('abort', onAbort)
+        this.settled = true
         reject(new AIError('LOCAL_TOOL_LAUNCH_FAILED', 'The local AI tool could not be started.', { cause: error }))
+      })
+
+      // Keep the actual exit code/stderr for expected early tool failures.
+      // Unexpected input failures stop the owned child and reject its wait.
+      this.child.stdin.on('error', (error: NodeJS.ErrnoException) => {
+        if (isClosedStdinError(error)) return
+        clearTimeout(timeout)
+        this.options.signal?.removeEventListener('abort', onAbort)
+        void this.kill('stdin-error').catch(() => undefined)
+        reject(new AIError('LOCAL_TOOL_LAUNCH_FAILED', 'The local AI tool could not receive the request.', { cause: error }))
       })
 
       this.child.on('close', (exitCode, signal) => {

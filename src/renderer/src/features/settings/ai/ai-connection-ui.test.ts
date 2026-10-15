@@ -62,6 +62,8 @@ describe('AI connection UI helpers', () => {
   })
 
   it('adds actionable advice for common errors', () => {
+    expect(errorAdvice('PERMISSION_DENIED', 'File access denied for the local AI tool.', 'zh-CN')?.body).toContain('CLI 配置目录')
+    expect(errorAdvice('PERMISSION_DENIED', 'File access denied for the local AI tool.', 'en-US')?.body).toContain('CLI configuration directory')
     expect(errorAdvice('AUTHENTICATION_FAILED', '', 'en-US')?.body).toContain('API key')
     expect(errorAdvice('UNSUPPORTED_CAPABILITY', '', 'en-US')?.body).toContain('supports screenshots')
     expect(errorAdvice('LOCAL_TOOL_INVALID_PATH', '', 'en-US')?.body).toContain('.exe')

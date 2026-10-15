@@ -1,5 +1,7 @@
+/** Buffered Claude connector and shared CLI exit mapping. Prompts stay on
+ * stdin; common local file failures retain a safe, actionable public message. */
 import type { AIConnectorContext, AIRequest, AIResponse } from '../ai-types'
-import { AIError } from '../ai-errors'
+import { AIError, localToolFileAccessError } from '../ai-errors'
 import { cleanupCliWorkdir, createIsolatedCliWorkdir, stripAnsi, type SecureProcessRunnerLike } from '../secure-process-runner'
 import { serializeCliPrompt } from '../cli-prompt-serializer'
 import type { AIConnector } from './ai-connector'
@@ -98,6 +100,8 @@ export function stripCliOutput(output: string): string {
 }
 
 export function mapCliExit(output: string): AIError {
+  const fileAccess = localToolFileAccessError(output)
+  if (fileAccess) return fileAccess
   const lower = output.toLowerCase()
   if (lower.includes('auth') || lower.includes('login') || lower.includes('not logged in')) {
     return new AIError('LOCAL_TOOL_NOT_AUTHENTICATED', 'The local AI tool is not authenticated. Sign in with the CLI and try again.')

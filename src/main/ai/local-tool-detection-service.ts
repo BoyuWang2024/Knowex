@@ -1,3 +1,5 @@
+/** Finds validated native CLI candidates for AI settings. A discovered binary's
+ * actual failure must survive automatic scanning; it is not a missing install. */
 import { access, readdir, readFile, stat } from 'node:fs/promises'
 import { basename, delimiter, dirname, join } from 'node:path'
 import type { LocalToolDetectionPublic, LocalToolKind, LocalToolStatus, LocalToolTestPublic } from '../../shared/domain/models'
@@ -45,12 +47,14 @@ export class LocalToolDetectionService {
       return { tool: 'codex', installed: false, status: 'not-installed', message: 'Codex CLI was not found on PATH or in the standard user install directory.', checkedAt }
     }
     let desktopApp: LocalToolDetectionPublic | undefined
+    let installedFailure: LocalToolDetectionPublic | undefined
     for (const candidate of candidates) {
       const result = await this.detectCandidate('codex', candidate, checkedAt)
       if (result.status === 'available') return result
       if (result.status === 'desktop-app-detected-cli-not-available') desktopApp = result
+      else if (result.installed && !installedFailure) installedFailure = result
     }
-    return desktopApp ?? { tool: 'codex', installed: false, status: 'not-installed', message: 'Codex CLI was not found. Install the standalone Codex CLI, then run detection again.', checkedAt }
+    return installedFailure ?? desktopApp ?? { tool: 'codex', installed: false, status: 'not-installed', message: 'Codex CLI was not found. Install the standalone Codex CLI, then run detection again.', checkedAt }
   }
 
   private async detectClaudeCandidates(checkedAt: string, explicitCandidates: string[] = []): Promise<LocalToolDetectionPublic> {

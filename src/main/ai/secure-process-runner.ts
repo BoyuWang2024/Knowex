@@ -121,7 +121,7 @@ export class SecureProcessRunner implements SecureProcessRunnerLike {
       // Early CLI failure can close stdin while a long prompt is still writing.
       // EPIPE is expected in that case; the exit/stderr conveys the actual error.
       child.stdin.on('error', (error: NodeJS.ErrnoException) => {
-        if (error.code === 'EPIPE' || error.code === 'ERR_STREAM_DESTROYED') return
+        if (isClosedStdinError(error)) return
         stopChild()
         finish(() => reject(new AIError('LOCAL_TOOL_LAUNCH_FAILED', 'The local AI tool could not receive the request.', { cause: error })))
       })
@@ -174,6 +174,13 @@ export function isExpectedExecutableFile(value: string): boolean {
 
 export function stripAnsi(value: string): string {
   return value.replace(/\u001B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])/g, '')
+}
+
+/** Shared by buffered and streaming runtimes: early CLI exit may close stdin
+ * before a prompt finishes, so its exit status must remain the primary error. */
+export function isClosedStdinError(error: NodeJS.ErrnoException): boolean {
+  // Windows/libuv can report a closed child pipe as write EOF instead of EPIPE.
+  return error.code === 'EPIPE' || error.code === 'ERR_STREAM_DESTROYED' || error.code === 'EOF'
 }
 
 function windowedKill(child: ChildProcessWithoutNullStreams): void {

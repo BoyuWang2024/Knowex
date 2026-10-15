@@ -1,7 +1,9 @@
+/** Adapts owned agent sessions to the public AI contract. Terminal failures
+ * supersede partial output and diagnostics use shared safe error categories. */
 import type { AITransport } from '../../../shared/domain/models'
 import { LocalAgentRuntime } from '../../agent/runtime/local-agent-runtime'
 import type { AgentEvent, AgentResult } from '../../agent/core/agent-types'
-import { AIError } from '../ai-errors'
+import { AIError, localToolFileAccessError } from '../ai-errors'
 import type { AIConnectorContext, AIRequest, AIResponse } from '../ai-types'
 import { serializeCliPrompt } from '../cli-prompt-serializer'
 import type { AIConnector } from './ai-connector'
@@ -54,6 +56,8 @@ async function drainAgentEvents(events: AsyncIterable<AgentEvent>, onEvent: (eve
 }
 
 function classifyLocalAgentError(error = 'The local AI tool exited with an error.'): AIError {
+  const fileAccess = localToolFileAccessError(error)
+  if (fileAccess) return fileAccess
   const lower = error.toLowerCase()
   if (lower.includes('path does not exist') || lower.includes('invalid path') || lower.includes('must be a file')) {
     return new AIError('LOCAL_TOOL_INVALID_PATH', 'The local AI tool path is invalid.')

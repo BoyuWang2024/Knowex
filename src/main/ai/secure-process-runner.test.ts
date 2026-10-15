@@ -4,7 +4,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { createSafeProcessEnv, isExpectedExecutableFile, SecureProcessRunner, stripAnsi } from './secure-process-runner'
+import { createSafeProcessEnv, isClosedStdinError, isExpectedExecutableFile, SecureProcessRunner, stripAnsi } from './secure-process-runner'
 
 const tempDirs: string[] = []
 
@@ -21,6 +21,16 @@ afterEach(async () => {
 })
 
 describe('SecureProcessRunner', () => {
+  it('recognizes Windows write EOF as a closed pipe without swallowing other I/O failures', () => {
+    for (const code of ['EPIPE', 'ERR_STREAM_DESTROYED', 'EOF']) expect(isClosedStdinError(Object.assign(new Error('synthetic'), { code }))).toBe(true)
+    expect(isClosedStdinError(Object.assign(new Error('synthetic'), { code: 'EIO' }))).toBe(false)
+  })
+
+  it('preserves the tool exit and stderr if it closes a long prompt on Windows', async () => {
+    const { dir, script } = await makeScript("process.stderr.write('Synthetic early CLI failure'); process.exit(2)")
+    await expect(new SecureProcessRunner(createSafeProcessEnv).run({ executablePath: process.execPath, args: [script], cwd: dir, stdin: 'x'.repeat(8_000_000), timeoutMs: 5_000 })).resolves.toMatchObject({ exitCode: 2, stderr: 'Synthetic early CLI failure' })
+  })
+
   it('preserves explicit network routing while excluding service credentials and startup injection', () => {
     const env = createSafeProcessEnv({ HTTPS_PROXY: 'http://127.0.0.1:7897', http_proxy: 'http://127.0.0.1:7897', NO_PROXY: 'localhost,127.0.0.1', SSL_CERT_FILE: 'fixture-ca.pem', OPENAI_API_KEY: 'secret', NODE_OPTIONS: '--require untrusted.js' })
     expect(env.HTTPS_PROXY).toBe('http://127.0.0.1:7897')

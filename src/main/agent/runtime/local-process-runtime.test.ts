@@ -24,6 +24,45 @@ afterEach(async () => {
 })
 
 describe('NodeLocalProcessRuntime', () => {
+  it('preserves Chinese and emoji when stdout and stderr split inside UTF-8 characters', async () => {
+    const { dir, script } = await makeScript(`
+      const bytes = Buffer.from('中文连接🙂');
+      let index = 0;
+      const timer = setInterval(() => {
+        if (index === bytes.length) { clearInterval(timer); return; }
+        const chunk = bytes.subarray(index, ++index);
+        process.stdout.write(chunk); process.stderr.write(chunk);
+      }, 15);
+    `)
+    const child = await new NodeLocalProcessRuntime(createSafeProcessEnv).spawn(process.execPath, [script], { cwd: dir, timeoutMs: 5_000 })
+    await expect(child.wait()).resolves.toMatchObject({ exitCode: 0, stdoutTail: '中文连接🙂', stderrTail: '中文连接🙂' })
+  })
+
+  it('reports an early CLI exit without an unhandled stdin pipe error for a long prompt', async () => {
+    const { dir, script } = await makeScript("process.stderr.write('Synthetic early CLI failure'); process.exit(2)")
+    const child = await new NodeLocalProcessRuntime(createSafeProcessEnv).spawn(process.execPath, [script], { cwd: dir, stdin: 'x'.repeat(8_000_000), timeoutMs: 5_000 })
+    await expect(child.wait()).resolves.toMatchObject({ exitCode: 2, stderrTail: 'Synthetic early CLI failure' })
+  })
+
+  it('owns expected closed-pipe errors on its exposed stdin stream', async () => {
+    const { dir, script } = await makeScript('setTimeout(() => {}, 10000)')
+    const child = await new NodeLocalProcessRuntime(createSafeProcessEnv).spawn(process.execPath, [script], { cwd: dir, timeoutMs: 5_000 })
+    try {
+      expect(() => child.stdin.emit('error', Object.assign(new Error('Synthetic closed pipe'), { code: 'EPIPE' }))).not.toThrow()
+      expect(() => child.stdin.emit('error', Object.assign(new Error('Synthetic destroyed stream'), { code: 'ERR_STREAM_DESTROYED' }))).not.toThrow()
+    } finally { await child.kill(); await child.wait() }
+  })
+
+  it('rejects an unexpected stdin failure and retains its cause for diagnostics', async () => {
+    const { dir, script } = await makeScript('setTimeout(() => {}, 10000)')
+    const child = await new NodeLocalProcessRuntime(createSafeProcessEnv).spawn(process.execPath, [script], { cwd: dir, timeoutMs: 5_000 })
+    const failure = Object.assign(new Error('Synthetic I/O failure'), { code: 'EIO' })
+    const result = expect(child.wait()).rejects.toMatchObject({ code: 'LOCAL_TOOL_LAUNCH_FAILED', cause: failure })
+    child.stdin.emit('error', failure)
+    await result
+    await child.kill()
+  })
+
   it('uses argv/stdin without shell interpolation and keeps diagnostics redacted', async () => {
     const { dir, script } = await makeScript(`
       process.stdin.on('data', value => process.stdout.write(process.argv.slice(2).join('|') + ':' + value.toString()));

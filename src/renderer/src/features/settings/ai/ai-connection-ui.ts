@@ -151,6 +151,11 @@ export interface ErrorAdvice {
 
 export function errorAdvice(errorCode: string | undefined, message: string | undefined, language: AppLanguage): ErrorAdvice | undefined {
   const haystack = `${errorCode ?? ''} ${message ?? ''}`.toLowerCase()
+  if (haystack.includes('file access denied for the local ai tool')) {
+    return language === 'en-US'
+      ? { title: 'The local CLI cannot access its files.', body: 'Check access to its working folder and CLI configuration directory, then test again. Changing the API key will not fix file permissions.' }
+      : { title: '本机 CLI 无法访问所需文件。', body: '请检查工作目录和 CLI 配置目录的访问权限，然后重新测试。更换 API Key 无法解决文件权限问题。' }
+  }
   const minimax = haystack.includes('minimax')
   if (minimax && (haystack.includes('authentication_failed') || /\b40[13]\b/.test(haystack) || haystack.includes('permission'))) {
     return language === 'en-US'

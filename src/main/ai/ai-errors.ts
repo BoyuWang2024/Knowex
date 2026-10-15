@@ -1,3 +1,5 @@
+/** Shared public AI failures for providers, CLI adapters and settings. Keep
+ * actionable categories stable and avoid returning raw credential diagnostics. */
 export type AIErrorCode =
   | 'INVALID_CONFIG'
   | 'INVALID_BASE_URL'
@@ -83,6 +85,14 @@ export class AIError extends Error {
     this.safeDetails = options?.safeDetails
     this.suggestedAction = options?.suggestedAction
   }
+}
+
+/** CLI startup can fail before network access on localized Windows systems.
+ * Optional startup warnings alone must not mask a later provider failure. */
+export function localToolFileAccessError(output: string): AIError | undefined {
+  const failure = output.split(/\r?\n/).filter(line => !/^\s*warning\b/i.test(line)).join('\n')
+  if (!/access (?:is )?denied|permission denied|拒绝访问|\b(?:eperm|eacces)\b|\bos error 5\b/i.test(failure)) return undefined
+  return new AIError('PERMISSION_DENIED', 'File access denied for the local AI tool. Check its working folder and CLI configuration permissions.')
 }
 
 export function providerErrorFromStatus(status: number, fallback: string): AIError {
