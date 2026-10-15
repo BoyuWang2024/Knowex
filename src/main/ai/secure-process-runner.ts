@@ -8,6 +8,8 @@ import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { AIError } from './ai-errors'
+import { createLocalToolEnvironment, type LocalToolEnvironmentFactory } from './local-tool-environment'
+export { createSafeProcessEnv } from './local-tool-environment'
 
 const DEFAULT_TIMEOUT_MS = 90_000
 const DEFAULT_MAX_OUTPUT_BYTES = 1_000_000
@@ -37,6 +39,7 @@ export interface SecureProcessRunnerLike {
 
 export class SecureProcessRunner implements SecureProcessRunnerLike {
   private readonly children = new Set<ChildProcessWithoutNullStreams>()
+  constructor(private readonly createEnvironment: LocalToolEnvironmentFactory = createLocalToolEnvironment) {}
 
   async run(input: SecureProcessRunInput): Promise<SecureProcessResult> {
     assertNotCancelled(input.signal)
@@ -48,6 +51,10 @@ export class SecureProcessRunner implements SecureProcessRunnerLike {
     await assertExecutableFile(executablePath)
     await mkdir(input.cwd, { recursive: true })
     assertNotCancelled(input.signal)
+    const env = await this.createEnvironment(input.env)
+    assertNotCancelled(input.signal)
+    const remainingMs = timeoutMs - (Date.now() - started)
+    if (remainingMs <= 0) throw new AIError('LOCAL_TOOL_TIMEOUT', 'The local AI tool timed out.')
 
     return new Promise<SecureProcessResult>((resolve, reject) => {
       let stdout = ''
@@ -64,7 +71,7 @@ export class SecureProcessRunner implements SecureProcessRunnerLike {
         shell: false,
         windowsHide: true,
         cwd: input.cwd,
-        env: createSafeProcessEnv(input.env)
+        env
       })
       this.children.add(child)
 
@@ -85,7 +92,7 @@ export class SecureProcessRunner implements SecureProcessRunnerLike {
       const timeout = setTimeout(() => {
         timedOut = true
         stopChild()
-      }, timeoutMs)
+      }, remainingMs)
 
       const onAbort = (): void => {
         cancelled = true
@@ -141,33 +148,6 @@ export function createIsolatedCliWorkdir(root = tmpdir()): string {
 
 export async function cleanupCliWorkdir(path: string): Promise<void> {
   await rm(path, { recursive: true, force: true })
-}
-
-export function createSafeProcessEnv(source: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
-  const allowed = [
-    'PATH',
-    'Path',
-    'PATHEXT',
-    'SYSTEMROOT',
-    'SystemRoot',
-    'WINDIR',
-    'TEMP',
-    'TMP',
-    'USERPROFILE',
-    'HOME',
-    'APPDATA',
-    'LOCALAPPDATA',
-    'PROGRAMFILES',
-    'PROGRAMFILES(X86)',
-    'PROGRAMDATA',
-    'COMSPEC'
-  ]
-  const env: NodeJS.ProcessEnv = {}
-  for (const key of allowed) {
-    const value = source[key]
-    if (value) env[key] = value
-  }
-  return env
 }
 
 export async function assertExecutableFile(executablePath: string): Promise<void> {

@@ -1,3 +1,5 @@
+/** Localized connection status and actionable settings feedback. Credentials
+ * stay in the main process; UI advice must match the actual CLI transport. */
 import type { AIConnectionPublic, AIConnectionTestPublic, AppLanguage, LocalToolDetectionPublic } from '@shared/domain/models'
 
 export type EditorMode = 'create' | 'edit'
@@ -191,6 +193,11 @@ export function errorAdvice(errorCode: string | undefined, message: string | und
     return language === 'en-US'
       ? { title: 'The request timed out.', body: 'Check the network, endpoint, provider status, or whether the local CLI is stuck.' }
       : { title: '请求超时。', body: '请检查网络、接口地址、服务商状态，或确认本机 CLI 没有卡住。' }
+  }
+  if (haystack.includes('local_tool_network_error')) {
+    return language === 'en-US'
+      ? { title: 'The local CLI could not reach its service.', body: 'Check that your proxy is running, then test again. CLI calls inherit explicit proxy variables or the enabled Windows manual proxy. PAC scripts need explicit proxy variables at app launch.' }
+      : { title: '本机 CLI 无法连接到服务。', body: '请确认代理正在运行后重试。CLI 会继承显式代理变量或 Windows 已启用的手动代理；自动代理脚本（PAC）需在启动应用时设置代理环境变量。' }
   }
   if (haystack.includes('network_error')) {
     return language === 'en-US'

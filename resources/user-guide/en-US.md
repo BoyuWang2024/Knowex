@@ -58,6 +58,8 @@ Knowex can call an independently installed **Codex CLI** and reuse its existing 
 
 This text connection supports document questions and Memory extraction. Use an image-capable API for screenshot questions and OCR. Check the executable, login, model access and network if testing fails. Installing the Codex desktop app does not necessarily provide an independently runnable CLI.
 
+Knowex preserves proxy environment variables present at launch. If none are set, it uses the enabled Windows manual HTTP/HTTPS proxy without changing system settings. PAC scripts are not inherited automatically; for those networks, launch Knowex from a terminal with explicit proxy environment variables. Keep your proxy service running.
+
 ### Ask, stop and save
 
 Select a note and open Ask. **Ctrl+Enter** sends the question. Decide whether to include a screenshot. Requests can include selected text, annotations, the question and relevant conversation history. Enabled Memory injection may add recalled facts.

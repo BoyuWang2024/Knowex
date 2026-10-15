@@ -21,12 +21,22 @@ afterEach(async () => {
 })
 
 describe('SecureProcessRunner', () => {
+  it('preserves explicit network routing while excluding service credentials and startup injection', () => {
+    const env = createSafeProcessEnv({ HTTPS_PROXY: 'http://127.0.0.1:7897', http_proxy: 'http://127.0.0.1:7897', NO_PROXY: 'localhost,127.0.0.1', SSL_CERT_FILE: 'fixture-ca.pem', OPENAI_API_KEY: 'secret', NODE_OPTIONS: '--require untrusted.js' })
+    expect(env.HTTPS_PROXY).toBe('http://127.0.0.1:7897')
+    expect(env.http_proxy).toBe('http://127.0.0.1:7897')
+    expect(env.NO_PROXY).toBe('localhost,127.0.0.1')
+    expect(env.SSL_CERT_FILE).toBe('fixture-ca.pem')
+    expect(env.OPENAI_API_KEY).toBeUndefined()
+    expect(env.NODE_OPTIONS).toBeUndefined()
+  })
+
   it('passes argument arrays with shell disabled and supports unicode stdin/stdout/stderr', async () => {
     const { dir, script } = await makeScript(`
       process.stderr.write('warn');
       process.stdin.on('data', value => process.stdout.write(process.argv.slice(2).join('|') + ':' + value.toString()));
     `)
-    const result = await new SecureProcessRunner().run({
+    const result = await new SecureProcessRunner(createSafeProcessEnv).run({
       executablePath: process.execPath,
       args: [script, 'hello && ignored', '参数'],
       cwd: dir,
@@ -41,7 +51,7 @@ describe('SecureProcessRunner', () => {
 
   it('reports non-zero exit code without executing through a shell', async () => {
     const { dir, script } = await makeScript('process.exit(7)')
-    const result = await new SecureProcessRunner().run({ executablePath: process.execPath, args: [script], cwd: dir })
+    const result = await new SecureProcessRunner(createSafeProcessEnv).run({ executablePath: process.execPath, args: [script], cwd: dir })
 
     expect(result.exitCode).toBe(7)
   })
@@ -53,7 +63,7 @@ describe('SecureProcessRunner', () => {
       process.stderr.write(text.subarray(0, 2));
       setTimeout(() => { process.stdout.write(text.subarray(1)); process.stderr.write(text.subarray(2)); }, 100);
     `)
-    const result = await new SecureProcessRunner().run({ executablePath: process.execPath, args: [script], cwd: dir })
+    const result = await new SecureProcessRunner(createSafeProcessEnv).run({ executablePath: process.execPath, args: [script], cwd: dir })
     expect(result.stdout).toBe('中文🙂')
     expect(result.stderr).toBe('中文🙂')
   })
@@ -61,13 +71,13 @@ describe('SecureProcessRunner', () => {
   it('does not validate or launch a tool after the request is already cancelled', async () => {
     const controller = new AbortController()
     controller.abort()
-    await expect(new SecureProcessRunner().run({
+    await expect(new SecureProcessRunner(createSafeProcessEnv).run({
       executablePath: 'C:\\does-not-exist\\codex.exe', args: [], cwd: 'unused', signal: controller.signal
     })).rejects.toMatchObject({ code: 'REQUEST_CANCELLED' })
   })
 
   it('handles launch failure, timeout, cancellation, and output limit', async () => {
-    const runner = new SecureProcessRunner()
+    const runner = new SecureProcessRunner(createSafeProcessEnv)
     const { dir, script } = await makeScript('setTimeout(() => {}, 10000)')
     await expect(runner.run({ executablePath: join(dir, 'missing.exe'), args: [], cwd: dir })).rejects.toMatchObject({ code: 'LOCAL_TOOL_INVALID_PATH' })
     await expect(runner.run({ executablePath: process.execPath, args: [script], cwd: dir, timeoutMs: 20 })).rejects.toMatchObject({ code: 'LOCAL_TOOL_TIMEOUT' })

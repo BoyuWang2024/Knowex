@@ -293,6 +293,8 @@ Knowex 通过 `http://localhost:23119/api/` 检查 Zotero Local API。`403 Forbi
 
 使用 Codex CLI 时，在“本机工具检测”中添加检测到的独立 CLI，或填写直接可运行的 `.exe` 路径；模型可留空以沿用 CLI 配置。先在终端完成 CLI 登录，再在 Knowex 中测试并保存连接，最后点击“设为当前”。Knowex 复用 CLI 自身的登录，不要求另填 API Key。文本和中文 JSON 回答均保留原始内容，可用于记忆提取；截图仍需要支持图片的连接。支持 `--ephemeral` 的 Codex 版本会采用临时会话模式，问答历史由 Knowex 保存。
 
+本地 CLI 优先继承启动 Knowex 时已有的 `HTTP_PROXY`、`HTTPS_PROXY`、`ALL_PROXY` 和 `NO_PROXY`（含小写）及证书配置；没有显式代理变量时，读取 Windows 当前已启用的手动 HTTP/HTTPS 代理。不会更改全局代理、登录或保存代理凭据。自动代理脚本（PAC）不在此自动继承范围内；Windows 绕过列表仅转换明确主机、域后缀和本机回环，复杂通配规则请通过显式 `NO_PROXY` 设置。代理读取失败时保留原进程配置，连接失败可在设置中重试。
+
 视频文本问答也复用同一 Codex CLI 连接；上下文准备期间可立即停止，窗口关闭或准备超时后不会继续启动迟到请求。快速完成的回答会等待保存上下文就绪后写入当前视频笔记。打开视频期间选择问答或笔记后，加载完成不会再强制切回阅读界面。
 
 本地 CLI 视频笔记使用请求准备时固定的字幕、时间点、OCR 和画面信息，并以主进程收到的最终回答为准。等待期间更新字幕不会改变这一轮的来源记录；未完成、失败、取消或已保存的请求不能再次写入笔记。
@@ -531,7 +533,7 @@ Knowex/
 - `src/renderer/src/features/annotations/` 将个人笔记、Exa 和 AI 组合为研究视图，三个功能保持独立状态和服务边界。
 - `src/shared/domain/conversation.ts` 统一旧线性历史、分支路径与上下文裁剪规则；`features/chat/ReadingAnswer.tsx` 统一 Markdown/KaTeX 安全排版，`ConversationMessage.tsx` 展示原文、阅读版与依据。
 - `src/main/assets/`、`src/main/notes/` 与 `src/main/storage/` 共同完成批注、PNG、Markdown 和索引持久化。
-- `src/main/ai/` 通过 Provider Registry 和不同 connector 隔离云端协议与本地 CLI。
+- `src/main/ai/` 通过 Provider Registry 和不同 connector 隔离云端协议与本地 CLI；`local-tool-environment.ts` 为两种 CLI 进程入口统一过滤环境、继承代理和证书配置。
 - `src/main/exa/` 是独立检索边界，不进入 AI Provider Registry；其他模块只使用经过映射的公开来源 DTO。
 - `src/main/memory/` 在主进程内维护 Memory 后端；Markdown 是事实权威来源，PGLite 只做派生检索投影和后台 extraction job 队列，AI 注入通过独立 context assembler 接入，renderer 只通过最小化 `memory:*` IPC 管理设置、检索、回填、活动和诊断。
 - `src/main/video/` 在主进程内维护 Video 后端；多平台 URL、注册的本地视频、截图 ROI、字幕窗口和 Video Ask 通过 shared schemas 校验，AI 调用复用现有 `AIService`，renderer 的 Video 模式只通过 `video:*` preload API 访问这些能力。

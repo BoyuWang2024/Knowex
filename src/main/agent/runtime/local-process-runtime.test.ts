@@ -1,8 +1,11 @@
+/** Disposable child-process checks for argument safety and owned lifecycle.
+ * Inject a pure environment to keep OS proxy discovery out of timing tests. */
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { NodeLocalProcessRuntime } from './local-process-runtime'
+import { createSafeProcessEnv } from '../../ai/local-tool-environment'
 import { buildWindowsTaskkillArgs } from './process-tree'
 import { createProcessDiagnostics, redactText } from './process-redaction'
 
@@ -25,7 +28,7 @@ describe('NodeLocalProcessRuntime', () => {
     const { dir, script } = await makeScript(`
       process.stdin.on('data', value => process.stdout.write(process.argv.slice(2).join('|') + ':' + value.toString()));
     `)
-    const proc = await new NodeLocalProcessRuntime().spawn(process.execPath, [script, 'hello && ignored'], {
+    const proc = await new NodeLocalProcessRuntime(createSafeProcessEnv).spawn(process.execPath, [script, 'hello && ignored'], {
       cwd: dir,
       stdin: 'prompt with sk-secret1234567890',
       timeoutMs: 5_000,
@@ -43,7 +46,7 @@ describe('NodeLocalProcessRuntime', () => {
 
   it('reports timeout and cancellation with bounded cleanup', async () => {
     const { dir, script } = await makeScript('setTimeout(() => {}, 10000)')
-    const runtime = new NodeLocalProcessRuntime()
+    const runtime = new NodeLocalProcessRuntime(createSafeProcessEnv)
     const timed = await runtime.spawn(process.execPath, [script], { cwd: dir, timeoutMs: 20 })
     await expect(timed.wait()).resolves.toMatchObject({ timedOut: true })
 
