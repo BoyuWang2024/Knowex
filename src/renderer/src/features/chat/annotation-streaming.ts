@@ -1,3 +1,4 @@
+/** Annotation streaming snapshots and terminal state; the panel owns persistence. */
 import type { AgentStartInput } from '@shared/contracts/ipc'
 import type { ChatMessage, RegionRecord } from '@shared/domain/models'
 import { finalAgentAnswer as resolveFinalAgentAnswer } from '../ai/agent-stream-router'
@@ -28,7 +29,7 @@ export function completedAgentConversation(
   completedOutput: string,
   streamedText: string
 ): ChatMessage[] {
-  return [...conversation, user, { ...assistant, content: resolveFinalAgentAnswer(completedOutput, streamedText) }]
+  return [...conversation, user, { ...assistant, status: 'complete', content: resolveFinalAgentAnswer(completedOutput, streamedText) }]
 }
 
 export function cancelledAgentConversation(conversation: ChatMessage[], user: ChatMessage): ChatMessage[] {

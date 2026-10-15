@@ -100,7 +100,7 @@ describe('annotation streaming helpers', () => {
 
     expect(completedAgentConversation([], user, assistant, 'Hello!', 'Hello')).toEqual([
       user,
-      { ...assistant, content: 'Hello!' }
+      { ...assistant, status: 'complete', content: 'Hello!' }
     ])
   })
 
@@ -110,7 +110,7 @@ describe('annotation streaming helpers', () => {
 
     expect(completedAgentConversation([], user, assistant, 'Hello', '')).toEqual([
       user,
-      { ...assistant, content: 'Hello' }
+      { ...assistant, status: 'complete', content: 'Hello' }
     ])
   })
 
