@@ -94,7 +94,7 @@ Exa is not AI chat. It is a separate search and content retrieval service for pa
 
 You can start Exa from:
 
-- the global research menu;
+- **Tools → Exa Literature Search** in the header;
 - selected text;
 - a saved Evidence item;
 - the Exa area in the annotation panel.

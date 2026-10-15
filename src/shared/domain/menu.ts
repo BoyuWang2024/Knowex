@@ -1,6 +1,13 @@
+/** Allowed desktop menu groups and commands; renderer requests select existing
+ * native menus only and never supply executable actions or arbitrary labels. */
+export type MenuGroup = 'file' | 'window' | 'tools' | 'help'
+export interface OpenMenuInput { group: MenuGroup; x: number; y: number }
+
 export type MenuCommand =
   | 'open-file'
   | 'open-zotero'
+  | 'export-zotero'
+  | 'open-exa'
   | 'choose-workspace'
   | 'capture-region'
   | 'settings'

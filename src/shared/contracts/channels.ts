@@ -98,5 +98,6 @@ export const IPC_CHANNELS = {
   languageSet: 'language:set',
   languageChanged: 'language:changed',
   clipboardImage: 'clipboard:image',
-  menuCommand: 'menu:command'
+  menuCommand: 'menu:command',
+  menuOpen: 'menu:open'
 } as const

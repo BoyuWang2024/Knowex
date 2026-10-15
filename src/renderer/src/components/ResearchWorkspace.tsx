@@ -14,8 +14,10 @@ interface Props {
   library: ReactNode
   research: ReactNode
   appearance: CSSProperties
+  navigationHost: HTMLElement | null
+  navigationActions: ReactNode
 }
-export function ResearchWorkspace({ view, onView, title, reader, library, research, appearance }: Props): React.JSX.Element {
+export function ResearchWorkspace({ view, onView, title, reader, library, research, appearance, navigationHost, navigationActions }: Props): React.JSX.Element {
   const { language } = useI18n()
   const en = language === 'en-US'
   const labels = { reader: en ? 'Read / watch' : '阅读 / 观看', library: en ? 'Library' : '资料库', notes: en ? 'Notes' : '笔记', ask: en ? 'Ask' : '问答', search: en ? 'Search' : '检索' }
@@ -50,13 +52,14 @@ export function ResearchWorkspace({ view, onView, title, reader, library, resear
   useEffect(() => { if (view === 'library') onView('reader') }, [view, onView])
   useEffect(() => { dock.current?.append(host); return () => { popup.current?.close(); host.remove() } }, [host])
   useEffect(() => { host.className = 'workspace-research-host'; Object.assign(host.style, appearance) }, [host, appearance])
-  return <div className="research-workspace">
-    <nav className="workspace-navigation" aria-label={en ? 'Workspace views' : '工作区视图'} onDragOver={(event) => { if (event.dataTransfer.types.includes('application/x-knowex-research')) event.preventDefault() }} onDrop={(event) => { if (event.dataTransfer.getData('application/x-knowex-research') !== 'research') return; event.preventDefault(); merge() }}>
-      <strong title={title}>{title || 'Knowex'}</strong>
+  const navigation = <nav className="workspace-navigation" aria-label={en ? 'Workspace views' : '工作区视图'} onDragOver={(event) => { if (event.dataTransfer.types.includes('application/x-knowex-research')) event.preventDefault() }} onDrop={(event) => { if (event.dataTransfer.getData('application/x-knowex-research') !== 'research') return; event.preventDefault(); merge() }}>
       <div className="workspace-tabs">{(['reader', 'notes', 'ask', 'search'] as WorkspaceView[]).map((key) => <button type="button" key={key} aria-current={view === key ? 'page' : undefined} draggable={['notes', 'ask', 'search'].includes(key)} onDragStart={(event) => { event.dataTransfer.setData('application/x-knowex-research', 'research'); lastResearchView.current = key; onView(key) }} onDragEnd={(event) => { if (event.clientX < 0 || event.clientY < 0 || event.clientX > window.innerWidth || event.clientY > window.innerHeight) detach() }} onClick={() => { onView(key); if (detached && ['notes', 'ask', 'search'].includes(key)) popup.current?.focus() }}>{labels[key]}</button>)}</div>
-      <button type="button" className="button" onClick={detached ? merge : detach}>{detached ? (en ? 'Merge window' : '合并窗口') : (en ? 'Separate window' : '独立窗口')}</button>
+      <div className="workspace-actions">{navigationActions}<button type="button" className="button" onClick={detached ? merge : detach}>{detached ? (en ? 'Merge window' : '合并窗口') : (en ? 'Separate window' : '独立窗口')}</button>
       {researchVisible && !detached && <button type="button" className="button" aria-pressed={sourceVisible} onClick={() => setSourceVisible(value => !value)}>{sourceVisible ? (en ? 'Focus research' : '专注研究') : (en ? 'Show source alongside' : '原文对照')}</button>}
+      </div>
     </nav>
+  return <div className="research-workspace">
+    {navigationHost && createPortal(navigation, navigationHost)}
     {windowError && <p role="alert">{en ? 'Could not open a separate window. Please try again.' : '独立窗口未能打开，请重试。'}</p>}
     <LibrarySidebar library={library} reveal={view === 'library'}>
     <div className={`workspace-body ${split ? 'workspace-split' : ''}`} ref={body} style={{ '--source-width': `${sourceWidth}%` } as CSSProperties}>

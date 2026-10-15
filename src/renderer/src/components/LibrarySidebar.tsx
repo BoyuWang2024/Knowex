@@ -25,6 +25,11 @@ export function LibrarySidebar({ library, children, reveal }: { library: ReactNo
   const pane = useRef<HTMLElement>(null)
   const drag = useRef<{ x: number; width: number } | null>(null)
   useEffect(() => { if (reveal) setLayout(value => ({ ...value, open: true })) }, [reveal])
+  // The native Window menu controls this shell's existing layout state. Routing
+  // through the legacy library view only revealed the pane and could not hide it.
+  useEffect(() => window.knowex.menu.onCommand(command => {
+    if (command === 'toggle-left-sidebar') setLayout(value => ({ ...value, open: !value.open }))
+  }), [])
   useEffect(() => {
     // A denied/full browser store must not prevent local layout interaction.
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(layout)) } catch { /* Session layout still works. */ }

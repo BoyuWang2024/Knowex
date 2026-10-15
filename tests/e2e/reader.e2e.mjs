@@ -88,10 +88,37 @@ test('dark reader and screenshot note controls remain readable', async ({ knowex
   await expect(page.locator('.settings-saved')).toBeVisible()
   await page.keyboard.press('Escape')
   // Wait for the theme transition before sampling or taking the visual baseline.
-  await expect(page.locator('.topbar .button').first()).toHaveCSS('background-color', 'rgb(25, 31, 48)')
+  await expect(page.locator('.memory-entry.button')).toHaveCSS('background-color', 'rgb(25, 31, 48)')
   const samples = await textContrasts(page.locator('.app-shell'), '.page-control input, .page-control span, .region-editor .field > span, .region-editor .field input, .region-editor .field textarea, .region-source')
   expect(samples.length).toBeGreaterThan(3)
   for (const sample of samples) expect.soft(sample.ratio, sample.label).toBeGreaterThanOrEqual(4.5)
   await page.screenshot({ path: testInfo.outputPath('dark-reader-note.png') })
+  expect(knowex.errors).toEqual([])
+})
+
+test('separating and merging the notes window retains edits and text shortcuts', async ({ knowex }, testInfo) => {
+  const { app, page } = knowex
+  await openPdf(knowex)
+  await selectRegion(page)
+  await page.locator('.capture-actions .primary').click()
+  const notes = page.locator('.region-editor textarea').first()
+  await notes.fill('窗口切换前的笔记草稿。')
+  const childReady = app.waitForEvent('window')
+  await page.getByRole('button', { name: '独立窗口', exact: true }).click()
+  const child = await childReady
+  const detachedNotes = child.locator('.region-editor textarea').first()
+  await expect(detachedNotes).toHaveValue('窗口切换前的笔记草稿。')
+  expect(await child.evaluate(() => typeof window.knowex)).toBe('undefined')
+  await detachedNotes.focus()
+  await child.keyboard.press('Control+A')
+  await child.keyboard.insertText('独立窗口中的完整笔记。')
+  await expect(detachedNotes).toHaveValue('独立窗口中的完整笔记。')
+  await child.screenshot({ path: testInfo.outputPath('detached-note.png') })
+  await child.getByRole('button', { name: '合并回主窗口', exact: true }).click()
+  await expect(notes).toHaveValue('独立窗口中的完整笔记。')
+  await expect.poll(async () => page.evaluate(async () => {
+    const [document] = await window.knowex.document.list()
+    return (await window.knowex.region.list(document.id))[0]?.note.annotation
+  })).toBe('独立窗口中的完整笔记。')
   expect(knowex.errors).toEqual([])
 })

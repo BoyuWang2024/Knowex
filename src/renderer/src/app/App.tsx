@@ -1,8 +1,8 @@
 /** Root renderer composition; feature behavior stays in dedicated hooks and feature modules. */
-import { BookOpen, Bot, Brain, CheckCircle2, CloudUpload, FileText, FolderOpen, Scan, Search, Settings, TriangleAlert, Video as VideoIcon } from 'lucide-react'
+import { BookOpen, Bot, Brain, CheckCircle2, FileText, FolderOpen, Scan, Settings, TriangleAlert, Video as VideoIcon } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { AIProviderPresetPublic, AISettingsPublic, AppSettingsPublic, RegionRecord, ZoteroWebSettingsPublic } from '@shared/domain/models'
-import { ActionMenu } from '../components/ActionMenu'
+import { ApplicationMenu } from '../components/ApplicationMenu'
 import { readReadingResume, saveReadingResume } from './reading-resume'
 import { ResearchWorkspace, type WorkspaceView } from '../components/ResearchWorkspace'
 import { RegionPanel } from '../features/annotations/RegionPanel'
@@ -45,9 +45,9 @@ export function App(): React.JSX.Element {
   const resumeSaveFailed = useRef(false)
   const restoringSelection = useRef(false)
   const [view, setView] = useState<WorkspaceView>('reader')
+  const [navigationHost, setNavigationHost] = useState<HTMLDivElement | null>(null)
   const [researchView, setResearchView] = useState<WorkspaceView>('notes')
   useEffect(() => { if (['notes', 'ask', 'search'].includes(view)) setResearchView(view) }, [view])
-  const setLeftOpen = (value: boolean | ((open: boolean) => boolean)): void => { setView(current => (typeof value === 'function' ? value(current === 'library') : value) ? 'library' : 'reader') }
   const setRightOpen = (value: boolean | ((open: boolean) => boolean)): void => { setView(current => (typeof value === 'function' ? value(['notes', 'ask', 'search'].includes(current)) : value) ? 'notes' : 'reader') }
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settingsSection, setSettingsSection] = useState<SettingsSection>('general')
@@ -154,7 +154,10 @@ export function App(): React.JSX.Element {
   }
 
   const exportCurrentToZotero = async (): Promise<void> => {
-    if (!session.current) return
+    if (!session.current || session.current.document.source !== 'zotero' || contentMode !== 'documents') {
+      flash('error', language === 'en-US' ? 'Open a Zotero document before exporting its notes.' : '请先打开 Zotero 文献，再导出其笔记。')
+      return
+    }
     if (!zoteroWebSettings.configured) {
       openSettings('zotero')
       flash('error', t('zotero.exportNeedsKey'))
@@ -201,6 +204,8 @@ export function App(): React.JSX.Element {
   useEffect(() => window.knowex.menu.onCommand((command) => {
     if (command === 'open-file') openLocalOrChooseWorkspace()
     if (command === 'open-zotero') showZoteroInDocuments()
+    if (command === 'open-exa') setExaOpen(true)
+    if (command === 'export-zotero') void exportCurrentToZotero()
     if (command === 'choose-workspace') void session.chooseWorkspace()
     if (command === 'capture-region' && contentMode === 'documents' && session.current && !session.busy) {
       session.setActiveTool((value) => value === 'capture' ? 'none' : 'capture')
@@ -216,9 +221,8 @@ export function App(): React.JSX.Element {
     if (command === 'show-user-guide') openSettings('help')
     if (command === 'previous-page' && contentMode === 'documents') session.setPage((value) => Math.max(1, value - 1))
     if (command === 'next-page' && contentMode === 'documents') session.setPage((value) => Math.min(session.totalPages, value + 1))
-    if (command === 'toggle-left-sidebar') setLeftOpen((value) => !value)
     if (command === 'toggle-right-sidebar') setRightOpen((value) => !value)
-  }), [contentMode, session.current, session.busy, session.totalPages])
+  }), [contentMode, session.current, session.busy, session.totalPages, zoteroWebSettings.configured, language])
 
   const documentCenter = session.current ? (
     <PdfReader
@@ -265,22 +269,12 @@ export function App(): React.JSX.Element {
     <div className="app-shell" style={appearanceTokens(appSettings.appearance)}>
       <header className="topbar">
         <div className="brand"><div className="brand-mark">K</div><strong>Knowex</strong></div>
+        <ApplicationMenu onError={showError} />
         <div className="toolbar">
-          <button type="button" className="button" onClick={openLocalOrChooseWorkspace} disabled={session.busy}><FolderOpen size={16} />{session.workspace.ready ? t('app.openFile') : t('app.chooseWorkspace')}</button>
           <div className="mode-switch" role="tablist" aria-label={t('app.workMode')}>
             <button type="button" role="tab" aria-selected={contentMode === 'documents'} className={contentMode === 'documents' ? 'active' : ''} onClick={() => setContentMode('documents')}><FileText size={14} />{t('app.documentsMode')}</button>
             <button type="button" role="tab" aria-selected={contentMode === 'video'} className={contentMode === 'video' ? 'active' : ''} onClick={() => setContentMode('video')}><VideoIcon size={14} />{t('app.videoMode')}</button>
           </div>
-          <ActionMenu
-            label={t('app.research')}
-            icon={<Search size={16} />}
-            items={[
-              { id: 'zotero', label: t('app.openZotero'), icon: <BookOpen size={16} />, onSelect: showZoteroInDocuments },
-              { id: 'exa', label: t('app.openExa'), icon: <Search size={16} />, onSelect: () => setExaOpen(true) },
-              { id: 'export-zotero', label: t('zotero.exportCurrent'), icon: <CloudUpload size={16} />, disabled: contentMode !== 'documents' || session.current?.document.source !== 'zotero' || session.busy, separatorBefore: true, onSelect: () => void exportCurrentToZotero() }
-            ]}
-          />
-          {contentMode === 'documents' && view === 'reader' && <button type="button" className={`button capture-button ${session.activeTool === 'capture' ? 'active' : ''}`} disabled={!session.current || session.busy} onClick={() => session.setActiveTool((value) => value === 'capture' ? 'none' : 'capture')}><Scan size={16} />{session.activeTool === 'capture' ? t('app.cancelCapture') : t('app.capture')}</button>}
         </div>
         <div className="topbar-spacer" />
         <button type="button" className={`workspace-pill ${session.workspace.ready ? 'ready' : ''}`} onClick={() => void session.chooseWorkspace()} title={session.workspace.path ?? t('app.chooseWorkspace')}>
@@ -289,10 +283,16 @@ export function App(): React.JSX.Element {
         </button>
         <button type="button" className={`button memory-entry ${memory.status.status}`} title={t('app.memoryCenter')} onClick={() => setMemoryOpen(true)}><Brain size={18} />{language === 'en-US' ? 'Memory' : '记忆'}</button>
         <button type="button" className="icon-button" title={t('app.settings')} onClick={() => openSettings()}><Settings size={18} /></button>
+        <div className="topbar-navigation" ref={setNavigationHost} />
       </header>
 
       <ResearchWorkspace
         view={view} onView={setView} appearance={appearanceTokens(appSettings.appearance)}
+        navigationHost={navigationHost}
+        navigationActions={<>
+          <button type="button" className="button" onClick={openLocalOrChooseWorkspace} disabled={session.busy}><FolderOpen size={16} />{session.workspace.ready ? t('app.openFile') : t('app.chooseWorkspace')}</button>
+          {contentMode === 'documents' && view === 'reader' && <button type="button" className={`button capture-button ${session.activeTool === 'capture' ? 'active' : ''}`} disabled={!session.current || session.busy} onClick={() => session.setActiveTool((value) => value === 'capture' ? 'none' : 'capture')}><Scan size={16} />{session.activeTool === 'capture' ? t('app.cancelCapture') : t('app.capture')}</button>}
+        </>}
         title={contentMode === 'documents' ? session.current?.document.title ?? '' : video.current?.title ?? video.current?.videoId ?? ''}
         library={contentMode === 'documents' ? <LibraryPanel documents={session.documents} zoteroAttachments={zotero.attachments} activeDocumentId={session.current?.document.id} onOpen={(id) => { setContentMode('documents'); void session.openRecent(id).then(() => setView('reader')) }} onOpenZotero={showZoteroInDocuments} onOpenZoteroAttachment={(attachment) => { setContentMode('documents'); void zotero.prepare(attachment) }} onConfigureZoteroAttachment={(attachment) => void zotero.configure(attachment)} /> : <VideoLibraryPanel videos={video.videos} activeVideoId={video.current?.videoId} busy={video.busy} onOpen={async (...args) => { await video.open(...args); setView('reader') }} onOpenRecent={async (...args) => { await video.openRecent(...args); setView('reader') }} />}
         reader={contentMode === 'documents' ? documentCenter : videoCenter}

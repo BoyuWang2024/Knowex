@@ -156,6 +156,7 @@ const api: KnowexApi = {
     }
   },
   menu: {
+    open: (input) => ipcRenderer.invoke(IPC_CHANNELS.menuOpen, input),
     onCommand: (listener) => {
       const handler = (_event: Electron.IpcRendererEvent, command: Parameters<typeof listener>[0]): void => listener(command)
       ipcRenderer.on(IPC_CHANNELS.menuCommand, handler)

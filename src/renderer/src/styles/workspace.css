@@ -3,7 +3,15 @@
 .app-shell,.research-surface{--text-meta:12px;--text-secondary:14px;--text-control:14px;--text-body:15px;--reading-size:17px;--reading-leading:1.85;color:var(--ink);font-family:var(--font-sans)}
 [hidden]{display:none!important}
 .app-shell{grid-template-rows:auto minmax(0,1fr) 28px;background:var(--surface-2)}
-.topbar{min-height:60px;background:var(--glass);gap:8px;flex-wrap:wrap;padding:10px 20px}
+.topbar{--nav-gap:8px;--nav-padding:12px;min-height:60px;background:var(--glass);gap:var(--nav-gap);flex-wrap:wrap;padding:var(--nav-gap) var(--nav-padding)}
+.application-menu{display:flex;align-items:center;gap:0}
+.application-menu .button{border-color:transparent;background:transparent;padding:var(--nav-gap) var(--nav-padding);font-size:var(--text-control)}
+.application-menu .button[aria-expanded=true]{background:var(--surface-3);color:var(--accent-label)}
+.topbar-navigation{flex:1 0 100%;min-width:0}
+.topbar-navigation .workspace-navigation{padding:var(--nav-gap) 0 0;border-bottom:0;border-top:1px solid var(--line);gap:var(--nav-gap);background:transparent;backdrop-filter:none}
+.topbar-navigation .workspace-tabs{flex:0 1 auto}
+.topbar-navigation .workspace-tabs button{flex:0 0 auto;white-space:nowrap}
+.workspace-actions{display:flex;align-items:center;flex-wrap:wrap;gap:var(--nav-gap);margin-left:auto}
 .brand{min-width:110px}.brand-mark{border-radius:9px;box-shadow:none}
 .research-workspace{display:flex;flex-direction:column;min-height:0}
 .workspace-navigation{display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:12px 24px;border-bottom:1px solid var(--line);background:var(--glass);backdrop-filter:blur(18px)}

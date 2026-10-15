@@ -13,6 +13,7 @@ import type {
   ExaSearchPublic,
   ExaSettingsPublic,
   MenuCommand,
+  OpenMenuInput,
   OnboardingStatus,
   OpenDocumentResult,
   RegionRecord,
@@ -174,6 +175,7 @@ export interface KnowexApi {
     onImage(listener: (dataUrl: string) => void): () => void
   }
   menu: {
+    open(input: OpenMenuInput): Promise<void>
     onCommand(listener: (command: MenuCommand) => void): () => void
   }
 }
