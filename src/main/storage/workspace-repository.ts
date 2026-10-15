@@ -174,7 +174,12 @@ export class WorkspaceRepository {
     let deleted: TrashedRegionRecord | undefined
     await this.mutate((index) => {
       const region = index.regions.find((item) => item.note.id === regionId)
-      if (!region) throw new Error('The selected region no longer exists.')
+      if (!region) {
+        // A failed Markdown projection may be retried after the index commit.
+        deleted = (index.trash ?? []).find(item => item.region.note.id === regionId)
+        if (deleted) return
+        throw new Error('The selected region no longer exists.')
+      }
       const deletedAt = new Date()
       deleted = { region, deletedAt: deletedAt.toISOString(), purgeAfter: new Date(deletedAt.getTime() + 30 * 24 * 60 * 60 * 1000).toISOString() }
       index.regions = index.regions.filter((item) => item.note.id !== regionId)
@@ -193,7 +198,11 @@ export class WorkspaceRepository {
     let restored: RegionRecord | undefined
     await this.mutate((index) => {
       const entry = (index.trash ?? []).find((item) => item.region.note.id === regionId)
-      if (!entry) throw new Error('The selected annotation is no longer in the trash.')
+      if (!entry) {
+        restored = index.regions.find(item => item.note.id === regionId)
+        if (restored) return
+        throw new Error('The selected annotation is no longer in the trash.')
+      }
       restored = entry.region
       index.trash = (index.trash ?? []).filter((item) => item.region.note.id !== regionId)
       if (!index.regions.some((item) => item.note.id === regionId)) index.regions.push(entry.region)

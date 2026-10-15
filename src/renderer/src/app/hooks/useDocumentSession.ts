@@ -218,33 +218,51 @@ export function useDocumentSession({ flash, showError, onRestore }: Options) {
     try { await operation } catch (error) { showError(error); throw error } finally { if (!options.silent) setBusy(false) }
   }
 
-  const deleteRegion = async (region: RegionRecord): Promise<void> => {
+  const deleteRegion = async (region: RegionRecord): Promise<boolean> => {
+    const ownerPath = workspaceRef.current.path
+    const generation = navigation.current
     setBusy(true)
     try {
+      // The trash snapshot must contain the latest editor draft and queued AI
+      // history. The same flush is used by document/workspace navigation.
+      await beforeLeave.current?.()
+      await pendingSave.current
+      if (!ownerPath || (await window.knowex.workspace.get()).path !== ownerPath) throw new Error('Workspace changed before deletion. / 工作区已切换，请返回原项目重试。')
       await window.knowex.region.delete(region.note.id)
+      if (generation !== navigation.current || ownerPath !== workspaceRef.current.path) return true
+      const deleted = current ? await window.knowex.region.listTrash(current.document.id) : []
+      if (generation !== navigation.current || ownerPath !== workspaceRef.current.path) return true
       setRegions((value) => value.filter((item) => item.note.id !== region.note.id))
-      if (current) setTrash(await window.knowex.region.listTrash(current.document.id))
+      setTrash(deleted)
       setActiveRegionId(undefined)
       flash('success', t('notice.regionDeleted'))
-    } catch (error) { showError(error) } finally { setBusy(false) }
+      return true
+    } catch (error) { showError(error); return false } finally { if (generation === navigation.current) setBusy(false) }
   }
 
-  const restoreRegion = async (entry: TrashedRegionRecord): Promise<void> => {
+  const restoreRegion = async (entry: TrashedRegionRecord): Promise<boolean> => {
+    const ownerPath = workspaceRef.current.path
+    const generation = navigation.current
     setBusy(true)
     try {
       const restored = await window.knowex.region.restore(entry.region.note.id)
+      if (generation !== navigation.current || ownerPath !== workspaceRef.current.path) return true
       setTrash((value) => value.filter((item) => item.region.note.id !== restored.note.id))
-      setRegions((value) => [...value, restored].sort((a, b) => a.asset.createdAt.localeCompare(b.asset.createdAt)))
+      setRegions((value) => [...value.filter(item => item.note.id !== restored.note.id), restored].sort((a, b) => a.asset.createdAt.localeCompare(b.asset.createdAt)))
       setActiveRegionId(restored.note.id)
-    } catch (error) { showError(error) } finally { setBusy(false) }
+      return true
+    } catch (error) { showError(error); return false } finally { if (generation === navigation.current) setBusy(false) }
   }
 
   const purgeRegion = async (entry: TrashedRegionRecord): Promise<void> => {
+    const ownerPath = workspaceRef.current.path
+    const generation = navigation.current
     setBusy(true)
     try {
       await window.knowex.region.purge(entry.region.note.id)
+      if (generation !== navigation.current || ownerPath !== workspaceRef.current.path) return
       setTrash((value) => value.filter((item) => item.region.note.id !== entry.region.note.id))
-    } catch (error) { showError(error) } finally { setBusy(false) }
+    } catch (error) { showError(error) } finally { if (generation === navigation.current) setBusy(false) }
   }
 
   const selectRegion = (region: RegionRecord): void => {

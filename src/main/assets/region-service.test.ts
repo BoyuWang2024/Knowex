@@ -40,6 +40,25 @@ function record(): RegionRecord {
 function edit(annotation: string, tags = ['one', 'two']): UpdateRegionInput { return { regionId: 'note-1', title: 'Original', annotation, tags, conversation: [] } }
 
 describe('RegionService persistence', () => {
+  it('retries trash and restore after projection failure without losing data or duplicating records', async () => {
+    const { repository, service, notes } = await fixture()
+    await repository.addRegion(record())
+    const sync = vi.spyOn(notes, 'sync')
+    sync.mockRejectedValueOnce(new Error('projection unavailable'))
+    await expect(service.delete('note-1')).rejects.toThrow('projection unavailable')
+    const trashed = (await repository.listTrash())[0]
+    expect(trashed.region.note.annotation).toBe('Initial version')
+    await service.delete('note-1')
+    expect(await repository.listTrash()).toHaveLength(1)
+    expect((await repository.listTrash())[0].purgeAfter).toBe(trashed.purgeAfter)
+    sync.mockRejectedValueOnce(new Error('projection unavailable'))
+    await expect(service.restore('note-1')).rejects.toThrow('projection unavailable')
+    await service.restore('note-1')
+    expect(await repository.listTrash()).toEqual([])
+    expect(await repository.listRegions('doc-1')).toHaveLength(1)
+    expect(await repository.getRegion('note-1')).toEqual(record())
+  })
+
   it('keeps every intermediate revision when saves overlap', async () => {
     const { repository, service } = await fixture()
     await repository.addRegion(record())

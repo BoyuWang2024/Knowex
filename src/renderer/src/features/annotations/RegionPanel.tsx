@@ -52,7 +52,7 @@ interface Props {
   onConfigureExa(): void
   onSave(region: RegionRecord, draft: RegionDraft, options?: SaveRegionOptions): Promise<void>
   onDelete(region: RegionRecord): Promise<void>
-  onRestore(entry: TrashedRegionRecord): Promise<void>
+  onRestore(entry: TrashedRegionRecord): Promise<boolean>
   onPurge(entry: TrashedRegionRecord): Promise<void>
   onRemoveTransientImage(id: string): void
   onAsk(region: RegionRecord, question: string, history: ChatMessage[], annotationContext: string, includeRegionImage: boolean, imageDataUrls: string[], requestId: string): Promise<string>
@@ -77,12 +77,17 @@ export function RegionPanel({ beforeLeave, draftScope, onConfigureAI, section, o
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; region: RegionRecord }>()
   const [openSection, setOpenSection] = useState<'notes' | 'exa' | 'ai' | null>('notes')
   const editRef = useRef<{ region: RegionRecord; draft: RegionDraft; saved: string } | undefined>(undefined)
+  const regionsRef = useRef(regions)
+  regionsRef.current = regions
 
   const saveRef = useRef(onSave)
   saveRef.current = onSave
   const savePending = async (propagate = false): Promise<void> => {
     const editing = editRef.current
     if (!editing) return
+    // A confirmed deletion already saved its draft before moving it to Trash;
+    // unmount/selection effects must not try to resurrect the removed record.
+    if (!regionsRef.current.some(region => region.note.id === editing.region.note.id)) return
     const snapshot = serializeDraft(editing.draft)
     if (snapshot === editing.saved) return
     try { await saveRef.current(editing.region, editing.draft, { closeEditor: false, silent: true }); editing.saved = snapshot }
@@ -174,7 +179,7 @@ export function RegionPanel({ beforeLeave, draftScope, onConfigureAI, section, o
         <div className="trash-list">
           <p className="empty-copy">{t('region.trashHint')}</p>
           {trash.length === 0 && <div className="right-empty"><div className="empty-illustration"><Trash2 size={26} /></div><h3>{t('region.trashEmpty')}</h3></div>}
-          {trash.map((entry) => <div className="trash-card" key={entry.region.note.id}><div><strong>{titleFor(entry.region)}</strong><small>{t('common.page', { page: entry.region.asset.anchor.pageOrSlide })} · {new Date(entry.deletedAt).toLocaleDateString()}</small></div><button type="button" className="icon-button" disabled={busy} title={t('region.restore')} onClick={() => void onRestore(entry).then(() => setTrashOpen(false))}><RotateCcw size={15} /></button><button type="button" className="icon-button danger-ghost" disabled={busy} title={t('region.purge')} onClick={() => { if (window.confirm(t('region.purgeConfirm'))) void onPurge(entry) }}><XCircle size={15} /></button></div>)}
+          {trash.map((entry) => <div className="trash-card" key={entry.region.note.id}><div><strong>{titleFor(entry.region)}</strong><small>{t('common.page', { page: entry.region.asset.anchor.pageOrSlide })} · {new Date(entry.deletedAt).toLocaleDateString()}</small></div><button type="button" className="icon-button" disabled={busy} title={t('region.restore')} onClick={() => void onRestore(entry).then(restored => { if (restored) setTrashOpen(false) })}><RotateCcw size={15} /></button><button type="button" className="icon-button danger-ghost" disabled={busy} title={t('region.purge')} onClick={() => { if (window.confirm(t('region.purgeConfirm'))) void onPurge(entry) }}><XCircle size={15} /></button></div>)}
         </div>
       ) : <>
       {active && regions.length > 1 && (
@@ -238,7 +243,7 @@ export function RegionPanel({ beforeLeave, draftScope, onConfigureAI, section, o
           {section !== 'ai' && <><details className="note-revisions"><summary>{language === 'en-US' ? 'Note revisions' : '笔记修订记录'}</summary>{active.note.revisions?.map((revision, index) => <article key={index}><strong>v{index + 1} · {revision.updatedAt}</strong><p>{revision.title}</p><pre>{revision.annotation}</pre></article>) ?? <p>{language === 'en-US' ? 'No earlier revisions' : '暂无旧版本'}</p>}</details>
           <div className="editor-actions">
             <button type="button" className="button" disabled={busy || !memoryEnabled} title={memoryEnabled ? memoryText.rememberThis : memoryText.consent} onClick={() => setRememberOpen(true)}><Brain size={15} />{memoryText.rememberThis}</button>
-            <button type="button" className="button danger-ghost" disabled={busy} onClick={() => { if (editRef.current) editRef.current.saved = serializeDraft(draft); void onDelete(active) }}><Trash2 size={15} />{t('common.delete')}</button>
+            <button type="button" className="button danger-ghost" disabled={busy} onClick={() => { void onDelete(active) }}><Trash2 size={15} />{t('common.delete')}</button>
             <button type="button" className="button primary" disabled={busy} onClick={() => { const editing = editRef.current; const snapshot = serializeDraft(draft); void onSave(active, draft).then(() => { if (editing) editing.saved = snapshot }).catch(onMemoryError) }}><Save size={15} />{t('region.save')}</button>
           </div>
           </>}

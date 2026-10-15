@@ -184,6 +184,7 @@ export function App(): React.JSX.Element {
   const confirmDelete = async (doNotAskAgain: boolean): Promise<void> => {
     const region = deleteCandidate
     if (!region) return
+    if (!await session.deleteRegion(region)) return
     setDeleteCandidate(undefined)
     if (doNotAskAgain) {
       try {
@@ -191,8 +192,9 @@ export function App(): React.JSX.Element {
         setAppSettings(saved)
       } catch (error) { showError(error) }
     }
-    await session.deleteRegion(region)
   }
+
+  useEffect(() => { setDeleteCandidate(undefined) }, [session.workspace.path, session.current?.document.id])
 
   useEffect(() => window.knowex.menu.onCommand((command) => {
     if (command === 'close-document' && contentMode === 'documents' && session.tabs.activeId) void session.closeTab(session.tabs.activeId)
