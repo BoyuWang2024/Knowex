@@ -598,6 +598,7 @@ Knowex/
 - [docs/READER_CAPABILITIES.md](docs/READER_CAPABILITIES.md)：阅读器能力与兼容性边界；
 - [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)：开发和调试；
 - [docs/audits/2026-08-18-ui-ux-baseline.md](docs/audits/2026-08-18-ui-ux-baseline.md)：本轮界面与关键路径优化基线；
+- [docs/audits/2026-10-16-acceptance-matrix.md](docs/audits/2026-10-16-acceptance-matrix.md)：逐功能检查证据、Codex CLI 实际结果和未完成验收项；
 - [SECURITY.md](SECURITY.md)：安全要求；
 - [CONTRIBUTING.md](CONTRIBUTING.md)：贡献规范。
 
