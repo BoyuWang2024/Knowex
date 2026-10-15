@@ -1,5 +1,6 @@
 /** Video orchestration owns records and evidence across online/local players; only
- * main-process pickers may register local paths. Legacy YouTube identities are stable. */
+ * main-process pickers may register local paths. Writes and evidence reads pin
+ * their original workspace, and legacy YouTube identities remain stable. */
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
@@ -47,9 +48,10 @@ export class VideoService {
   async open(input: OpenVideoInput): Promise<VideoRecord> {
     const normalized = normalizeVideoUrl(input.url)
     if (!normalized) throw new Error('请输入完整的 Bilibili 或 YouTube HTTPS 视频链接；本地文件请使用“打开本地视频”。 / Use a full Bilibili or YouTube HTTPS video link, or Open local video.')
+    const workspacePath = await this.repository.ensureWorkspace()
     const now = new Date().toISOString()
-    const existing = await this.repository.getVideo(normalized.videoId).catch(() => undefined)
-    const record: VideoRecord = {
+    const record = await this.repository.editVideo(normalized.videoId, existing => ({
+      ...existing,
       id: existing?.id ?? `video-${normalized.videoId}`,
       platform: normalized.platform,
       videoId: normalized.videoId,
@@ -63,23 +65,22 @@ export class VideoService {
       conversation: existing?.conversation,
       createdAt: existing?.createdAt ?? now,
       openedAt: now
-    }
-    await this.repository.upsertVideo(record)
-    await this.syncVideoNote(record.videoId)
+    }), workspacePath)
+    await this.syncVideoNote(record.videoId, workspacePath)
     return record
   }
 
   /** Called with an OS-picked path, never a renderer-supplied path. Files stay in place. */
-  async openLocal(pickedPath: string): Promise<VideoRecord> {
+  async openLocal(pickedPath: string, expectedWorkspacePath?: string): Promise<VideoRecord> {
+    const workspacePath = await this.repository.ensureWorkspace()
+    if (expectedWorkspacePath && workspacePath !== expectedWorkspacePath) throw new Error('Workspace changed while choosing the video. Open it again in the intended workspace. / 选择视频期间工作区已切换，请在目标工作区重新打开。')
     const path = await realpath(pickedPath)
     if (!LOCAL_VIDEO_TYPES[extname(path).toLowerCase()] || !(await stat(path)).isFile()) throw new Error('请选择 MP4、WebM、OGV、MOV、M4V 或 MKV 视频文件。 / Choose a video file.')
     const identity = process.platform === 'win32' ? path.toLowerCase() : path
     const videoId = `local-${createHash('sha256').update(identity).digest('hex').slice(0, 32)}`
-    const existing = await this.repository.getVideo(videoId).catch(() => undefined)
     const now = new Date().toISOString()
-    const record: VideoRecord = { ...existing, id: existing?.id ?? `video-${videoId}`, platform: 'local', videoId, title: existing?.title ?? basename(path), localPath: path, sourceUrl: `knowex-media://video/${videoId}`, canonicalUrl: `knowex-media://video/${videoId}`, lastPositionSeconds: existing?.lastPositionSeconds ?? 0, createdAt: existing?.createdAt ?? now, openedAt: now }
-    await this.repository.upsertVideo(record)
-    await this.syncVideoNote(videoId)
+    const record = await this.repository.editVideo(videoId, existing => ({ ...existing, id: existing?.id ?? `video-${videoId}`, platform: 'local', videoId, title: existing?.title ?? basename(path), localPath: path, sourceUrl: `knowex-media://video/${videoId}`, canonicalUrl: `knowex-media://video/${videoId}`, lastPositionSeconds: existing?.lastPositionSeconds ?? 0, createdAt: existing?.createdAt ?? now, openedAt: now }), workspacePath)
+    await this.syncVideoNote(videoId, workspacePath)
     return record
   }
 
@@ -90,13 +91,16 @@ export class VideoService {
   }
 
   async openRecent(videoId: string): Promise<VideoRecord> {
-    const record = await this.repository.getVideo(videoId)
+    const workspacePath = await this.repository.ensureWorkspace()
+    const record = await this.repository.getVideo(videoId, workspacePath)
     if (record.platform === 'local') {
-      try { await stat(await this.localVideoPath(videoId)) } catch { throw new Error('本地视频已移动或删除，请重新打开文件。 / Local video is missing. Open the file again.') }
+      try { if (!record.localPath || !(await stat(record.localPath)).isFile()) throw new Error('Missing file') } catch { throw new Error('本地视频已移动或删除，请重新打开文件。 / Local video is missing. Open the file again.') }
     }
-    const updated = { ...record, openedAt: new Date().toISOString() }
-    await this.repository.upsertVideo(updated)
-    await this.syncVideoNote(videoId)
+    const updated = await this.repository.editVideo(videoId, current => {
+      if (!current) throw new Error('Video is not present in this workspace.')
+      return { ...current, openedAt: new Date().toISOString() }
+    }, workspacePath)
+    await this.syncVideoNote(videoId, workspacePath)
     return updated
   }
 
@@ -109,15 +113,16 @@ export class VideoService {
   }
 
   async updatePosition(input: UpdateVideoPositionInput): Promise<VideoRecord> {
-    const current = await this.repository.getVideo(input.videoId)
-    const updated: VideoRecord = {
-      ...current,
-      lastPositionSeconds: Math.max(0, Math.floor(input.lastPositionSeconds)),
-      roi: input.clearRoi ? undefined : input.roi ? clampNormalizedRect(input.roi) : current.roi,
-      openedAt: new Date().toISOString()
-    }
-    await this.repository.upsertVideo(updated)
-    return updated
+    const workspacePath = await this.repository.ensureWorkspace()
+    return this.repository.editVideo(input.videoId, current => {
+      if (!current) throw new Error('Video is not present in this workspace.')
+      return {
+        ...current,
+        lastPositionSeconds: Math.max(0, Math.floor(input.lastPositionSeconds)),
+        roi: input.clearRoi ? undefined : input.roi ? clampNormalizedRect(input.roi) : current.roi,
+        openedAt: new Date().toISOString()
+      }
+    }, workspacePath)
   }
 
   async captureFrame(webContents: WebContents, input: CaptureVideoFrameInput): Promise<CapturedFrame> {
@@ -158,9 +163,9 @@ export class VideoService {
       const result = await this.ai.askVideoWithPreparation(input, async signal => {
         const workspacePath = await this.repository.ensureWorkspace()
         signal.throwIfAborted()
-        const video = await this.repository.getVideo(input.videoId)
+        const video = await this.repository.getVideo(input.videoId, workspacePath)
         signal.throwIfAborted()
-        const transcriptText = await this.resolveTranscriptText(video, input)
+        const transcriptText = await this.resolveTranscriptText(video, input, workspacePath)
         await this.assertWorkspace(workspacePath)
         signal.throwIfAborted()
         try {
@@ -188,8 +193,8 @@ export class VideoService {
   async prepareAgentAsk(input: VideoAgentAskInput): Promise<PreparedVideoAgentAsk> {
     input = cloneVideoAgentAskInput(input)
     const workspacePath = await this.repository.ensureWorkspace()
-    const video = await this.repository.getVideo(input.videoId)
-    const transcriptText = await this.resolveTranscriptText(video, input)
+    const video = await this.repository.getVideo(input.videoId, workspacePath)
+    const transcriptText = await this.resolveTranscriptText(video, input, workspacePath)
     const prepared = await this.ai.prepareVideoAsk({ ...input, transcriptText, imageDataUrl: input.includeImage ? input.imageDataUrl : undefined }, video)
     await this.assertWorkspace(workspacePath)
     return { ...prepared, workspacePath, video, input, transcriptText }
@@ -265,7 +270,7 @@ export class VideoService {
   }
 
   async importTranscript(input: ImportTranscriptInput): Promise<number> {
-    await this.repository.getVideo(input.videoId)
+    const workspacePath = await this.repository.ensureWorkspace()
     const segments: TranscriptSegment[] = input.segments
       .map((segment) => ({
         videoId: input.videoId,
@@ -275,7 +280,7 @@ export class VideoService {
         source: segment.source
       }))
       .filter((segment) => segment.text.length > 0)
-    await this.repository.upsertTranscriptSegments(input.videoId, segments)
+    await this.repository.upsertTranscriptSegments(input.videoId, segments, workspacePath)
     return segments.length
   }
 
@@ -307,9 +312,9 @@ export class VideoService {
     return relativePath
   }
 
-  private async resolveTranscriptText(video: VideoRecord, input: Pick<AskVideoInput, 'transcriptText' | 'timestampSeconds'>): Promise<string> {
+  private async resolveTranscriptText(video: VideoRecord, input: Pick<AskVideoInput, 'transcriptText' | 'timestampSeconds'>, workspacePath: string): Promise<string> {
     return input.transcriptText?.trim() || formatTranscriptWindow(selectTranscriptWindow(
-      await this.repository.listTranscriptSegments(video.videoId),
+      await this.repository.listTranscriptSegments(video.videoId, workspacePath),
       input.timestampSeconds
     ))
   }

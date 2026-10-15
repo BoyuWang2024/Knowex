@@ -251,16 +251,26 @@ export class WorkspaceRepository {
     return (await this.readIndex()).videos.sort((a, b) => b.openedAt.localeCompare(a.openedAt))
   }
 
-  async getVideo(videoId: string): Promise<VideoRecord> {
-    const video = (await this.readIndex()).videos.find((item) => item.videoId === videoId)
+  async getVideo(videoId: string, pinnedPath?: string): Promise<VideoRecord> {
+    const video = (await this.readIndex(pinnedPath)).videos.find((item) => item.videoId === videoId)
     if (!video) throw new Error('This video is not present in the current workspace.')
     return video
   }
 
-  async upsertVideo(video: VideoRecord): Promise<void> {
+  async upsertVideo(video: VideoRecord, expectedWorkspacePath?: string): Promise<void> {
+    await this.editVideo(video.videoId, current => ({ ...video, conversation: current?.conversation ?? video.conversation }), expectedWorkspacePath)
+  }
+
+  /** Apply opens and progress edits to the latest record under index ownership;
+   * stale snapshots must not overwrite a concurrent title, ROI or conversation. */
+  async editVideo(videoId: string, update: (current: Readonly<VideoRecord> | undefined) => VideoRecord, expectedWorkspacePath?: string): Promise<VideoRecord> {
+    let updated!: VideoRecord
     await this.mutate((index) => {
-      index.videos = [{ ...video, conversation: index.videos.find(item => item.videoId === video.videoId)?.conversation ?? video.conversation }, ...index.videos.filter((item) => item.videoId !== video.videoId)]
-    })
+      updated = update(index.videos.find(item => item.videoId === videoId))
+      if (updated.videoId !== videoId) throw new Error('Video identity cannot change during an edit.')
+      index.videos = [updated, ...index.videos.filter(item => item.videoId !== videoId)]
+    }, expectedWorkspacePath)
+    return updated
   }
 
   async addVideoKnowledge(item: VideoKnowledgeItem, expectedWorkspacePath?: string): Promise<void> {
@@ -295,17 +305,18 @@ export class WorkspaceRepository {
     return updated
   }
 
-  async upsertTranscriptSegments(videoId: string, segments: TranscriptSegment[]): Promise<void> {
+  async upsertTranscriptSegments(videoId: string, segments: TranscriptSegment[], expectedWorkspacePath?: string): Promise<void> {
     await this.mutate((index) => {
+      if (!index.videos.some(video => video.videoId === videoId)) throw new Error('Video is not present in this workspace.')
       index.transcriptSegments = [
         ...index.transcriptSegments.filter((segment) => segment.videoId !== videoId),
         ...segments
       ]
-    })
+    }, expectedWorkspacePath)
   }
 
-  async listTranscriptSegments(videoId: string): Promise<TranscriptSegment[]> {
-    return (await this.readIndex()).transcriptSegments
+  async listTranscriptSegments(videoId: string, pinnedPath?: string): Promise<TranscriptSegment[]> {
+    return (await this.readIndex(pinnedPath)).transcriptSegments
       .filter((segment) => segment.videoId === videoId)
       .sort((a, b) => a.startTimeSeconds - b.startTimeSeconds)
   }

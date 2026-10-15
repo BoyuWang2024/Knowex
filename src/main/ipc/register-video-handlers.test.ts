@@ -5,11 +5,31 @@ import { IPC_CHANNELS } from '../../shared/contracts/channels'
 import type { AgentSessionLifecycleHooks } from '../agent/ipc/agent-session-manager'
 
 const captured = vi.hoisted(() => new Map<string, (...args: unknown[]) => unknown>())
+const picker = vi.hoisted(() => ({ showOpenDialog: vi.fn(), owner: { id: 1 } }))
+vi.mock('electron', () => ({ BrowserWindow: { fromWebContents: () => picker.owner }, dialog: { showOpenDialog: picker.showOpenDialog } }))
 vi.mock('./trusted-ipc-sender', () => ({ registerTrustedHandler: vi.fn((channel: string, handler: (...args: unknown[]) => unknown) => { captured.set(channel, handler) }) }))
 const { registerVideoHandlers } = await import('./register-video-handlers')
 
 describe('registerVideoHandlers', () => {
-  beforeEach(() => captured.clear())
+  beforeEach(() => { captured.clear(); picker.showOpenDialog.mockReset() })
+  it('pins the workspace before the local picker opens and passes it to the service', async () => {
+    let selected = 'workspace-a'
+    const repository = { ensureWorkspace: vi.fn(async () => selected) }
+    const video = { openLocal: vi.fn(async () => ({ videoId: 'local-fixture' })) }
+    picker.showOpenDialog.mockImplementation(async () => { selected = 'workspace-b'; return { canceled: false, filePaths: ['fixture.mp4'] } })
+    registerVideoHandlers({ video, repository, agentSessions: {} } as never)
+    await expect(captured.get(IPC_CHANNELS.videoOpenLocal)!({ sender: { id: 7 } })).resolves.toMatchObject({ videoId: 'local-fixture' })
+    expect(picker.showOpenDialog).toHaveBeenCalledWith(picker.owner, expect.objectContaining({ properties: ['openFile'] }))
+    expect(video.openLocal).toHaveBeenCalledExactlyOnceWith('fixture.mp4', 'workspace-a')
+  })
+
+  it('does not register a file after cancelling the local picker', async () => {
+    const video = { openLocal: vi.fn() }, repository = { ensureWorkspace: vi.fn(async () => 'workspace-a') }
+    picker.showOpenDialog.mockResolvedValue({ canceled: true, filePaths: [] })
+    registerVideoHandlers({ video, repository, agentSessions: {} } as never)
+    await expect(captured.get(IPC_CHANNELS.videoOpenLocal)!({ sender: { id: 7 } })).resolves.toBeNull()
+    expect(video.openLocal).not.toHaveBeenCalled()
+  })
   it('passes the provisional id and deferred preparation to the manager, registering only accepted context', async () => {
     const prepared = { workspacePath: 'D:\\fixture-workspace', connection: { transport: 'codex-cli' }, request: { messages: [], images: [] } }
     let lifecycle: AgentSessionLifecycleHooks | undefined
