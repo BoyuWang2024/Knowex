@@ -139,8 +139,10 @@ export class AIConnectionService {
       const connection: StoredAIConnection = {
         ...candidate,
         lastTest: canKeepPreviousState ? existing?.lastTest : undefined,
-        verification: input.verification ?? (canKeepPreviousState ? existing?.verification : undefined),
-        verificationFingerprint: input.verification ? nextFingerprint : (canKeepPreviousState ? existing?.verificationFingerprint : undefined)
+        // Clearing the credential invalidates even an old editor-supplied
+        // receipt; it cannot certify a connection that no longer has a key.
+        verification: input.clearApiKey ? undefined : input.verification ?? (canKeepPreviousState ? existing?.verification : undefined),
+        verificationFingerprint: input.clearApiKey ? undefined : input.verification ? nextFingerprint : (canKeepPreviousState ? existing?.verificationFingerprint : undefined)
       }
       const encryptedKey = trimmedApiKey ? this.credentials.encryptAIKey(trimmedApiKey) : undefined
       ai.connections = upsertConnection(ai.connections, connection)

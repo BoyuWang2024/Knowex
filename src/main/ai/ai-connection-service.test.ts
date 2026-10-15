@@ -193,6 +193,19 @@ describe('AIConnectionService', () => {
     }
   })
 
+  it('clearing a key cannot persist a previous verification supplied by an open editor', async () => {
+    const { config, credentials } = makeConfig()
+    const service = new AIConnectionService(config, credentials)
+    const verification = { text: { status: 'verified' as const }, image: { status: 'verified' as const } }
+    const created = await service.saveConnection({ ...baseInput, verification })
+    const id = created.connections[0].id
+    await service.saveConnection({ ...baseInput, id, apiKey: '', clearApiKey: true, verification })
+    const current = (await service.getSettings()).connections.find(item => item.id === id)!
+    expect(current).toMatchObject({ configured: false, hasSecret: false })
+    expect(current.verification).toBeUndefined()
+    expect((await config.getAIConfig()).connections.find(item => item.id === id)?.verificationFingerprint).toBeUndefined()
+  })
+
   it('deletes a connection, removes its secret, and falls back from active to the first remaining connection', async () => {
     const { config, credentials } = makeConfig()
     const service = new AIConnectionService(config, credentials)

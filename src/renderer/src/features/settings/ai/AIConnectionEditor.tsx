@@ -1,6 +1,7 @@
 /** Edits one cloud or CLI connection without exposing stored secrets. Submit
- * payloads must match the transport-specific IPC contract; drafts stay local. */
-import { useMemo, useState } from 'react'
+ * payloads must match the transport-specific IPC contract; drafts stay local.
+ * Network receipts belong to the tested draft and never override later edits. */
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { AIConnectionPublic, AIConnectionTestPublic, AIModelDiscovery, AIModelPublic, AIProviderPresetPublic, AICapabilities, AIEndpointMode, AIProvider, AITransport, CapabilityVerificationPublic, ModelDiscoveryResult } from '@shared/domain/models'
 import type { DiscoverAIModelsInput, SaveAIConnectionInput, TestAIConnectionInput } from '@shared/contracts/ipc'
 import { useI18n } from '../../../i18n/I18nProvider'
@@ -130,6 +131,8 @@ export function AIConnectionEditor({ mode, connection, draft, presets, busy, tes
   const [discovery, setDiscovery] = useState<ModelDiscoveryResult>()
   const [discovering, setDiscovering] = useState(false)
   const [verifyingImage, setVerifyingImage] = useState(false)
+  const draftRevision = useRef(0), requestPending = useRef(false)
+  useEffect(() => () => { draftRevision.current++; requestPending.current = false }, [])
 
   const preset = useMemo(() => presets.find((item) => item.provider === provider) ?? firstPreset, [firstPreset, presets, provider])
   const isCustom = preset.custom
@@ -177,6 +180,7 @@ export function AIConnectionEditor({ mode, connection, draft, presets, busy, tes
   // A passive effect can race focus/fill and reinsert the old default name.
   const changeProvider = (nextProvider: AIProvider): void => {
     if (mode === 'edit') return
+    invalidatePendingRequests()
     const preset = presets.find(item => item.provider === nextProvider) ?? firstPreset
     setProvider(preset.provider)
     const draftMatchesProvider = draft?.provider === preset.provider
@@ -198,9 +202,22 @@ export function AIConnectionEditor({ mode, connection, draft, presets, busy, tes
   }
 
   const clearNetworkDerivedState = (): void => {
+    invalidatePendingRequests()
     setVerification(emptyVerification)
     setDiscovery(undefined)
     setModels([])
+  }
+
+  function invalidatePendingRequests(): void {
+    draftRevision.current++; requestPending.current = false
+    setDiscovering(false); setVerifyingImage(false)
+  }
+
+  const changeModel = (value: string): void => {
+    invalidatePendingRequests()
+    setModel(value); setVerification(emptyVerification)
+    setDiscovery(undefined)
+    setCapabilities(capabilitiesForModel(capabilities, models.find(item => item.id === value)))
   }
 
   const changeMiniMaxRegion = (region: MiniMaxRegion): void => {
@@ -246,18 +263,26 @@ export function AIConnectionEditor({ mode, connection, draft, presets, busy, tes
   }
 
   const discoverModels = async (): Promise<void> => {
+    if (busy || requestPending.current || !canDiscoverModels) return
+    requestPending.current = true
+    const revision = draftRevision.current
     setDiscovering(true)
     setDiscovery(undefined)
     try {
       const result = await window.knowex.ai.discoverModels(cloudInput())
+      if (revision !== draftRevision.current) return
       setDiscovery(result)
       setModels(result.models)
       if (result.recommendedModelId) {
         setModel(result.recommendedModelId)
         setCapabilities(capabilitiesForModel(capabilities, result.models.find((item) => item.id === result.recommendedModelId)))
+        // Listing models does not test them. A newly recommended model cannot
+        // inherit the previous model's text or image verification.
+        if (result.recommendedModelId !== model.trim()) setVerification(emptyVerification)
       }
       if (result.verification) setVerification(result.verification)
     } catch (error) {
+      if (revision !== draftRevision.current) return
       setDiscovery({
         success: false,
         models: [],
@@ -265,22 +290,23 @@ export function AIConnectionEditor({ mode, connection, draft, presets, busy, tes
         message: error instanceof Error ? error.message : 'Model discovery failed.'
       })
     } finally {
-      setDiscovering(false)
+      if (revision === draftRevision.current) { requestPending.current = false; setDiscovering(false) }
     }
   }
 
   const verifyImage = async (): Promise<void> => {
-    if (!model.trim()) return
+    if (busy || requestPending.current || !canVerifyImage) return
+    requestPending.current = true
+    const revision = draftRevision.current
     setVerifyingImage(true)
     try {
       const testCapabilities = supportsModelSpecificImageTest ? { ...capabilities, vision: true } : capabilities
       const result = await window.knowex.ai.verifyImageCapability({ ...cloudInput(), model: model.trim(), capabilities: testCapabilities } as Parameters<typeof window.knowex.ai.verifyImageCapability>[0])
-      setVerification({
-        text: verification.text,
-        image: result.image
-      })
+      if (revision !== draftRevision.current) return
+      setVerification(current => ({ text: current.text, image: result.image }))
       if (supportsModelSpecificImageTest) setCapabilities({ ...capabilities, vision: result.image.status === 'verified' })
     } catch (error) {
+      if (revision !== draftRevision.current) return
       setVerification({
         text: verification.text,
         image: {
@@ -291,14 +317,15 @@ export function AIConnectionEditor({ mode, connection, draft, presets, busy, tes
         }
       })
     } finally {
-      setVerifyingImage(false)
+      if (revision === draftRevision.current) { requestPending.current = false; setVerifyingImage(false) }
     }
   }
 
   const clearSavedKey = (): void => {
     if (!connection?.configured || isLocal) return
     if (!window.confirm(text.clearKeyConfirm)) return
-    onSave({ ...input(), apiKey: undefined, clearApiKey: true } as SaveAIConnectionInput)
+    clearNetworkDerivedState()
+    onSave({ ...input(), apiKey: undefined, clearApiKey: true, verification: undefined } as SaveAIConnectionInput)
   }
 
   return (
@@ -324,9 +351,9 @@ export function AIConnectionEditor({ mode, connection, draft, presets, busy, tes
       )}
       {isLocal ? (
         <>
-          <label className="field"><span>{text.executablePath}</span><input value={executablePath} maxLength={1024} onChange={(event) => setExecutablePath(event.target.value)} /></label>
+          <label className="field"><span>{text.executablePath}</span><input value={executablePath} maxLength={1024} onChange={(event) => { setExecutablePath(event.target.value); clearNetworkDerivedState() }} /></label>
           <p className="settings-help">{text.cliPathHelp}</p>
-          <label className="field"><span>{text.optionalModel}</span><input value={model} placeholder={preset.modelPlaceholder} maxLength={160} onChange={(event) => setModel(event.target.value)} /></label>
+          <label className="field"><span>{text.optionalModel}</span><input value={model} placeholder={preset.modelPlaceholder} maxLength={160} onChange={(event) => changeModel(event.target.value)} /></label>
           <p className="settings-help">{text.cliNoImage}</p>
         </>
       ) : (
@@ -385,17 +412,12 @@ export function AIConnectionEditor({ mode, connection, draft, presets, busy, tes
             </>
           )}
           <label className="field"><span>{text.model}</span>
-            <input value={model} list="ai-detected-models" placeholder={models.length ? text.modelNotDetected : preset.modelPlaceholder} maxLength={160} onChange={(event) => {
-              const nextModel = event.target.value
-              setModel(nextModel)
-              setVerification(emptyVerification)
-              setCapabilities(capabilitiesForModel(capabilities, models.find((item) => item.id === nextModel)))
-            }} />
+            <input value={model} list="ai-detected-models" placeholder={models.length ? text.modelNotDetected : preset.modelPlaceholder} maxLength={160} onChange={(event) => changeModel(event.target.value)} />
             <datalist id="ai-detected-models">
               {models.map((item) => <option key={item.id} value={item.id}>{modelOptionLabel(item, text.recommended, text.textVerified)}</option>)}
             </datalist>
           </label>
-          {modelDiscovery !== 'unsupported' && <button type="button" className="button ai-inline-action" disabled={busy || discovering || !canDiscoverModels} onClick={() => void discoverModels()}>{discovering ? (language === 'en-US' ? 'Detecting...' : '检测中...') : text.discoverModels}</button>}
+          {modelDiscovery !== 'unsupported' && <button type="button" className="button ai-inline-action" disabled={busy || discovering || verifyingImage || !canDiscoverModels} onClick={() => void discoverModels()}>{discovering ? (language === 'en-US' ? 'Detecting...' : '检测中...') : text.discoverModels}</button>}
           {modelDiscovery !== 'unsupported' && <p className="settings-help">{text.detectHint}</p>}
           {discovery && <DiscoveryMessage result={discovery} language={language} />}
           <label className="field"><span>{text.key} {connection?.configured ? text.keep : ''}</span><input type="password" autoComplete="off" value={apiKey} placeholder={connection?.configured ? text.keepPlaceholder : text.enterKey} onChange={(event) => { setApiKey(event.target.value); clearNetworkDerivedState() }} /></label>
@@ -420,15 +442,15 @@ export function AIConnectionEditor({ mode, connection, draft, presets, busy, tes
           <span>{text.textStatus}: {verificationStatusText(verification.text.status, language)}{verification.text.checkedAt ? ` · ${formatCheckedAt(verification.text.checkedAt, language)}` : ''}</span>
           <span>{text.imageStatus}: {verificationStatusText(verification.image.status, language)}{verification.image.checkedAt ? ` · ${formatCheckedAt(verification.image.checkedAt, language)}` : ''}</span>
           {verification.image.message && <small>{safeProviderMessage(verification.image.message)}</small>}
-          <button type="button" className="button" disabled={busy || verifyingImage || !canVerifyImage} onClick={() => void verifyImage()}>{verifyingImage ? (language === 'en-US' ? 'Testing image...' : '图片测试中...') : text.verifyImage}</button>
+          <button type="button" className="button" disabled={busy || verifyingImage || discovering || !canVerifyImage} onClick={() => void verifyImage()}>{verifyingImage ? (language === 'en-US' ? 'Testing image...' : '图片测试中...') : text.verifyImage}</button>
         </div>
       )}
       <AIConnectionTestResult result={testResult} mode={mode} />
       <p className="settings-help ai-test-save-note">{testScopeNote(language)} {language === 'en-US' ? 'Detection and tests do not save the connection.' : '检测和测试不会自动保存连接。'}</p>
       <div className="dialog-actions">
         <button type="button" className="button" disabled={busy} onClick={onCancel}>{text.cancel}</button>
-        <button type="button" className="button" disabled={busy || !canSubmit} onClick={() => onTest(input() as TestAIConnectionInput)}>{text.test}</button>
-        <button type="button" className="button primary" disabled={busy || !canSubmit} onClick={() => onSave(input())}>{text.save}</button>
+        <button type="button" className="button" disabled={busy || discovering || verifyingImage || !canSubmit} onClick={() => onTest(input() as TestAIConnectionInput)}>{text.test}</button>
+        <button type="button" className="button primary" disabled={busy || discovering || verifyingImage || !canSubmit} onClick={() => onSave(input())}>{text.save}</button>
       </div>
     </div>
   )
