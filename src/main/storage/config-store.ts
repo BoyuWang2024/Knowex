@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path'
 import type { SaveAppSettingsInput, SaveZoteroSettingsInput } from '../../shared/contracts/ipc'
 import { memorySettingsSchema } from '../../shared/contracts/schemas/memory'
 import { normalizeAppearance } from '../../shared/domain/appearance'
-import { DEFAULT_MEMORY_SETTINGS, isBrainId, type MemorySettings } from '../../shared/domain/memory'
+import { DEFAULT_MEMORY_SETTINGS, isBrainId, requiresMemoryExtractionConnection, type MemorySettings } from '../../shared/domain/memory'
 import type { AICapabilities, AIConnectionTestPublic, AIProvider, AISettingsPublic, AITransport, AppLanguage, AppSettingsPublic, CapabilityVerificationPublic, LocalToolStatus, SaveZoteroSyncPreferenceInput, ZoteroOpenOptions, ZoteroSyncPreference, ZoteroWebSettingsPublic } from '../../shared/domain/models'
 import type { CredentialDestinationFingerprint } from '../ai/credential-destination'
 import { serializeFileOperation } from './file-operation-queue'
@@ -147,8 +147,19 @@ export class ConfigStore {
   }
 
   async saveMemorySettings(input: MemorySettings): Promise<MemorySettings> {
-    await this.update(config => { config.memory = normalizeMemorySettings(input).settings })
-    return this.getMemorySettings()
+    let saved!: MemorySettings
+    await this.update(config => {
+      saved = normalizeMemorySettings(input).settings
+      // Validation shares the AI/Memory write transaction. An earlier snapshot
+      // could accept a deleted provider or reorder enable after a later pause.
+      if (requiresMemoryExtractionConnection(saved)) {
+        const connection = aiConfigToPublic(config.ai).connections.find(item => item.id === saved.extractionConnectionId)
+        if (!connection?.configured) throw new Error('Automatic extraction requires a configured extraction connection.')
+      }
+      config.memory = saved
+    })
+    // Return this operation's receipt, not a following writer's settings.
+    return cloneMemorySettings(saved)
   }
 
   async onMemoryExtractionConnectionDeleted(connectionId: string): Promise<MemorySettings> {

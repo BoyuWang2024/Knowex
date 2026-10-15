@@ -25,10 +25,75 @@ const { DEFAULT_APPEARANCE } = await import('../../shared/domain/appearance')
 const { CredentialStore } = await import('./credential-store')
 const { AIConnectionService } = await import('../ai/ai-connection-service')
 const { ProviderRegistry } = await import('../ai/provider-registry')
+const { MemorySettingsService } = await import('../memory/memory-settings-service')
 
 const tempDirs: string[] = []
 
 describe('configuration transactions', () => {
+  async function extractionFixture() {
+    const { store, configPath } = await makeStore()
+    const connections = new AIConnectionService(store, new CredentialStore(store))
+    await connections.saveConnection({ id: 'extractor', name: 'Extraction fixture', provider: 'custom', transport: 'openai-chat-completions', baseUrl: 'https://example.com/v1', model: 'fixture', apiKey: 'synthetic-key' })
+    const settings = { ...await store.getMemorySettings(), enabled: true, extractionConnectionId: 'extractor', backgroundExtraction: { enabled: true, paused: false, annotations: true, savedConversations: false, zoteroImports: true } }
+    return { store, configPath, connections, settings, memory: new MemorySettingsService(store) }
+  }
+
+  it('does not let an earlier enable overwrite a later pause while connection validation is pending', async () => {
+    const { store, settings, memory } = await extractionFixture()
+    const paused = { ...settings, backgroundExtraction: { ...settings.backgroundExtraction, paused: true } }
+    const results = await Promise.all([memory.saveSettings(settings), memory.saveSettings(paused)])
+    expect(results[0]).toEqual(settings)
+    expect(results[1]).toEqual(paused)
+    expect(await new ConfigStore().getMemorySettings()).toEqual(paused)
+    expect((await store.getAISettings()).connections.find(item => item.id === 'extractor')?.configured).toBe(true)
+  })
+
+  it('rejects extraction if its connection is deleted before the settings commit', async () => {
+    const { store, connections, settings, memory, configPath } = await extractionFixture()
+    const save = store.saveMemorySettings.bind(store)
+    vi.spyOn(store, 'saveMemorySettings').mockImplementationOnce(async input => {
+      await connections.deleteConnection('extractor')
+      return save(input)
+    })
+    await expect(memory.saveSettings(settings)).rejects.toThrow('configured extraction connection')
+    const current = await store.getMemorySettings()
+    expect(current.enabled).toBe(false)
+    expect(current.extractionConnectionId).toBeUndefined()
+    const disk = JSON.parse(await readFile(configPath, 'utf8'))
+    expect(disk.ai.connections.some((item: { id: string }) => item.id === 'extractor')).toBe(false)
+    expect(disk.ai.connections.some((item: { id: string }) => item.id === 'legacy-openai')).toBe(true)
+    expect(disk.ai.encryptedSecrets).toEqual({})
+  })
+
+  it.each(['missing', 'unconfigured'] as const)('validates a %s extraction connection in the store transaction', async kind => {
+    const { store, settings, connections } = await extractionFixture()
+    if (kind === 'missing') await connections.deleteConnection('extractor')
+    else await new CredentialStore(store).deleteAIKey('extractor')
+    await expect(store.saveMemorySettings(settings)).rejects.toThrow('configured extraction connection')
+    expect((await store.getMemorySettings()).enabled).toBe(false)
+  })
+
+  it.each(['disabled', 'extraction-off', 'paused'] as const)('keeps %s settings and source choices when the configured provider was removed', async mode => {
+    const { store, settings, connections } = await extractionFixture()
+    await connections.deleteConnection('extractor')
+    if (mode === 'disabled') settings.enabled = false
+    if (mode === 'extraction-off') settings.backgroundExtraction.enabled = false
+    if (mode === 'paused') settings.backgroundExtraction.paused = true
+    await expect(store.saveMemorySettings(settings)).resolves.toEqual(settings)
+    expect(await new ConfigStore().getMemorySettings()).toEqual(settings)
+  })
+
+  it('accepts a configured CLI extractor without requiring a cloud API key', async () => {
+    const { store, settings, connections } = await extractionFixture()
+    // Path validation only: Node is a harmless existing executable fixture;
+    // this settings test does not run it or claim a live Codex connection.
+    await connections.saveConnection({ id: 'local-extractor', name: 'Local fixture', provider: 'codex', transport: 'codex-cli', executablePath: process.execPath })
+    const local = { ...settings, extractionConnectionId: 'local-extractor' }
+    await expect(store.saveMemorySettings(local)).resolves.toEqual(local)
+    expect((await store.getAISettings()).connections.find(item => item.id === 'local-extractor')).toMatchObject({ configured: true, hasSecret: false })
+    expect(await new ConfigStore().getMemorySettings()).toEqual(local)
+  })
+
   it('preserves concurrent connections and encrypted key updates', async () => {
     const { store } = await makeStore()
     const credentials = new CredentialStore(store)
@@ -365,6 +430,7 @@ describe('ConfigStore AI migration', () => {
 
   it('pauses automatic extraction when its selected AI connection is deleted', async () => {
     const { store } = await makeStore()
+    await new AIConnectionService(store, new CredentialStore(store)).saveConnection({ id: 'conn-1', name: 'Extraction fixture', provider: 'custom', transport: 'openai-chat-completions', baseUrl: 'https://example.com/v1', model: 'fixture', apiKey: 'synthetic-key' })
     await store.saveMemorySettings({
       enabled: true,
       injectIntoAI: false,
