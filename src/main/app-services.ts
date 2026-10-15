@@ -101,7 +101,6 @@ export function createAppServices(config: ConfigStore): AppServices {
   const memoryDataDir = join(app.getPath('userData'), 'memory', 'pglite')
   const memoryIndex = new PgliteMemoryIndex({ dataDir: memoryDataDir, brainId: async () => (await config.getMemoryIdentity()).brainId })
   const memoryJobStore = new MemoryJobStore({ dataDir: memoryDataDir, brainId: async () => (await config.getMemoryIdentity()).brainId })
-  const memoryActivity = new MemoryActivityService(memoryJobStore)
   const memorySourceRegistry = new MemorySourceRegistry()
   const discoverMemorySources = new MemorySourceDiscoveryService({
     registry: memorySourceRegistry,
@@ -166,6 +165,7 @@ export function createAppServices(config: ConfigStore): AppServices {
     processor: new MemoryExtractionJobProcessor(repository, extraction, memory, memorySettings)
   })
   const currentWorkspaceSourceId = async (): Promise<string> => (await repository.getWorkspaceIdentity()).workspaceId
+  const memoryActivity = new MemoryActivityService(memoryJobStore, () => memoryJobRunner.wake())
   const memoryBackfill = new MemoryBackfillService(repository, memorySettings, memoryJobStore, memoryJobRunner, currentWorkspaceSourceId)
   const memorySynthesis = new MemorySynthesisService(memory)
   const memorySignals = new MemorySignalService({

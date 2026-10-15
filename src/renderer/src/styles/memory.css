@@ -8,6 +8,7 @@
 .memory-tabs { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 0; }
 .memory-tabs button,
 .memory-inline-actions button,
+.memory-activity-row button,
 .memory-source-link { display: inline-flex; align-items: center; gap: 6px; min-height: var(--control-height); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 6px 9px; background: var(--surface); color: var(--ink); cursor: pointer; font-size: var(--text-control); }
 .memory-tabs button.active,
 .memory-inline-actions button.active { border-color: var(--accent-label); color: var(--accent-label); background: var(--green-soft); }
@@ -41,6 +42,8 @@
 .entity-list button,
 .memory-activity-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; border: 1px solid var(--line); border-radius: 8px; padding: 8px; background: var(--surface); }
 .entity-list button { color: var(--ink); text-align: left; cursor: pointer; }
+.memory-activity-row { flex-wrap: wrap; }
+.memory-activity-row strong { overflow-wrap: anywhere; }
 .memory-synthesis-result pre,
 .memory-panel pre { overflow: auto; max-height: 260px; border: 1px solid var(--line); border-radius: 8px; padding: 10px; background: var(--surface); color: var(--ink); white-space: pre-wrap; }
 .memory-chip,

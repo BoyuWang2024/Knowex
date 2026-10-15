@@ -3,6 +3,7 @@ import type { AppLanguage } from '@shared/domain/models'
 
 export const MEMORY_TEXT: Record<AppLanguage, Record<string, string>> = {
   'en-US': {
+    activityHint: 'Retry restarts a failed task with a fresh attempt budget. Paused extraction stays paused. Clear removes finished activity only; saved memories remain.', attempts: 'Attempts', retryQueued: 'Queued for retry. Extraction settings still apply.', processor_error: 'Extraction failed', manual_retry: 'Manual retry', extraction_paused: 'Extraction paused for this source', provider_unavailable: 'Extraction provider unavailable', restart_recovery: 'Recovered after restart', eligible: 'Eligible source',
     saveCorrection: 'Save correction', confirmForget: 'Confirm forget', confirmPurge: 'Confirm purge', saved: 'Saved locally', savedPendingIndex: 'Saved locally. Search index needs reconciliation.', forgetHint: 'The record is retained but will no longer be recalled.', purgeHint: 'This permanently removes this fact from local Memory. This cannot be undone.',
     memory: 'Memory', center: 'Memory Center', overview: 'Overview', search: 'Search', entities: 'Entities', synthesize: 'Synthesize', backfill: 'Backfill', activity: 'Activity', diagnostics: 'Diagnostics', remember: 'Remember', close: 'Close',
     disabled: 'Disabled', ready: 'Ready', unavailable: 'Unavailable', degraded: 'Degraded', noFacts: 'No memory facts found.', query: 'Search memory', details: 'Details', source: 'Source', forget: 'Forget', purge: 'Purge', correct: 'Correct', notability: 'Notability',
@@ -19,6 +20,7 @@ export const MEMORY_TEXT: Record<AppLanguage, Record<string, string>> = {
     localMarkdownConsent: 'Memory is disabled by default. Local Markdown storage, AI injection, and background extraction are separate choices.', active: 'Active', forgotten: 'Forgotten', superseded: 'Superseded', rememberThis: 'Remember this', useMemory: 'Use memory', memoryUsed: 'Memory used', workMode: 'Work mode', user_assertion: 'User assertion', direct_quote: 'Direct quote', grounded_synthesis: 'Grounded synthesis', inference: 'Inference'
   },
   'zh-CN': {
+    activityHint: '重试会为失败任务重新分配尝试次数；已暂停的提取仍保持暂停。清空只移除已结束的活动记录，保留已保存的记忆。', attempts: '尝试次数', retryQueued: '已重新排队，将按当前提取设置执行。', processor_error: '提取失败', manual_retry: '手动重试', extraction_paused: '此来源的提取已暂停', provider_unavailable: '提取服务不可用', restart_recovery: '重启后恢复', eligible: '符合提取条件',
     saveCorrection: '保存修正', confirmForget: '确认忘记', confirmPurge: '确认永久删除', saved: '已保存到本机', savedPendingIndex: '已保存到本机，检索索引待协调。', forgetHint: '保留记录，但不再用于记忆召回。', purgeHint: '将从本地记忆中永久移除此事实，此操作无法撤销。',
     memory: '记忆', center: '记忆中心', overview: '概览', search: '搜索', entities: '实体', synthesize: '综合', backfill: '回填', activity: '活动', diagnostics: '诊断', remember: '记住', close: '关闭',
     disabled: '已停用', ready: '就绪', unavailable: '不可用', degraded: '降级', noFacts: '没有找到记忆事实。', query: '搜索记忆', details: '详情', source: '来源', forget: '忘记', purge: '永久删除', correct: '修正', notability: '重要性',

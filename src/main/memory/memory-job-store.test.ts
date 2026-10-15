@@ -18,6 +18,25 @@ afterEach(async () => {
 })
 
 describe('MemoryJobStore', () => {
+  it('manual retry resets exhausted attempts without requeueing active or successful jobs', async () => {
+    await withStore(async store => {
+      const job = await store.enqueue({ signal: signal(), sourceId, promptVersion: 'extract-v1' })
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        await store.claim()
+        await store.retry(job.id, 'processor_error')
+      }
+      expect(await store.get(job.id)).toMatchObject({ state: 'dead', attempts: 3 })
+      expect(await store.retryManually(job.id)).toMatchObject({ state: 'queued', attempts: 0, reasonCode: 'manual_retry' })
+      expect(await store.retryManually(job.id)).toBeUndefined()
+      await store.claim()
+      expect(await store.retryManually(job.id)).toBeUndefined()
+      expect(await store.get(job.id)).toMatchObject({ state: 'running', attempts: 1 })
+      await store.complete(job.id)
+      expect(await store.retryManually(job.id)).toBeUndefined()
+      expect(await store.get(job.id)).toMatchObject({ state: 'succeeded', attempts: 1 })
+    })
+  }, 60_000)
+
   it('migrates a legacy queue key without losing attempts, state or deduplication', async () => {
     const root = await mkdtemp(join(tmpdir(), 'knowex-memory-job-migration-'))
     roots.push(root)

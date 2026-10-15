@@ -4,12 +4,12 @@ import type { MemoryActivityItem, MemoryJobRecord, MemoryJobState } from '../../
 export interface MemoryActivityJobStore {
   list(): Promise<MemoryJobRecord[]>
   counts(): Promise<Record<MemoryJobState, number>>
-  retry(id: string, reasonCode: string): Promise<MemoryJobRecord | undefined>
+  retryManually(id: string): Promise<MemoryJobRecord | undefined>
   clearDerivedActivity(): Promise<number>
 }
 
 export class MemoryActivityService {
-  constructor(private readonly jobs: MemoryActivityJobStore) {}
+  constructor(private readonly jobs: MemoryActivityJobStore, private readonly wake: () => Promise<void> = async () => {}) {}
 
   async list(): Promise<MemoryActivityItem[]> {
     return (await this.jobs.list()).map(jobToActivity)
@@ -20,8 +20,10 @@ export class MemoryActivityService {
   }
 
   async retry(jobId: string): Promise<MemoryActivityItem | undefined> {
-    const job = await this.jobs.retry(jobId, 'manual_retry')
-    return job ? jobToActivity(job) : undefined
+    const job = await this.jobs.retryManually(jobId)
+    if (!job) throw new Error('任务状态已改变，刷新后再重试。 / Job state changed; refresh before retrying.')
+    await this.wake()
+    return jobToActivity(job)
   }
 
   async clearDerivedActivity(): Promise<{ cleared: number }> {

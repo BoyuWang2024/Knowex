@@ -89,6 +89,16 @@ export class MemoryJobStore {
     return await this.transition(id, job.attempts >= 3 ? 'dead' : 'queued', reasonCode)
   }
 
+  /** Explicit retries start a new bounded attempt budget. The conditional write
+   * prevents double clicks from stealing a running lease or repeating success. */
+  async retryManually(id: string): Promise<MemoryJobRecord | undefined> {
+    const result = await (await this.requireDb()).query<JobRow>(`UPDATE memory_jobs
+      SET state = 'queued', reason_code = 'manual_retry', attempts = 0, locked_at = NULL, updated_at = $1
+      WHERE brain_id = $2 AND id = $3 AND state IN ('failed', 'blocked', 'dead', 'cancelled') RETURNING *`,
+    [this.now(), await this.brainId(), id])
+    return result.rows[0] ? rowToJob(result.rows[0]) : undefined
+  }
+
   async block(id: string, reasonCode: string): Promise<MemoryJobRecord | undefined> {
     return await this.transition(id, 'blocked', reasonCode)
   }
