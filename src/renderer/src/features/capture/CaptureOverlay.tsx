@@ -1,8 +1,9 @@
-/** Capture and annotation overlay; forwards saved/new evidence intents to the
- * reader's application callbacks. Opening a saved snapshot never recaptures it. */
-import { Check, MapPin, RotateCcw, X } from 'lucide-react'
-import { useState, type CSSProperties, type MouseEvent, type PointerEvent as ReactPointerEvent, type RefObject } from 'react'
-import { denormalizeRect, rectFromPoints, type Point } from '@shared/domain/coordinates'
+/** Capture and annotation overlay; forwards evidence intents to the reader.
+ * Draft coordinates are normalized to survive pane/zoom changes. A saved
+ * screenshot uses a compact note anchor, never a persistent selection box. */
+import { Camera, Check, MapPin, RotateCcw, X } from 'lucide-react'
+import { useEffect, useState, type CSSProperties, type MouseEvent, type PointerEvent as ReactPointerEvent, type RefObject } from 'react'
+import { rectFromPoints, type Point } from '@shared/domain/coordinates'
 import { annotationKind, type NormalizedRect, type RegionRecord } from '@shared/domain/models'
 import { useI18n } from '../../i18n/I18nProvider'
 import { highlightAlpha, regionsAtPoint } from '../reader/highlight-overlap'
@@ -29,16 +30,24 @@ export function CaptureOverlay({ tool, canvasRef, regions, activeRegionId, onCan
   const [end, setEnd] = useState<Point | null>(null)
   const [evidenceMenu, setEvidenceMenu] = useState<{ x: number; y: number }>()
 
+  useEffect(() => {
+    if (tool !== 'capture') {
+      setStart(null)
+      setEnd(null)
+      setEvidenceMenu(undefined)
+    }
+  }, [tool])
+
   const localPoint = (event: ReactPointerEvent<HTMLDivElement>): Point => {
     const box = event.currentTarget.getBoundingClientRect()
     return {
-      x: Math.max(0, Math.min(box.width, event.clientX - box.left)),
-      y: Math.max(0, Math.min(box.height, event.clientY - box.top))
+      x: Math.max(0, Math.min(1, (event.clientX - box.left) / box.width)),
+      y: Math.max(0, Math.min(1, (event.clientY - box.top) / box.height))
     }
   }
 
   const selection = start && end
-    ? rectFromPoints(start, end, canvasRef.current?.clientWidth ?? 1, canvasRef.current?.clientHeight ?? 1)
+    ? rectFromPoints(start, end, 1, 1)
     : null
 
   const captureData = (): { rect: NormalizedRect; dataUrl: string } | undefined => {
@@ -70,10 +79,6 @@ export function CaptureOverlay({ tool, canvasRef, regions, activeRegionId, onCan
     const blob = await (await fetch(captured.dataUrl)).blob()
     await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
   }
-
-  const pixelSelection = selection && canvasRef.current
-    ? denormalizeRect(selection, canvasRef.current.clientWidth, canvasRef.current.clientHeight)
-    : null
 
   const selectMarker = (event: MouseEvent<HTMLButtonElement>, fallbackId: string): void => {
     event.stopPropagation()
@@ -113,21 +118,20 @@ export function CaptureOverlay({ tool, canvasRef, regions, activeRegionId, onCan
             } as CSSProperties
             if (kind === 'snapshot') {
               const label = language === 'en-US'
-                ? `Open screenshot note: ${region.note.title || region.asset.id} (double-click or Enter)`
-                : `打开截图笔记：${region.note.title || region.asset.id}（双击或按 Enter）`
-              // A mouse single click must not change layout before dblclick arrives.
-              // Native button activation (detail=0) keeps Enter/Space accessible.
+                ? `Open screenshot note: ${region.note.title || region.asset.id}`
+                : `打开截图笔记：${region.note.title || region.asset.id}`
+              // Keep the evidence reachable without drawing a rectangle over the
+              // document. The original normalized crop remains stored unchanged.
               return <button
                 type="button"
                 key={`${region.note.id}-${index}`}
-                className="region-marker"
-                style={{ ...style, pointerEvents: tool === 'none' ? 'auto' : 'none' }}
+                className="snapshot-note-marker"
+                style={{ left: style.left, top: style.top, pointerEvents: tool === 'none' ? 'auto' : 'none' }}
                 tabIndex={tool === 'none' ? 0 : -1}
                 aria-label={label}
                 title={label}
-                onClick={(event) => { event.stopPropagation(); if (tool === 'none' && event.detail === 0) onRegionClick(region.note.id) }}
-                onDoubleClick={(event) => { event.preventDefault(); event.stopPropagation(); if (tool === 'none') onRegionClick(region.note.id) }}
-              />
+                onClick={(event) => { event.stopPropagation(); if (tool === 'none') onRegionClick(region.note.id) }}
+              ><Camera size={15} /></button>
             }
             return <span
             key={`${region.note.id}-${index}`}
@@ -159,6 +163,7 @@ export function CaptureOverlay({ tool, canvasRef, regions, activeRegionId, onCan
       {tool === 'capture' && <div
         className="capture-overlay"
         onPointerDown={(event) => {
+          if (event.button !== 0) return
           event.currentTarget.setPointerCapture(event.pointerId)
           const point = localPoint(event)
           setStart(point)
@@ -167,20 +172,23 @@ export function CaptureOverlay({ tool, canvasRef, regions, activeRegionId, onCan
         onPointerMove={(event) => {
           if (start && event.currentTarget.hasPointerCapture(event.pointerId)) setEnd(localPoint(event))
         }}
-        onPointerUp={(event) => event.currentTarget.releasePointerCapture(event.pointerId)}
+        onPointerUp={(event) => { if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId) }}
+        onPointerCancel={() => { setStart(null); setEnd(null) }}
       >
         <div className="capture-hint">{t('capture.hint')}</div>
-        {pixelSelection && <div className="capture-selection" style={{ left: pixelSelection.x, top: pixelSelection.y, width: pixelSelection.width, height: pixelSelection.height }} onContextMenu={(event) => { event.preventDefault(); event.stopPropagation(); setEvidenceMenu({ x: Math.max(8, Math.min(event.clientX, window.innerWidth - 190)), y: Math.max(8, Math.min(event.clientY, window.innerHeight - 210)) }) }}>
-          <div className="capture-actions" onPointerDown={(event) => event.stopPropagation()}>
+        {selection && <div className="capture-selection" style={{ left: `${selection.x * 100}%`, top: `${selection.y * 100}%`, width: `${selection.width * 100}%`, height: `${selection.height * 100}%` }} onContextMenu={(event) => { event.preventDefault(); event.stopPropagation(); setEvidenceMenu({ x: Math.max(8, Math.min(event.clientX, window.innerWidth - 190)), y: Math.max(8, Math.min(event.clientY, window.innerHeight - 210)) }) }}>
+          <div className="capture-toolbar" onPointerDown={(event) => event.stopPropagation()}>
+          <div className="capture-actions">
             <button type="button" className="icon-button" title={t('capture.retry')} onClick={() => { setStart(null); setEnd(null) }}><RotateCcw size={15} /></button>
             <button type="button" className="icon-button" title={t('common.cancel')} onClick={onCancel}><X size={15} /></button>
             <button type="button" className="icon-button primary" title={t('capture.save')} onClick={() => confirm()}><Check size={15} /></button>
           </div>
-          <div className="capture-quick-actions" onPointerDown={(event) => event.stopPropagation()}>
+          <div className="capture-quick-actions">
             <EvidenceQuickActions onAction={confirm} onCopy={() => void copySelection()} />
           </div>
+          </div>
         </div>}
-        {evidenceMenu && pixelSelection && <EvidenceContextMenu x={evidenceMenu.x} y={evidenceMenu.y} onAction={confirm} onCopy={() => void copySelection()} onClose={() => setEvidenceMenu(undefined)} />}
+        {evidenceMenu && selection && <EvidenceContextMenu x={evidenceMenu.x} y={evidenceMenu.y} onAction={confirm} onCopy={() => void copySelection()} onClose={() => setEvidenceMenu(undefined)} />}
       </div>}
     </>
   )

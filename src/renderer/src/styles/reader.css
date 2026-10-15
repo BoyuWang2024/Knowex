@@ -25,6 +25,8 @@
 .text-highlight-marker, .text-underline-marker { pointer-events: none; }
 .region-marker { position: absolute; padding: 0; border: 1.5px solid rgba(201, 111, 58, .75); background: rgba(201, 111, 58, .06); pointer-events: auto; cursor: pointer; }
 .region-marker:hover { border-width: 2px; background: rgba(201, 111, 58, .13); }
+.snapshot-note-marker { position: absolute; display: grid; place-items: center; width: 26px; height: 26px; padding: 3px; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); color: var(--accent-label, var(--green)); background: var(--surface); box-shadow: var(--shadow-menu); pointer-events: auto; cursor: pointer; transform: translate(-35%, -35%); }
+.snapshot-note-marker:hover, .snapshot-note-marker:focus-visible { background: var(--surface-3); outline: 2px solid var(--accent-label, var(--green)); outline-offset: 2px; }
 .text-highlight-marker { position: absolute; padding: 0; border: 0; border-radius: 2px; background: rgba(255, 221, 45, var(--highlight-alpha, .28)); pointer-events: none; }
 .text-highlight-marker.color-red { background: rgba(255, 94, 94, var(--highlight-alpha, .28)); }
 .text-highlight-marker.color-green { background: rgba(84, 201, 120, var(--highlight-alpha, .28)); }
@@ -54,7 +56,8 @@
 .note-insert-overlay { background: rgba(49, 93, 76, .06); }
 .capture-hint { position: sticky; top: 12px; width: max-content; margin: 12px auto 0; padding: 6px 10px; border-radius: 999px; color: #fff; background: rgba(35, 43, 38, .84); font-size: var(--text-secondary); pointer-events: none; }
 .capture-selection { position: absolute; border: 2px solid var(--orange); background: rgba(255, 255, 255, .08); box-shadow: 0 0 0 9999px rgba(28, 31, 29, .22); }
-.capture-actions { position: absolute; right: -2px; bottom: -43px; display: flex; gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); box-shadow: 0 6px 16px rgba(0, 0, 0, .14); }
+.capture-toolbar { position: absolute; right: -2px; top: calc(100% + 8px); z-index: 7; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+.capture-actions { display: flex; gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); box-shadow: var(--shadow-menu); }
 .capture-actions .icon-button { width: 28px; height: 28px; }
 
 .textLayer { position: absolute; inset: 0; z-index: 2; overflow: clip; color: transparent; color-scheme: only light; line-height: 1; letter-spacing: normal; word-spacing: normal; text-align: initial; transform-origin: 0 0; -webkit-text-size-adjust: none; text-size-adjust: none; forced-color-adjust: none; caret-color: CanvasText; }
@@ -82,7 +85,7 @@
 .evidence-quick-actions button { display: flex; min-height: 32px; align-items: center; justify-content: center; gap: 5px; padding: 5px 6px; border: 0; border-radius: 6px; color: #e6e9e7; background: #303432; font-size: var(--text-meta); cursor: pointer; }
 .evidence-quick-actions button:hover, .evidence-quick-actions button:focus-visible { color: #fff; background: #444a46; }
 .evidence-quick-actions svg { flex: 0 0 auto; }
-.capture-quick-actions { position: absolute; right: -2px; bottom: -86px; z-index: 7; width: 304px; padding: 6px; border-radius: 9px; background: #242725; box-shadow: 0 8px 20px rgba(0, 0, 0, .24); }
+.capture-quick-actions { width: min(304px, 70vw); padding: 6px; border-radius: var(--radius-sm); background: #242725; box-shadow: var(--shadow-menu); }
 .capture-quick-actions .evidence-quick-actions.toolbar { margin: 0; padding: 0; border: 0; }
 .evidence-context-menu { position: fixed; z-index: 115; width: 210px; padding: 6px; border: 1px solid #434844; border-radius: var(--radius-md); background: #242725; box-shadow: 0 14px 34px rgba(0, 0, 0, .36); }
 .evidence-context-menu .evidence-quick-actions.menu { display: flex; flex-direction: column; }
