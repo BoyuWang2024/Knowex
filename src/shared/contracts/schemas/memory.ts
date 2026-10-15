@@ -28,7 +28,8 @@ export const memoryProvenanceSchema = z.object({
   regionId: memoryRegionIdSchema.optional(),
   pageOrSlide: z.number().int().min(1).max(100_000).optional(),
   messageId: z.string().trim().min(1).max(160).optional(),
-  evidenceSha256: memoryEvidenceSha256Schema
+  evidenceSha256: memoryEvidenceSha256Schema,
+  supersededClaimHashes: z.array(memoryEvidenceSha256Schema).optional()
 }).strict()
 
 export const memoryFactSchema = z.object({

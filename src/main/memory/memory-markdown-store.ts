@@ -9,6 +9,7 @@ import { sha256Text as sha256Markdown } from './memory-projection'
 import type { MemorySourceRegistry } from './memory-source-registry'
 import { MemoryScopeRouter } from './memory-scope-router'
 import { resolvePathInsideRoot } from './memory-path-policy'
+import { decideMemoryCandidateDedup, hashMemoryClaim } from './memory-dedup'
 
 export interface MemoryMarkdownStoreOptions {
   router: MemoryScopeRouter
@@ -61,16 +62,21 @@ export class MemoryMarkdownStore {
     }
     // Dedup under the canonical file lock, after resolving the current source.
     // Equal claims from another paper, workspace or evidence region stay distinct.
+    let deduplicated = false
     const projectionReady = await this.writeFacts(route.root, route.filePath, route.sourceId, (facts) => {
-      const duplicate = facts.find(existing => existing.state === 'active'
+      // The queue's earlier read can race with a correction or forget action.
+      // Recheck the same authoritative rule under the canonical file lock.
+      const automatic = fact.layer === 'research' && fact.provenance.type === 'automatic_extraction'
+        ? decideMemoryCandidateDedup(fact, facts, { sourceId: fact.sourceId, documentId: fact.documentId!, regionId: fact.provenance.regionId }) : undefined
+      const duplicate = automatic ? facts.find(existing => existing.id === automatic.factId) : facts.find(existing => existing.state === 'active'
         && existing.sourceId === fact.sourceId && existing.layer === fact.layer
         && existing.documentId === fact.documentId && existing.provenance.regionId === fact.provenance.regionId
         && existing.kind === fact.kind && existing.slotKey === fact.slotKey && existing.claim.trim() === fact.claim)
-      if (duplicate) { fact = duplicate; return facts }
+      if (duplicate) { fact = duplicate; deduplicated = true; return facts }
       return [...facts, fact]
     })
     this.track(fact.id, route.root, route.filePath)
-    return await this.indexFact(fact, projectionReady)
+    return { ...await this.indexFact(fact, projectionReady), ...(deduplicated ? { deduplicated: true } : {}) }
   }
 
   async getFact(input: GetMemoryFactInput): Promise<MemoryFact | undefined> {
@@ -90,8 +96,9 @@ export class MemoryMarkdownStore {
     return await this.mutateExisting(input.factId, (fact) => ({
       ...fact,
       claim: input.claim.trim(),
+      evidenceLevel: 'user_assertion',
       stateReason: input.reason,
-      provenance: { ...fact.provenance, type: 'manual_correction' }
+      provenance: { ...fact.provenance, type: 'manual_correction', supersededClaimHashes: [...new Set([...(fact.provenance.supersededClaimHashes ?? []), hashMemoryClaim(fact.claim)])] }
     }))
   }
 

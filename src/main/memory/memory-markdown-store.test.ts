@@ -22,7 +22,9 @@ function makeStore(root: string, index?: MemoryIndexPort): MemoryMarkdownStore {
   return new MemoryMarkdownStore({
     router: new MemoryScopeRouter({
       repository: {
-        getWorkspaceIdentity: async () => ({ workspacePath: root, workspaceId: 'ws_123e4567-e89b-12d3-a456-426614174000' })
+        getWorkspaceIdentity: async () => ({ workspacePath: root, workspaceId: 'ws_123e4567-e89b-12d3-a456-426614174000' }),
+        getDocument: async id => ({ id, title: 'Memory fixture', sourcePath: join(root, 'fixture.pdf'), kind: 'pdf' } as never),
+        getRegion: async id => ({ note: { id }, asset: { anchor: { documentId: 'doc-1', pageOrSlide: 1 } } } as never)
       },
       profileRoot: join(root, 'profile'),
       brainId: 'brain_123e4567-e89b-12d3-a456-426614174000'
@@ -34,6 +36,32 @@ function makeStore(root: string, index?: MemoryIndexPort): MemoryMarkdownStore {
 }
 
 describe('MemoryMarkdownStore', () => {
+  it('does not recreate corrected or forgotten claims during automatic writes, while preserving separate evidence and new facts', async () => {
+    await withTempDir(async root => {
+      const store = makeStore(root)
+      const input = { layer: 'research' as const, documentId: 'doc-1', regionId: 'note-1', claim: 'Original claim.', kind: 'fact' as const, provenance: { type: 'automatic_extraction' as const, evidenceSha256: 'a'.repeat(64) } }
+      const initial = await store.remember(input)
+      await store.correct({ factId: initial.factId, claim: 'Intermediate correction.', reason: 'First correction.' })
+      await store.correct({ factId: initial.factId, claim: 'Final correction.', reason: 'Second correction.' })
+      await store.updateNotability({ factId: initial.factId, notability: 'high' })
+      const reopened = makeStore(root)
+      for (const claim of ['  ORIGINAL   CLAIM. ', 'Intermediate correction.']) {
+        const retried = await reopened.remember({ ...input, claim })
+        expect(retried.factId).toBe(initial.factId)
+        expect(retried).toMatchObject({ deduplicated: true, fact: { claim: 'Final correction.', evidenceLevel: 'user_assertion' } })
+      }
+      expect(await store.scan()).toHaveLength(1)
+      await store.forget({ factId: initial.factId, reason: 'No longer useful.' })
+      const forgotten = await store.remember({ ...input, claim: 'Final correction.' })
+      expect(forgotten).toMatchObject({ factId: initial.factId, deduplicated: true, fact: { state: 'forgotten' } })
+      expect((await store.remember({ ...input, regionId: 'note-2' })).factId).not.toBe(initial.factId)
+      expect((await store.remember({ ...input, claim: 'An additional fact in the same note.' })).factId).not.toBe(initial.factId)
+      // Explicit manual re-entry remains a user choice, independent of extraction.
+      expect((await store.remember({ ...input, provenance: { ...input.provenance, type: 'manual' } })).factId).not.toBe(initial.factId)
+      expect(await store.scan()).toHaveLength(4)
+    })
+  })
+
   it.each(['remember', 'correct', 'purge'] as const)('refuses %s when another canonical row is invalid, preserving the complete file', async action => {
     await withTempDir(async root => {
       const upsertFact = vi.fn(), deleteFact = vi.fn()

@@ -64,7 +64,8 @@ export class MemoryExtractionJobProcessor {
         context: candidate.evidenceQuote,
         provenance: { type: 'automatic_extraction', evidenceSha256: job.contentHash }
       })
-      if (result.status === 'committed' || result.status === 'pending_reconcile') { committed += 1; accepted.add(key) }
+      if (result.deduplicated) { skipped += 1; accepted.add(key) }
+      else if (result.status === 'committed' || result.status === 'pending_reconcile') { committed += 1; accepted.add(key) }
     }
     return { committed, skipped }
   }

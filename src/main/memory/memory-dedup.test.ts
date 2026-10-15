@@ -1,5 +1,6 @@
 /** Regression coverage for the Stage 1 Memory Foundation donor port and its canonical Markdown invariants. */
 import { describe, expect, it } from 'vitest'
+import { createHash } from 'node:crypto'
 import type { MemoryFact } from '../../shared/domain/memory'
 import { decideMemoryCandidateDedup } from './memory-dedup'
 
@@ -13,10 +14,7 @@ describe('Memory extraction dedup', () => {
   ])('handles %s conservatively', (_name, existing, reason) => {
     const decision = decideMemoryCandidateDedup({
       claim: 'User prefers Chinese.',
-      kind: 'preference',
-      evidenceQuote: 'prefers Chinese',
-      confidence: 0.9,
-      entitySlugs: []
+      kind: 'preference'
     }, existing, { sourceId: 'ws_123e4567-e89b-12d3-a456-426614174000', documentId: 'doc-1', regionId: 'note-1' })
 
     expect(decision.reason).toBe(reason)
@@ -28,7 +26,18 @@ describe('Memory extraction dedup', () => {
     if (difference === 'document') existing.documentId = 'other-document'
     if (difference === 'region') existing.provenance.regionId = 'other-region'
     if (difference === 'kind') existing.kind = 'fact'
-    expect(decideMemoryCandidateDedup({ claim: existing.claim, kind: 'preference', evidenceQuote: 'Chinese', confidence: 1, entitySlugs: [] }, [existing], { sourceId: 'ws_123e4567-e89b-12d3-a456-426614174000', documentId: 'doc-1', regionId: 'note-1' }).action).toBe('keep')
+    const candidate = { claim: existing.claim, kind: 'preference' as const }
+    const context = { sourceId: 'ws_123e4567-e89b-12d3-a456-426614174000', documentId: 'doc-1', regionId: 'note-1' }
+    expect(decideMemoryCandidateDedup(candidate, [existing], context).action).toBe('keep')
+    existing.provenance.supersededClaimHashes = [createHash('sha256').update('user prefers chinese.').digest('hex')]
+    existing.claim = 'Corrected preference.'
+    expect(decideMemoryCandidateDedup(candidate, [existing], context).action).toBe('keep')
+  })
+
+  it.each(['active', 'forgotten'] as const)('blocks previously corrected text while the corrected fact is %s', state => {
+    const existing = fact({ claim: 'Corrected preference.', state })
+    existing.provenance.supersededClaimHashes = [createHash('sha256').update('user prefers chinese.').digest('hex')]
+    expect(decideMemoryCandidateDedup({ claim: ' USER  PREFERS Chinese. ', kind: 'preference' }, [existing], { sourceId: existing.sourceId, documentId: 'doc-1', regionId: 'note-1' })).toEqual({ action: 'skip', reason: 'corrected_duplicate', factId: existing.id })
   })
 })
 

@@ -21,6 +21,9 @@ export interface MemoryProvenance {
   pageOrSlide?: number
   messageId?: string
   evidenceSha256: string
+  /** Normalized claim hashes rejected by manual corrections. Optional for v1
+   * files; scoped to this fact's original evidence, never used as global bans. */
+  supersededClaimHashes?: string[]
 }
 
 export interface MemoryFact {
@@ -118,6 +121,8 @@ export interface MemoryMutationResult {
   fact?: MemoryFact
   factId: string
   status: 'committed' | 'pending_reconcile'
+  /** No new fact was added because canonical data already covered this input. */
+  deduplicated?: boolean
 }
 
 export interface MemoryStatusResult {

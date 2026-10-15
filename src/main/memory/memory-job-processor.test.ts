@@ -12,6 +12,15 @@ const settings = { ...DEFAULT_MEMORY_SETTINGS, enabled: true, extractionConnecti
 const settingsService = { getSettings: async () => settings }
 
 describe('MemoryExtractionJobProcessor', () => {
+  it('reports a duplicate found under the file lock as skipped, including a correction after the preflight read', async () => {
+    const region = makeRegion('The original claim may still be returned by the provider.')
+    const processor = new MemoryExtractionJobProcessor({ getRegion: async () => region }, { extract: async () => ({ candidates: [{ claim: region.note.annotation, kind: 'fact', evidenceQuote: region.note.annotation, confidence: 1, entitySlugs: [] }] }) } as never, {
+      listFacts: async () => [],
+      remember: async () => ({ factId: 'mem_1', status: 'committed' as const, deduplicated: true })
+    }, settingsService)
+    expect(await processor.process(job(region))).toEqual({ committed: 0, skipped: 1 })
+  })
+
   it('does not commit repeated candidates from the same provider response', async () => {
     const region = makeRegion('The user prefers concise summaries.')
     const candidate = { claim: 'User prefers concise summaries.', kind: 'preference', evidenceQuote: 'prefers concise summaries', confidence: .9, entitySlugs: [] }

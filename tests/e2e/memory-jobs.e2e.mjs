@@ -51,6 +51,50 @@ function replyWithFact(request, response) {
   response.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ candidates: [{ claim: sourceClaim, kind: 'fact', evidenceQuote: sourceClaim, confidence: .9, entitySlugs: [] }] }) } }] }))
 }
 
+test('manual corrections survive re-extraction and forgetting after reopening', async ({ knowex }) => {
+  const { page } = knowex
+  const api = await setupJobs(knowex)
+  try {
+    api.control.respond = replyWithFact
+    await configureExtraction(page)
+    const region = await createNote(page)
+    const succeeded = () => page.evaluate(async () => (await window.knowex.memory.listActivity()).filter(item => item.metadata.state === 'succeeded').length)
+    await expect.poll(succeeded).toBe(1)
+    const openFact = async () => {
+      await page.getByRole('button', { name: '记忆', exact: true }).click()
+      await page.getByRole('tab', { name: '搜索', exact: true }).click()
+      await page.locator('.memory-fact-card').first().click()
+    }
+    const corrected = 'Synthetic corrected memory: use twenty-five degrees for this sample.'
+    await openFact()
+    await page.getByRole('button', { name: '修正', exact: true }).click()
+    await page.locator('.memory-fact-form textarea').fill(corrected)
+    await page.getByRole('button', { name: '保存修正', exact: true }).click()
+    await expect(page.locator('.memory-detail h3')).toHaveText(corrected)
+    await page.reload()
+    const editSource = async suffix => page.evaluate(({ region, text }) => window.knowex.region.update({ regionId: region.note.id, title: '', annotation: text, tags: [], conversation: [] }), { region, text: claim + '\n' + suffix })
+    await editSource('The source was edited after the manual correction.')
+    await expect.poll(succeeded).toBe(2)
+    let facts = await page.evaluate(() => window.knowex.memory.listFacts())
+    expect(facts).toHaveLength(1)
+    expect(facts[0]).toMatchObject({ claim: corrected, evidenceLevel: 'user_assertion' })
+    expect(facts[0].provenance.supersededClaimHashes).toHaveLength(1)
+    await openFact()
+    await page.getByRole('button', { name: '忘记', exact: true }).click()
+    await page.getByRole('button', { name: '确认忘记', exact: true }).click()
+    await expect(page.locator('.memory-detail')).toContainText('已忘记')
+    await page.keyboard.press('Escape')
+    await editSource('Another later edit must not resurrect the rejected claim.')
+    await expect.poll(succeeded).toBe(3)
+    facts = await page.evaluate(() => window.knowex.memory.listFacts())
+    expect(facts).toHaveLength(1)
+    expect(facts[0]).toMatchObject({ claim: corrected, state: 'forgotten' })
+    expect((await page.evaluate(() => window.knowex.memory.recall({ query: 'temperature' }))).items).toHaveLength(0)
+    expect(api.requests).toHaveLength(3)
+    expect(knowex.errors).toEqual([])
+  } finally { api.close() }
+})
+
 test('extraction keeps separate evidence, accepts new facts in a note and treats no candidates as success', async ({ knowex }) => {
   const { page } = knowex
   const api = await setupJobs(knowex)

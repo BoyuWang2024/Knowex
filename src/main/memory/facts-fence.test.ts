@@ -27,6 +27,14 @@ const fact: MemoryFact = {
 }
 
 describe('facts fence', () => {
+  it('round-trips optional correction history while retaining version-one compatibility', () => {
+    const corrected = { ...fact, provenance: { ...fact.provenance, type: 'manual_correction' as const, supersededClaimHashes: ['b'.repeat(64), 'c'.repeat(64)] } }
+    const parsed = parseFactsFence(renderFactsFence([corrected]))
+    expect(parsed.diagnostics).toEqual([])
+    expect(parsed.facts).toEqual([corrected])
+    expect(parseFactsFence(renderFactsFence([fact])).facts).toEqual([fact])
+  })
+
   it('round-trips valid facts with deterministic rendering', () => {
     const markdown = renderFactsFence([fact])
     const parsed = parseFactsFence(markdown)

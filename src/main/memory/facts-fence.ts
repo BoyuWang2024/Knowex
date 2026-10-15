@@ -173,7 +173,9 @@ function encodeProvenance(provenance: MemoryProvenance): string {
     ['region', provenance.regionId],
     ['page', provenance.pageOrSlide],
     ['message', provenance.messageId],
-    ['evidence_sha256', provenance.evidenceSha256]
+    ['evidence_sha256', provenance.evidenceSha256],
+    // Additive provenance metadata keeps existing v1 table headers readable.
+    ['superseded_claim_hashes', provenance.supersededClaimHashes?.join(',')]
   ]
   return [provenance.type, ...pairs.filter(([, value]) => value !== undefined && value !== '').map(([key, value]) => `${key}=${encodeURIComponent(String(value))}`)].join(';')
 }
@@ -193,7 +195,8 @@ function decodeProvenance(value: string): MemoryProvenance {
     regionId: blankToUndefined(data.get('region') ?? ''),
     pageOrSlide: data.has('page') ? Number(data.get('page')) : undefined,
     messageId: blankToUndefined(data.get('message') ?? ''),
-    evidenceSha256: data.get('evidence_sha256') ?? ''
+    evidenceSha256: data.get('evidence_sha256') ?? '',
+    supersededClaimHashes: data.has('superseded_claim_hashes') ? data.get('superseded_claim_hashes')!.split(',') : undefined
   }
 }
 
