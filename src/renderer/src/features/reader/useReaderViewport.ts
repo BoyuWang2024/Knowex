@@ -28,23 +28,43 @@ export function useReaderViewport({ preferenceScope, document, page, scale, mode
   const scrolledDocument = useRef<PDFDocumentProxy | null>(null)
   const scrollFrame = useRef<number | undefined>(undefined)
   const fitRequest = useRef(0)
-  useEffect(() => () => { ++fitRequest.current }, [document])
   const fitKey = preferenceScope ? `knowex:fit-mode:${encodeURIComponent(preferenceScope)}` : 'knowex:fit-mode'
   const [initialFit] = useState<FitMode>(() => { try { const saved = localStorage.getItem(fitKey) ?? localStorage.getItem('knowex:fit-mode'); return saved === 'none' || saved === 'height' ? saved : 'width' } catch { return 'width' } })
   const fitModeRef = useRef<FitMode>(initialFit)
   const zoomTarget = useRef(scale)
   const visualScaleRef = useRef(scale)
   const zoomFrame = useRef<number | undefined>(undefined)
+  const zoomAnchorFrame = useRef<number | undefined>(undefined)
   const zoomCommit = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const [fitMode, setFitModeState] = useState<FitMode>(initialFit)
   const [visualScale, setVisualScale] = useState(scale)
 
+  // Explicit fit/manual choices and document disposal supersede every phase of
+  // a wheel gesture, including the delayed commit and post-layout scroll fix.
+  const cancelZoom = useCallback((): void => {
+    if (zoomFrame.current !== undefined) cancelAnimationFrame(zoomFrame.current)
+    if (zoomAnchorFrame.current !== undefined) cancelAnimationFrame(zoomAnchorFrame.current)
+    if (zoomCommit.current !== undefined) clearTimeout(zoomCommit.current)
+    zoomFrame.current = undefined; zoomAnchorFrame.current = undefined; zoomCommit.current = undefined
+  }, [])
+
   const setFitMode = useCallback((next: FitMode): void => {
+    cancelZoom()
     try { localStorage.setItem(fitKey, next) } catch { /* Zoom still works if UI preference storage is unavailable. */ }
     fitModeRef.current = next
-    if (next === 'none') fitRequest.current += 1
+    fitRequest.current += 1
     setFitModeState(next)
-  }, [fitKey])
+  }, [fitKey, cancelZoom])
+
+  const commitScale = useCallback((next: number): void => {
+    cancelZoom()
+    zoomTarget.current = clampScale(next)
+    visualScaleRef.current = zoomTarget.current
+    // The parent scale can already equal this value while the wheel preview
+    // differs; update the visible scale even if React skips the parent update.
+    setVisualScale(zoomTarget.current)
+    onScaleChange(zoomTarget.current)
+  }, [cancelZoom, onScaleChange])
 
   const fitWidth = useCallback(async (): Promise<void> => {
     if (!document || !scrollRef.current) return
@@ -52,9 +72,9 @@ export function useReaderViewport({ preferenceScope, document, page, scale, mode
     try {
       const natural = (await document.getPage(Math.min(document.numPages, Math.max(1, page)))).getViewport({ scale: 1 })
       const available = Math.max(280, (scrollRef.current?.clientWidth ?? 0) - 48)
-      if (request === fitRequest.current && fitModeRef.current === 'width') onScaleChange(clampScale(available / natural.width))
+      if (request === fitRequest.current && fitModeRef.current === 'width') commitScale(available / natural.width)
     } catch { if (request === fitRequest.current) onError?.() }
-  }, [document, page, onScaleChange, onError])
+  }, [document, page, commitScale, onError])
 
   const fitHeight = useCallback(async (): Promise<void> => {
     if (!document || !scrollRef.current) return
@@ -62,9 +82,9 @@ export function useReaderViewport({ preferenceScope, document, page, scale, mode
     try {
       const natural = (await document.getPage(Math.min(document.numPages, Math.max(1, page)))).getViewport({ scale: 1 })
       const available = Math.max(300, (scrollRef.current?.clientHeight ?? 0) - 36)
-      if (request === fitRequest.current && fitModeRef.current === 'height') onScaleChange(clampScale(available / natural.height))
+      if (request === fitRequest.current && fitModeRef.current === 'height') commitScale(available / natural.height)
     } catch { if (request === fitRequest.current) onError?.() }
-  }, [document, page, onScaleChange, onError])
+  }, [document, page, commitScale, onError])
 
   useLayoutEffect(() => {
     if (zoomCommit.current !== undefined) return
@@ -74,10 +94,11 @@ export function useReaderViewport({ preferenceScope, document, page, scale, mode
   }, [scale])
 
   useEffect(() => () => {
-    if (zoomFrame.current !== undefined) cancelAnimationFrame(zoomFrame.current)
-    if (zoomCommit.current !== undefined) clearTimeout(zoomCommit.current)
+    ++fitRequest.current
+    cancelZoom()
     if (scrollFrame.current !== undefined) cancelAnimationFrame(scrollFrame.current)
-  }, [])
+    scrollFrame.current = undefined
+  }, [document, cancelZoom])
 
   useEffect(() => {
     localStorage.setItem('knowex:reading-mode', mode)
@@ -103,7 +124,9 @@ export function useReaderViewport({ preferenceScope, document, page, scale, mode
       const localY = event.clientY - rect.top
       const next = clampScale(zoomTarget.current * Math.exp(-event.deltaY * 0.0015))
       if (Math.abs(next - zoomTarget.current) < 0.001) return
-      setFitMode('none')
+      // Subsequent wheel events keep the preceding frame's anchor correction;
+      // only entering manual mode needs to cancel an automatic fit request.
+      if (fitModeRef.current !== 'none') setFitMode('none')
       zoomTarget.current = next
       if (zoomFrame.current !== undefined) cancelAnimationFrame(zoomFrame.current)
       zoomFrame.current = requestAnimationFrame(() => {
@@ -113,7 +136,9 @@ export function useReaderViewport({ preferenceScope, document, page, scale, mode
         const anchorY = container.scrollTop + localY
         visualScaleRef.current = next
         setVisualScale(next)
-        requestAnimationFrame(() => {
+        if (zoomAnchorFrame.current !== undefined) cancelAnimationFrame(zoomAnchorFrame.current)
+        zoomAnchorFrame.current = requestAnimationFrame(() => {
+          zoomAnchorFrame.current = undefined
           const ratio = next / previous
           container.scrollLeft = anchorX * ratio - localX
           container.scrollTop = anchorY * ratio - localY
@@ -127,18 +152,11 @@ export function useReaderViewport({ preferenceScope, document, page, scale, mode
     }
     container.addEventListener('wheel', onWheel, { passive: false })
     return () => container.removeEventListener('wheel', onWheel)
-  }, [onScaleChange])
+  }, [onScaleChange, setFitMode])
 
   const setManualScale = (next: number): void => {
     setFitMode('none')
-    if (zoomFrame.current !== undefined) cancelAnimationFrame(zoomFrame.current)
-    if (zoomCommit.current !== undefined) clearTimeout(zoomCommit.current)
-    zoomFrame.current = undefined
-    zoomCommit.current = undefined
-    zoomTarget.current = clampScale(next)
-    visualScaleRef.current = zoomTarget.current
-    setVisualScale(zoomTarget.current)
-    onScaleChange(zoomTarget.current)
+    commitScale(next)
   }
 
   const goToPage = useCallback((nextPage: number): void => {

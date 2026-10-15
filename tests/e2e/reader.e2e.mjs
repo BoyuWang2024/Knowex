@@ -36,6 +36,54 @@ async function relativeSelection(page) {
   })
 }
 
+test('a fit command supersedes wheel preview and commit in both languages', async ({ knowex }) => {
+  const { page, app, root } = knowex
+  await openPdf(knowex)
+  const percent = page.locator('.zoom-value')
+  const original = await percent.textContent()
+  // Dispatch and choose fit in one turn, before the 170ms wheel debounce can
+  // commit. This models a quick user correction without relying on CPU speed.
+  await page.evaluate(() => {
+    const reader = document.querySelector('.reader-scroll')
+    const bounds = reader.getBoundingClientRect()
+    reader.dispatchEvent(new WheelEvent('wheel', { ctrlKey: true, deltaY: -200, clientX: bounds.x + 120, clientY: bounds.y + 100, bubbles: true, cancelable: true }))
+    document.querySelector('.reader-controls button[title="自动适应可用宽度"]').click()
+  })
+  await expect(percent).toHaveText(original)
+  await page.waitForTimeout(240)
+  await expect(percent).toHaveText(original)
+  await expect(page.getByTitle('自动适应可用宽度', { exact: true })).toHaveClass(/active/)
+  await page.evaluate(() => window.knowex.language.set('en-US'))
+  await expect(page.getByTitle('Automatically fit available width', { exact: true })).toBeVisible()
+  const preview = await page.evaluate(async () => {
+    const reader = document.querySelector('.reader-scroll'), bounds = reader.getBoundingClientRect()
+    const normalTimeout = window.setTimeout
+    // Give rendering a deterministic preview window; only the wheel debounce
+    // is stretched, and all original browser functions are restored immediately.
+    window.setTimeout = (callback, delay, ...args) => normalTimeout(callback, delay === 170 ? 750 : delay, ...args)
+    try {
+      reader.dispatchEvent(new WheelEvent('wheel', { ctrlKey: true, deltaY: -200, clientX: bounds.x + 120, clientY: bounds.y + 100, bubbles: true, cancelable: true }))
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      const preview = document.querySelector('.zoom-value').textContent
+      document.querySelector('.reader-controls button[title="Automatically fit available width"]').click()
+      return preview
+    } finally { window.setTimeout = normalTimeout }
+  })
+  expect(preview).not.toBe(original)
+  await expect(percent).toHaveText(original)
+  await page.waitForTimeout(800)
+  await expect(percent).toHaveText(original)
+  const second = join(root, 'second-zoom-fixture.pdf')
+  await writeSamplePdf(second)
+  await choosePath(app, second)
+  await page.getByRole('button', { name: 'Open File', exact: true }).first().click()
+  await expect(page.locator('.document-tabs')).toContainText('second-zoom-fixture')
+  await expect(page.locator('.reader-loading')).toHaveCount(0)
+  await expect(page.locator('.textLayer').first()).toContainText('Knowex test document')
+  await expect(page.getByTitle('Automatically fit available width', { exact: true })).toHaveClass(/active/)
+  expect(knowex.errors).toEqual([])
+})
+
 test('opening notes preserves the capture in document coordinates', async ({ knowex }, testInfo) => {
   await openPdf(knowex)
   await selectRegion(knowex.page)
