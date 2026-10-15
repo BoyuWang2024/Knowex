@@ -179,7 +179,7 @@ export function RegionPanel({ beforeLeave, draftScope, onConfigureAI, section, o
         <div className="trash-list">
           <p className="empty-copy">{t('region.trashHint')}</p>
           {trash.length === 0 && <div className="right-empty"><div className="empty-illustration"><Trash2 size={26} /></div><h3>{t('region.trashEmpty')}</h3></div>}
-          {trash.map((entry) => <div className="trash-card" key={entry.region.note.id}><div><strong>{titleFor(entry.region)}</strong><small>{t('common.page', { page: entry.region.asset.anchor.pageOrSlide })} · {new Date(entry.deletedAt).toLocaleDateString()}</small></div><button type="button" className="icon-button" disabled={busy} title={t('region.restore')} onClick={() => void onRestore(entry).then(restored => { if (restored) setTrashOpen(false) })}><RotateCcw size={15} /></button><button type="button" className="icon-button danger-ghost" disabled={busy} title={t('region.purge')} onClick={() => { if (window.confirm(t('region.purgeConfirm'))) void onPurge(entry) }}><XCircle size={15} /></button></div>)}
+          {trash.map((entry) => <div className="trash-card" key={entry.region.note.id}><div><strong>{titleFor(entry.region)}</strong><small>{t('common.page', { page: entry.region.asset.anchor.pageOrSlide })} · {new Date(entry.deletedAt).toLocaleDateString()}</small>{entry.purgePending && <p className="trash-cleanup-status">{t('trash.cleanupPending')}</p>}</div><button type="button" className="icon-button" disabled={busy || entry.purgePending} title={t('region.restore')} onClick={() => void onRestore(entry).then(restored => { if (restored) setTrashOpen(false) })}><RotateCcw size={15} /></button><button type="button" className="icon-button danger-ghost" disabled={busy} title={t(entry.purgePending ? 'trash.retryCleanup' : 'region.purge')} onClick={() => { if (entry.purgePending || window.confirm(t('region.purgeConfirm'))) void onPurge(entry) }}><XCircle size={15} /></button></div>)}
         </div>
       ) : <>
       {active && regions.length > 1 && (
@@ -194,7 +194,7 @@ export function RegionPanel({ beforeLeave, draftScope, onConfigureAI, section, o
           <div className="saved-region-list">
             {matches.map((region) => (
               <button type="button" className="saved-region-card" key={region.note.id} onClick={() => onSelect(region)} onContextMenu={(event) => { event.preventDefault(); setContextMenu({ x: event.clientX, y: event.clientY, region }) }}>
-                {annotationKind(region) === 'snapshot'
+                {annotationKind(region) === 'snapshot' && region.asset.previewDataUrl
                   ? <img src={region.asset.previewDataUrl} alt={titleFor(region)} />
                   : <span className={`annotation-card-icon color-${region.asset.color ?? 'yellow'}`}>{annotationKind(region) === 'highlight' || annotationKind(region) === 'underline' ? <Highlighter size={22} /> : annotationKind(region) === 'zotero' ? <FileText size={22} /> : <MapPin size={22} />}</span>}
                 <span className="saved-region-card-body">
@@ -202,6 +202,7 @@ export function RegionPanel({ beforeLeave, draftScope, onConfigureAI, section, o
                   <small>{t('common.page', { page: region.asset.anchor.pageOrSlide })}</small>
                   <span className="saved-region-annotation">{region.note.annotation}</span>
                   <span className="saved-region-annotation">{region.note.tags.join(' · ')}</span>
+                  {region.asset.previewUnavailable && <span className="saved-region-annotation">{t('region.previewMissing')}</span>}
                   {region.asset.selectedText && <span className="saved-region-annotation">{region.asset.selectedText}</span>}
                 </span>
               </button>
@@ -213,6 +214,7 @@ export function RegionPanel({ beforeLeave, draftScope, onConfigureAI, section, o
           <button type="button" className="editor-back" onClick={onCloseEditor}><ArrowLeft size={14} />{section === 'ai' ? (language === 'en-US' ? 'Back to conversations' : '返回对话列表') : t('region.back')}</button>
           <details className="source-context" open={openSection === 'notes'}><summary>{language === 'en-US' ? 'Source' : '原文依据'} · {titleFor(active)} · P{active.asset.anchor.pageOrSlide}</summary>
           {activeKind === 'snapshot' && active.asset.previewDataUrl && <EvidenceImage key={active.note.id} src={active.asset.previewDataUrl} alt={t('region.previewAlt')} />}
+          {active.asset.previewUnavailable && <p role="status">{t('region.previewMissing')}</p>}
           {(activeKind === 'highlight' || activeKind === 'underline') && <blockquote className={`highlight-evidence ${activeKind === 'underline' ? 'underline' : ''} color-${active.asset.color ?? 'yellow'}`}>{active.asset.selectedText}</blockquote>}
           {activeKind === 'zotero' && <div className="zotero-evidence"><span><FileText size={17} />{t('region.zoteroImported')}</span>{active.asset.selectedText && <blockquote>{active.asset.selectedText}</blockquote>}</div>}
           {activeKind === 'note' && <div className={`note-evidence color-${active.asset.color ?? 'yellow'}`}><MapPin size={18} />{t('region.pageNote')}</div>}

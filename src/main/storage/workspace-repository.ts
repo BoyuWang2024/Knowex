@@ -204,34 +204,45 @@ export class WorkspaceRepository {
         throw new Error('The selected annotation is no longer in the trash.')
       }
       restored = entry.region
+      if (entry.purgePending) throw new Error('Permanent cleanup has started; retry cleanup instead of restoring. / 已开始永久清理，请重试清理，不能恢复可能已删除的图片。')
       index.trash = (index.trash ?? []).filter((item) => item.region.note.id !== regionId)
       if (!index.regions.some((item) => item.note.id === regionId)) index.regions.push(entry.region)
     }, expectedWorkspacePath)
     return restored as RegionRecord
   }
 
-  async purgeRegion(regionId: string, expectedWorkspacePath?: string): Promise<RegionRecord> {
+  /** Persist deletion intent before touching the asset, so a failed filesystem
+   * cleanup remains recoverable after restart and cannot race with restore. */
+  async beginRegionPurge(regionId: string, expectedWorkspacePath?: string): Promise<RegionRecord> {
     let purged: RegionRecord | undefined
     await this.mutate((index) => {
       const entry = (index.trash ?? []).find((item) => item.region.note.id === regionId)
       if (!entry) throw new Error('The selected annotation is no longer in the trash.')
       purged = entry.region
-      index.trash = (index.trash ?? []).filter((item) => item.region.note.id !== regionId)
+      entry.purgePending = true
     }, expectedWorkspacePath)
     return purged as RegionRecord
   }
 
-  async purgeExpiredTrash(now = new Date(), expectedWorkspacePath?: string): Promise<RegionRecord[]> {
+  async beginExpiredRegionPurges(now = new Date(), expectedWorkspacePath?: string): Promise<RegionRecord[]> {
     const purged: RegionRecord[] = []
     await this.mutate((index) => {
-      const keep: TrashedRegionRecord[] = []
       for (const entry of index.trash ?? []) {
-        if (new Date(entry.purgeAfter).getTime() <= now.getTime()) purged.push(entry.region)
-        else keep.push(entry)
+        if (entry.purgePending || new Date(entry.purgeAfter).getTime() <= now.getTime()) {
+          entry.purgePending = true
+          purged.push(entry.region)
+        }
       }
-      index.trash = keep
     }, expectedWorkspacePath)
     return purged
+  }
+
+  /** Complete an already-authorized intent in its original workspace even if
+   * selection changed while the filesystem operation was in progress. */
+  async finishRegionPurge(regionId: string, pinnedPath: string): Promise<void> {
+    await this.mutateAt(pinnedPath, index => {
+      index.trash = index.trash.filter(entry => entry.region.note.id !== regionId || !entry.purgePending)
+    })
   }
 
   async listVideos(): Promise<VideoRecord[]> {
@@ -304,6 +315,10 @@ export class WorkspaceRepository {
     // switch must never mix one workspace's index with another one's file path.
     const workspacePath = await this.requirePath()
     if (expectedWorkspacePath && workspacePath !== expectedWorkspacePath) throw new Error('The workspace changed while the request was running. Reopen the original workspace and retry.')
+    await this.mutateAt(workspacePath, operation)
+  }
+
+  private async mutateAt(workspacePath: string, operation: (index: WorkspaceIndex) => void): Promise<void> {
     await this.enqueue(workspacePath, async () => {
       const index = await this.readIndexUnlocked(workspacePath)
       operation(index)

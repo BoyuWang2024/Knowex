@@ -47,15 +47,25 @@ export class LocalAssetStore {
 
   async withPreview(asset: RegionAsset, pinnedPath?: string): Promise<RegionAsset> {
     if (!asset.relativePath || (asset.kind && asset.kind !== 'snapshot')) return asset
-    const bytes = await readFile(await this.safeAbsolutePath(asset.relativePath, pinnedPath))
-    return { ...asset, previewDataUrl: `data:image/png;base64,${bytes.toString('base64')}` }
+    const path = await this.safeAbsolutePath(asset.relativePath, pinnedPath)
+    try {
+      const bytes = await readFile(path)
+      return { ...asset, previewUnavailable: undefined, previewDataUrl: `data:image/png;base64,${bytes.toString('base64')}` }
+    } catch (error) {
+      // A missing screenshot must not hide its note or the rest of the library.
+      // Permission and unsafe-path errors remain explicit failures.
+      if (error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT') return { ...asset, previewDataUrl: undefined, previewUnavailable: true }
+      throw error
+    }
   }
 
   async readDataUrl(asset: RegionAsset, pinnedPath?: string): Promise<string> {
     if (!asset.relativePath || (asset.kind && asset.kind !== 'snapshot')) {
       throw new Error('Visual questions require a screenshot annotation.')
     }
-    return (await this.withPreview(asset, pinnedPath)).previewDataUrl as string
+    const preview = await this.withPreview(asset, pinnedPath)
+    if (!preview.previewDataUrl) throw new Error('The screenshot file is missing. Restore it or capture new evidence. / 截图文件缺失，请恢复图片或重新截图。')
+    return preview.previewDataUrl
   }
 
   async delete(asset: RegionAsset, pinnedPath?: string): Promise<void> {

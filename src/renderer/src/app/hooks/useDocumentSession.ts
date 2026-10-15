@@ -24,6 +24,8 @@ export function useDocumentSession({ flash, showError, onRestore }: Options) {
   const [workspace, setWorkspace] = useState<WorkspaceStatus>({ path: null, ready: false })
   const [documents, setDocuments] = useState<DocumentRecord[]>([])
   const [current, setCurrent] = useState<OpenDocumentResult | null>(null)
+  const currentRef = useRef(current)
+  currentRef.current = current
   const [regions, setRegions] = useState<RegionRecord[]>([])
   const [trash, setTrash] = useState<TrashedRegionRecord[]>([])
   const [activeRegionId, setActiveRegionId] = useState<string>()
@@ -45,8 +47,11 @@ export function useDocumentSession({ flash, showError, onRestore }: Options) {
   }
 
   const refreshRegions = async (): Promise<void> => {
-    if (!current) return
-    const [active, deleted] = await Promise.all([window.knowex.region.list(current.document.id), window.knowex.region.listTrash(current.document.id)])
+    const document = currentRef.current
+    if (!document) return
+    const generation = navigation.current, ownerPath = workspaceRef.current.path
+    const [active, deleted] = await Promise.all([window.knowex.region.list(document.document.id), window.knowex.region.listTrash(document.document.id)])
+    if (generation !== navigation.current || ownerPath !== workspaceRef.current.path || currentRef.current?.document.id !== document.document.id) return
     setRegions(active)
     setTrash(deleted)
   }
@@ -262,7 +267,10 @@ export function useDocumentSession({ flash, showError, onRestore }: Options) {
       await window.knowex.region.purge(entry.region.note.id)
       if (generation !== navigation.current || ownerPath !== workspaceRef.current.path) return
       setTrash((value) => value.filter((item) => item.region.note.id !== entry.region.note.id))
-    } catch (error) { showError(error) } finally { if (generation === navigation.current) setBusy(false) }
+    } catch (error) {
+      showError(error)
+      if (generation === navigation.current && ownerPath === workspaceRef.current.path) await refreshRegions().catch(showError)
+    } finally { if (generation === navigation.current) setBusy(false) }
   }
 
   const selectRegion = (region: RegionRecord): void => {

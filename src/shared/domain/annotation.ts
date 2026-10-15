@@ -24,6 +24,8 @@ export interface RegionAsset {
   anchor: RegionAnchor
   createdAt: string
   previewDataUrl?: string
+  /** Transient read result; the saved locator remains available for repair. */
+  previewUnavailable?: boolean
   selectedText?: string
   color?: AnnotationColor
   rects?: NormalizedRect[]
@@ -65,6 +67,9 @@ export interface TrashedRegionRecord {
   region: RegionRecord
   deletedAt: string
   purgeAfter: string
+  /** Durable cleanup intent. Optional for older indexes; restoration is blocked
+   * once permanent deletion may have removed the associated screenshot. */
+  purgePending?: boolean
 }
 
 export function annotationKind(region: RegionRecord): AnnotationKind {

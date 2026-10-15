@@ -107,7 +107,7 @@ describe('workspace lifecycle', () => {
   })
 
   it('keeps deleted annotations restorable until the retention period expires', async () => {
-    const { repository } = await makeRepository()
+    const { repository, path } = await makeRepository()
     await repository.addRegion(region('note-1'))
 
     const trashed = await repository.trashRegion('note-1')
@@ -119,8 +119,10 @@ describe('workspace lifecycle', () => {
     expect((await repository.listRegions('doc-1')).map((item) => item.note.id)).toEqual(['note-1'])
 
     await repository.trashRegion('note-1')
-    const purged = await repository.purgeExpiredTrash(new Date('2100-01-01T00:00:00.000Z'))
+    const purged = await repository.beginExpiredRegionPurges(new Date('2100-01-01T00:00:00.000Z'))
     expect(purged.map((item) => item.note.id)).toEqual(['note-1'])
+    expect((await repository.listTrash('doc-1'))[0].purgePending).toBe(true)
+    await repository.finishRegionPurge('note-1', path)
     expect(await repository.listTrash('doc-1')).toEqual([])
   })
 

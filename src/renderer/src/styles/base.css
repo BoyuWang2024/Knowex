@@ -44,6 +44,10 @@
   --radius-md: 10px;
   --radius-lg: 14px;
   --control-height: 36px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
   --shadow-menu: 0 12px 32px rgba(25, 35, 29, .14);
   --shadow-dialog: 0 28px 72px rgba(25, 35, 29, .2);
 }

@@ -23,5 +23,7 @@ it('keeps preview and deletion pinned to their originating workspace', async () 
     await store.delete(saved, a)
     await expect(readFile(original)).rejects.toMatchObject({ code: 'ENOENT' })
     expect(await readFile(other, 'utf8')).toBe('other workspace file')
+    expect(await store.withPreview(saved, a)).toMatchObject({ previewUnavailable: true, previewDataUrl: undefined })
+    await expect(store.readDataUrl(saved, a)).rejects.toThrow(/missing|缺失/)
   } finally { await rm(root, { recursive: true, force: true }) }
 })

@@ -205,6 +205,25 @@
 .delete-annotation-icon { display: grid; width: 42px; height: 42px; place-items: center; border-radius: 11px; color: var(--danger); background: var(--danger-soft); }
 .delete-annotation-choice { margin-top: 17px; padding: 10px; border-radius: 8px; background: var(--surface-2); }
 .delete-confirm { color: #fff; border-color: var(--danger-fill); background: var(--danger-fill); }
+
+/* Trash keeps its controls visible while long titles and pending cleanup
+   explanations wrap inside a separately scrollable list in either theme. */
+.trash-dialog { display: flex; flex-direction: column; overflow: hidden; }
+.trash-dialog > .dialog-header, .trash-dialog > .dialog-actions, .trash-toolbar { flex-shrink: 0; }
+.trash-toolbar { display: flex; align-items: center; gap: var(--space-3); margin-bottom: var(--space-3); }
+.trash-toolbar > span { flex: 1; }
+.trash-toolbar strong, .trash-toolbar small { display: block; }
+.trash-toolbar small, .trash-page-copy small { color: var(--muted); font-size: var(--text-secondary); }
+.trash-page-list { min-height: 0; overflow: auto; overscroll-behavior: contain; padding: var(--space-1); }
+.trash-page-row { display: grid; grid-template-columns: calc(var(--control-height) * 2) minmax(0, 1fr); gap: var(--space-3); padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); }
+.trash-page-row + .trash-page-row { margin-top: var(--space-3); }
+.trash-page-preview { display: grid; place-items: center; align-self: start; width: calc(var(--control-height) * 2); height: calc(var(--control-height) * 2); color: var(--muted-strong); background: var(--surface-2); border-radius: var(--radius-sm); overflow: hidden; }
+.trash-page-preview img { width: 100%; height: 100%; object-fit: contain; }
+.trash-page-copy { min-width: 0; display: grid; gap: var(--space-1); overflow-wrap: anywhere; font-size: var(--text-body); }
+.trash-page-copy p { margin: 0; }
+.trash-cleanup-status { color: var(--warning); }
+.trash-page-actions { grid-column: 2; display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.trash-page-empty { padding: var(--space-4); color: var(--muted-strong); text-align: center; }
 .zotero-empty { display: flex; flex-direction: column; align-items: center; padding: 34px 20px; color: var(--muted); text-align: center; }
 .zotero-empty svg { margin-bottom: 10px; color: var(--accent-label); }
 .zotero-empty strong { color: var(--ink); font-size: var(--text-control); }

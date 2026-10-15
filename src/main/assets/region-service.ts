@@ -145,15 +145,26 @@ export class RegionService {
 
   async purge(regionId: string): Promise<void> {
     const workspacePath = await this.repository.ensureWorkspace()
-    const region = await this.repository.purgeRegion(regionId, workspacePath)
+    const region = await this.repository.beginRegionPurge(regionId, workspacePath)
     await this.assets.delete(region.asset, workspacePath)
+    await this.repository.finishRegionPurge(regionId, workspacePath)
   }
 
   async purgeExpired(pinnedPath?: string): Promise<number> {
     const workspacePath = pinnedPath ?? await this.repository.ensureWorkspace()
-    const regions = await this.repository.purgeExpiredTrash(new Date(), workspacePath)
-    await Promise.all(regions.map((region) => this.assets.delete(region.asset, workspacePath)))
-    return regions.length
+    const regions = await this.repository.beginExpiredRegionPurges(new Date(), workspacePath)
+    let completed = 0
+    for (const region of regions) {
+      try {
+        await this.assets.delete(region.asset, workspacePath)
+        await this.repository.finishRegionPurge(region.note.id, workspacePath)
+        completed++
+      } catch {
+        // The durable pending row remains visible for retry. One locked image
+        // must not hide the entire trash or prevent other cleanups from finishing.
+      }
+    }
+    return completed
   }
 
   async list(documentId: string): Promise<RegionRecord[]> {

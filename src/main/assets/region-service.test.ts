@@ -40,6 +40,65 @@ function record(): RegionRecord {
 function edit(annotation: string, tags = ['one', 'two']): UpdateRegionInput { return { regionId: 'note-1', title: 'Original', annotation, tags, conversation: [] } }
 
 describe('RegionService persistence', () => {
+  it('keeps a failed permanent cleanup retryable and prevents restoring a partially deleted snapshot', async () => {
+    const { repository, service, assets, notes, a } = await fixture()
+    const snapshot = { ...record(), asset: { ...record().asset, kind: 'snapshot' as const, relativePath: 'assets/regions/fixture.png' } }
+    await repository.addRegion(snapshot)
+    await repository.trashRegion('note-1')
+    assets.delete.mockRejectedValueOnce(new Error('image is locked'))
+    await expect(service.purge('note-1')).rejects.toThrow('image is locked')
+    expect((await repository.listTrash())[0]).toMatchObject({ purgePending: true, region: snapshot })
+    await expect(service.restore('note-1')).rejects.toThrow(/cleanup|清理/)
+    const reopened = new RegionService(repository, assets as never, notes)
+    await reopened.purge('note-1')
+    expect(await repository.listTrash()).toEqual([])
+    expect(assets.delete).toHaveBeenLastCalledWith(snapshot.asset, a)
+  })
+
+  it('keeps an expired failed cleanup visible without blocking other trash records', async () => {
+    const { repository, service, assets } = await fixture()
+    await repository.addRegion(record())
+    await repository.trashRegion('note-1')
+    await repository.addRegion({ ...record(), note: { ...record().note, id: 'note-2' } })
+    await repository.trashRegion('note-2')
+    const persistence = repository as unknown as { mutate(change: (index: WorkspaceIndex) => void): Promise<void> }
+    await persistence.mutate(index => { index.trash[0].purgeAfter = '2000-01-01T00:00:00.000Z' })
+    assets.delete.mockRejectedValue(new Error('image is locked'))
+    const trash = await service.listTrash()
+    expect(trash).toHaveLength(2)
+    expect(trash.find(entry => entry.region.note.id === 'note-1')).toMatchObject({ purgePending: true })
+    assets.delete.mockResolvedValue(undefined)
+    expect(await service.purgeExpired()).toBe(1)
+    expect((await repository.listTrash()).map(entry => entry.region.note.id)).toEqual(['note-2'])
+  })
+
+  it('finishes the original cleanup after a workspace switch without deleting a foreign row', async () => {
+    const { repository, service, assets, select, a, b } = await fixture()
+    for (const path of [b, a]) { select(path); await repository.addRegion(record()); await repository.trashRegion('note-1') }
+    assets.delete.mockImplementationOnce(async () => { select(b) })
+    await service.purge('note-1')
+    expect((await repository.readIndex(a)).trash).toEqual([])
+    expect((await repository.readIndex(b)).trash).toHaveLength(1)
+    expect((await repository.readIndex(b)).trash[0].purgePending).toBeUndefined()
+  })
+
+  it('retains cleanup intent when the final index write fails after asset removal', async () => {
+    const { repository, service, assets } = await fixture()
+    await repository.addRegion(record()); await repository.trashRegion('note-1')
+    const persistence = repository as unknown as { writeIndex(path: string, index: WorkspaceIndex): Promise<void> }
+    const write = persistence.writeIndex.bind(repository)
+    let fail = true
+    vi.spyOn(persistence, 'writeIndex').mockImplementation(async (path, index) => {
+      if (fail && index.trash.length === 0) { fail = false; throw new Error('index write unavailable') }
+      await write(path, index)
+    })
+    await expect(service.purge('note-1')).rejects.toThrow('index write unavailable')
+    expect((await repository.listTrash())[0].purgePending).toBe(true)
+    await service.purge('note-1')
+    expect(assets.delete).toHaveBeenCalledTimes(2)
+    expect(await repository.listTrash()).toEqual([])
+  })
+
   it('retries trash and restore after projection failure without losing data or duplicating records', async () => {
     const { repository, service, notes } = await fixture()
     await repository.addRegion(record())
