@@ -4,6 +4,7 @@ import { IPC_CHANNELS } from '../../shared/contracts/channels'
 import type { AppLanguage } from '../../shared/domain/models'
 import type { AppSettingsPublic } from '../../shared/domain/models'
 import type { AppServices } from '../app-services'
+import { requiresMemoryExtractionConnection } from '../../shared/domain/memory'
 import { registerTrustedHandler } from './trusted-ipc-sender'
 
 export function registerSettingsHandlers(services: AppServices, onLanguageChanged: (language: AppLanguage) => Promise<void>, onAppSettingsChanged: (settings: AppSettingsPublic) => Promise<void>): void {
@@ -16,9 +17,15 @@ export function registerSettingsHandlers(services: AppServices, onLanguageChange
     const { connectionId } = setActiveAIConnectionInputSchema.parse(input)
     return aiConnections.setActiveConnection(connectionId)
   })
-  registerTrustedHandler(IPC_CHANNELS.aiDeleteConnection, (_, input: unknown) => {
+  registerTrustedHandler(IPC_CHANNELS.aiDeleteConnection, async (event, input: unknown) => {
     const { connectionId } = deleteAIConnectionInputSchema.parse(input)
-    return aiConnections.deleteConnection(connectionId)
+    // The config transaction also clears a removed extraction provider. Apply
+    // that committed state to the running queue and already-open settings.
+    const saved = await aiConnections.deleteConnection(connectionId)
+    const memory = await services.memorySettings.getSettings()
+    if (!requiresMemoryExtractionConnection(memory)) services.memoryJobRunner.pause()
+    if (!event.sender.isDestroyed()) event.sender.send(IPC_CHANNELS.memoryChanged)
+    return saved
   })
   registerTrustedHandler(IPC_CHANNELS.aiTestConnection, (_, input: unknown) => aiConnections.testConnection(testAIConnectionInputSchema.parse(input)))
   registerTrustedHandler(IPC_CHANNELS.aiDiscoverModels, (_, input: unknown) => aiConnections.discoverModels(discoverAIModelsInputSchema.parse(input)))

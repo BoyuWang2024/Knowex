@@ -10,6 +10,9 @@ describe('AI connection key rotation', () => {
       ai: { version: 2, connections: [], encryptedSecrets: {}, credentialFingerprints: {} }
     }
     const config = {
+      updateAIConfig: vi.fn(async (change: (ai: StoredAIConfigV2) => void) => {
+        const ai = await config.getAIConfig(); change(ai); await config.saveAIConfig(ai)
+      }),
       getAIConfig: vi.fn(async () => ({
         ...state.ai,
         connections: state.ai.connections.map((connection) => ({ ...connection, capabilities: { ...connection.capabilities } })),

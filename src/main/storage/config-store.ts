@@ -84,6 +84,10 @@ const DEFAULT_APP: AppSettingsPublic = {
 const CURRENT_ONBOARDING_VERSION = 3
 
 export class ConfigStore {
+  // Multiple service instances share this file. Include initial migrations in
+  // the same queue as updates so no reader invents a second Memory identity.
+  private static readonly pending = new Map<string, Promise<unknown>>()
+
   private get configPath(): string {
     return join(app.getPath('userData'), 'config.json')
   }
@@ -93,9 +97,7 @@ export class ConfigStore {
   }
 
   async setWorkspacePath(workspacePath: string): Promise<void> {
-    const config = await this.read()
-    config.workspacePath = workspacePath
-    await this.write(config)
+    await this.update(config => { config.workspacePath = workspacePath })
   }
 
   async getLanguage(): Promise<AppLanguage> {
@@ -103,9 +105,7 @@ export class ConfigStore {
   }
 
   async setLanguage(language: AppLanguage): Promise<void> {
-    const config = await this.read()
-    config.language = language
-    await this.write(config)
+    await this.update(config => { config.language = language })
   }
 
   async getOnboardingStatus(): Promise<{ completed: boolean; version: number; isUpdate: boolean }> {
@@ -115,10 +115,10 @@ export class ConfigStore {
   }
 
   async completeOnboarding(): Promise<{ completed: true; version: number; isUpdate: false }> {
-    const config = await this.read()
-    config.onboardingCompleted = true
-    config.onboardingVersion = CURRENT_ONBOARDING_VERSION
-    await this.write(config)
+    await this.update(config => {
+      config.onboardingCompleted = true
+      config.onboardingVersion = CURRENT_ONBOARDING_VERSION
+    })
     return { completed: true, version: CURRENT_ONBOARDING_VERSION, isUpdate: false }
   }
 
@@ -128,17 +128,17 @@ export class ConfigStore {
   }
 
   async saveAppSettings(input: SaveAppSettingsInput): Promise<AppSettingsPublic> {
-    const config = await this.read()
-    // Legacy callers omit appearance. Merge instead of replacing their newer preferences.
-    const previous = config.app
-    const appearance = normalizeAppearance(input.appearance ?? previous?.appearance)
-    const changed = input.appearance && JSON.stringify(appearance) !== JSON.stringify(normalizeAppearance(previous?.appearance))
-    config.app = {
-      ...DEFAULT_APP, ...previous, ...input, captureShortcut: input.captureShortcut.trim(), appearance,
-      appearanceUpdatedAt: changed || (input.appearance && !previous?.appearanceUpdatedAt)
-        ? new Date().toISOString() : previous?.appearanceUpdatedAt
-    }
-    await this.write(config)
+    await this.update(config => {
+      // Legacy callers omit appearance. Preserve their newer preferences.
+      const previous = config.app
+      const appearance = normalizeAppearance(input.appearance ?? previous?.appearance)
+      const changed = input.appearance && JSON.stringify(appearance) !== JSON.stringify(normalizeAppearance(previous?.appearance))
+      config.app = {
+        ...DEFAULT_APP, ...previous, ...input, captureShortcut: input.captureShortcut.trim(), appearance,
+        appearanceUpdatedAt: changed || (input.appearance && !previous?.appearanceUpdatedAt)
+          ? new Date().toISOString() : previous?.appearanceUpdatedAt
+      }
+    })
     return this.getAppSettings()
   }
 
@@ -147,24 +147,12 @@ export class ConfigStore {
   }
 
   async saveMemorySettings(input: MemorySettings): Promise<MemorySettings> {
-    const config = await this.read()
-    config.memory = normalizeMemorySettings(input).settings
-    await this.write(config)
+    await this.update(config => { config.memory = normalizeMemorySettings(input).settings })
     return this.getMemorySettings()
   }
 
   async onMemoryExtractionConnectionDeleted(connectionId: string): Promise<MemorySettings> {
-    const config = await this.read()
-    if (config.memory.extractionConnectionId !== connectionId) return cloneMemorySettings(config.memory)
-    config.memory = normalizeMemorySettings({
-      ...config.memory,
-      extractionConnectionId: undefined,
-      backgroundExtraction: {
-        ...config.memory.backgroundExtraction,
-        paused: true
-      }
-    }).settings
-    await this.write(config)
+    await this.update(config => { config.memory = withoutExtractionConnection(config.memory, connectionId) })
     return this.getMemorySettings()
   }
 
@@ -182,10 +170,20 @@ export class ConfigStore {
   }
 
   async saveAIConfig(ai: StoredAIConfigV2): Promise<StoredAIConfigV2> {
-    const config = await this.read()
-    config.ai = cloneAIConfig(ai)
-    await this.write(config)
+    await this.updateAIConfig(current => Object.assign(current, cloneAIConfig(ai)))
     return this.getAIConfig()
+  }
+
+  /** Mutators must not call store getters: they already hold the file queue. */
+  async updateAIConfig(change: (ai: StoredAIConfigV2) => void): Promise<void> {
+    await this.update(config => {
+      const previousIds = new Set(config.ai.connections.map(connection => connection.id))
+      change(config.ai)
+      const selected = config.memory.extractionConnectionId
+      if (selected && previousIds.has(selected) && !config.ai.connections.some(connection => connection.id === selected)) {
+        config.memory = withoutExtractionConnection(config.memory, selected)
+      }
+    })
   }
 
   async getZoteroSettings(): Promise<ZoteroWebSettingsPublic> {
@@ -204,22 +202,22 @@ export class ConfigStore {
   }
 
   async saveZoteroSyncPreference(input: SaveZoteroSyncPreferenceInput): Promise<ZoteroSyncPreference> {
-    const config = await this.read()
-    if (input.scope === 'default') config.zotero.syncDefault = input.options
-    else config.zotero.syncItems = { ...config.zotero.syncItems, [input.attachmentKey]: input.options }
-    await this.write(config)
+    await this.update(config => {
+      if (input.scope === 'default') config.zotero.syncDefault = input.options
+      else config.zotero.syncItems = { ...config.zotero.syncItems, [input.attachmentKey]: input.options }
+    })
     return this.getZoteroSyncPreference(input.attachmentKey)
   }
 
   async saveZoteroSettings(input: SaveZoteroSettingsInput): Promise<ZoteroWebSettingsPublic> {
-    const config = await this.read()
-    config.zotero.userId = input.userId.trim()
-    if (input.apiKey?.trim()) {
-      if (!safeStorage.isEncryptionAvailable()) throw new Error('The operating system credential encryption service is unavailable.')
-      config.zotero.encryptedApiKey = safeStorage.encryptString(input.apiKey.trim()).toString('base64')
-    }
-    config.zotero.updatedAt = new Date().toISOString()
-    await this.write(config)
+    await this.update(config => {
+      config.zotero.userId = input.userId.trim()
+      if (input.apiKey?.trim()) {
+        if (!safeStorage.isEncryptionAvailable()) throw new Error('The operating system credential encryption service is unavailable.')
+        config.zotero.encryptedApiKey = safeStorage.encryptString(input.apiKey.trim()).toString('base64')
+      }
+      config.zotero.updatedAt = new Date().toISOString()
+    })
     return this.getZoteroSettings()
   }
 
@@ -234,8 +232,30 @@ export class ConfigStore {
   }
 
   private async read(): Promise<AppConfig> {
+    const path = this.configPath
+    return this.enqueue(path, () => this.readUnlocked(path))
+  }
+
+  private async update(change: (config: AppConfig) => void): Promise<void> {
+    const path = this.configPath
+    return this.enqueue(path, async () => {
+      const config = await this.readUnlocked(path)
+      change(config)
+      await this.write(config, path)
+    })
+  }
+
+  private enqueue<T>(path: string, operation: () => Promise<T>): Promise<T> {
+    const next = (ConfigStore.pending.get(path) ?? Promise.resolve()).catch(() => undefined).then(operation)
+    ConfigStore.pending.set(path, next)
+    const release = (): void => { if (ConfigStore.pending.get(path) === next) ConfigStore.pending.delete(path) }
+    void next.then(release, release)
+    return next
+  }
+
+  private async readUnlocked(path: string): Promise<AppConfig> {
     try {
-      const raw = await readFile(this.configPath, 'utf8')
+      const raw = await readFile(path, 'utf8')
       const value = JSON.parse(raw) as Partial<AppConfig>
       const ai = normalizeAIConfig(value.ai)
       const memory = normalizeMemorySettings(value.memory)
@@ -257,24 +277,30 @@ export class ConfigStore {
           syncItems: value.zotero?.syncItems
         }
       }
-      if (ai.migrated || memory.migrated || memoryIdentity.migrated) await this.write(config)
+      if (ai.migrated || memory.migrated || memoryIdentity.migrated) await this.write(config, path)
       return config
     } catch (error) {
       if (isMissingFile(error)) {
         const config = createDefaultAppConfig()
-        await this.write(config)
+        await this.write(config, path)
         return config
       }
       throw new Error('Knowex settings could not be read.', { cause: error })
     }
   }
 
-  private async write(config: AppConfig): Promise<void> {
-    await mkdir(dirname(this.configPath), { recursive: true })
-    const temporaryPath = `${this.configPath}.tmp`
+  private async write(config: AppConfig, path: string): Promise<void> {
+    await mkdir(dirname(path), { recursive: true })
+    const temporaryPath = `${path}.tmp`
     await writeFile(temporaryPath, `${JSON.stringify(config, null, 2)}\n`, 'utf8')
-    await rename(temporaryPath, this.configPath)
+    await rename(temporaryPath, path)
   }
+}
+
+function withoutExtractionConnection(settings: MemorySettings, connectionId: string): MemorySettings {
+  return settings.extractionConnectionId === connectionId
+    ? { ...settings, extractionConnectionId: undefined, backgroundExtraction: { ...settings.backgroundExtraction, paused: true } }
+    : settings
 }
 
 function createDefaultAppConfig(): AppConfig {

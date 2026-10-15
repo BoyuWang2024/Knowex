@@ -50,142 +50,142 @@ export class AIConnectionService {
   }
 
   async saveLegacyOpenAISettings(input: SaveAISettingsInput): Promise<AISettingsPublic> {
-    const ai = await this.config.getAIConfig()
-    const now = new Date().toISOString()
-    const active = this.selectActiveConnection(ai)
-    const connection: StoredAIConnection = {
-      id: active?.id ?? 'legacy-openai',
-      name: active?.name ?? 'OpenAI',
-      provider: 'openai',
-      transport: 'openai-responses',
-      baseUrl: input.baseUrl.replace(/\/$/, ''),
-      endpointMode: 'full-endpoint',
-      model: input.model.trim(),
-      capabilities: active?.capabilities ?? OPENAI_RESPONSES_CAPABILITIES,
-      lastTest: active?.lastTest,
-      timeoutMs: active?.timeoutMs ?? 90_000,
-      createdAt: active?.createdAt ?? now,
-      updatedAt: now
-    }
+    await this.config.updateAIConfig(ai => {
+      const now = new Date().toISOString()
+      const active = this.selectActiveConnection(ai)
+      const connection: StoredAIConnection = {
+        id: active?.id ?? 'legacy-openai',
+        name: active?.name ?? 'OpenAI',
+        provider: 'openai',
+        transport: 'openai-responses',
+        baseUrl: input.baseUrl.replace(/\/$/, ''),
+        endpointMode: 'full-endpoint',
+        model: input.model.trim(),
+        capabilities: active?.capabilities ?? OPENAI_RESPONSES_CAPABILITIES,
+        lastTest: active?.lastTest,
+        timeoutMs: active?.timeoutMs ?? 90_000,
+        createdAt: active?.createdAt ?? now,
+        updatedAt: now
+      }
 
-    if (input.apiKey?.trim() && !this.credentials.isEncryptionAvailable()) {
-      throw new Error('The operating system credential encryption service is unavailable.')
-    }
-    assertCloudEndpointPolicy(connection)
-    const fingerprint = buildCredentialDestinationFingerprint(connection)
-    const encryptedKey = input.apiKey?.trim() ? this.credentials.encryptAIKey(input.apiKey) : undefined
+      if (input.apiKey?.trim() && !this.credentials.isEncryptionAvailable()) {
+        throw new Error('The operating system credential encryption service is unavailable.')
+      }
+      assertCloudEndpointPolicy(connection)
+      const fingerprint = buildCredentialDestinationFingerprint(connection)
+      const encryptedKey = input.apiKey?.trim() ? this.credentials.encryptAIKey(input.apiKey) : undefined
 
-    ai.connections = upsertConnection(ai.connections, connection)
-    ai.activeConnectionId = connection.id
-    if (encryptedKey) {
-      ai.encryptedSecrets[connection.id] = encryptedKey
-      ai.credentialFingerprints = { ...ai.credentialFingerprints, [connection.id]: fingerprint! }
-    } else if (ai.encryptedSecrets[connection.id]) {
-      ai.credentialFingerprints = { ...ai.credentialFingerprints, [connection.id]: fingerprint! }
-    }
-    await this.config.saveAIConfig(ai)
+      ai.connections = upsertConnection(ai.connections, connection)
+      ai.activeConnectionId = connection.id
+      if (encryptedKey) {
+        ai.encryptedSecrets[connection.id] = encryptedKey
+        ai.credentialFingerprints = { ...ai.credentialFingerprints, [connection.id]: fingerprint! }
+      } else if (ai.encryptedSecrets[connection.id]) {
+        ai.credentialFingerprints = { ...ai.credentialFingerprints, [connection.id]: fingerprint! }
+      }
+    })
     return this.getSettings()
   }
 
   async saveConnection(input: SaveAIConnectionInput): Promise<AISettingsPublic> {
     if (isLocalConnectionInput(input)) return this.saveLocalConnection(input)
     this.assertCloudConnection(input.provider, input.transport)
-    const ai = await this.config.getAIConfig()
-    const existing = input.id ? ai.connections.find((connection) => connection.id === input.id) : undefined
-    const now = new Date().toISOString()
-    const id = existing?.id ?? input.id ?? randomUUID()
-    const baseUrl = input.baseUrl ?? existing?.baseUrl
-    const model = input.model ?? existing?.model
-    if (!baseUrl) throw new AIError('INVALID_RESPONSE', 'Cloud AI connections require a Base URL.')
-    if (!model?.trim()) throw new AIError('MISSING_MODEL', 'Choose a model before saving this connection.')
-    const trimmedApiKey = input.apiKey?.trim()
-    if (trimmedApiKey && !this.credentials.isEncryptionAvailable()) throw new Error('The operating system credential encryption service is unavailable.')
+    await this.config.updateAIConfig(ai => {
+      const existing = input.id ? ai.connections.find((connection) => connection.id === input.id) : undefined
+      const now = new Date().toISOString()
+      const id = existing?.id ?? input.id ?? randomUUID()
+      const baseUrl = input.baseUrl ?? existing?.baseUrl
+      const model = input.model ?? existing?.model
+      if (!baseUrl) throw new AIError('INVALID_RESPONSE', 'Cloud AI connections require a Base URL.')
+      if (!model?.trim()) throw new AIError('MISSING_MODEL', 'Choose a model before saving this connection.')
+      const trimmedApiKey = input.apiKey?.trim()
+      if (trimmedApiKey && !this.credentials.isEncryptionAvailable()) throw new Error('The operating system credential encryption service is unavailable.')
 
-    const preset = CLOUD_PROVIDER_PRESETS.find((item) => item.provider === input.provider)
-    const secretRevision = input.apiKey?.trim() || input.clearApiKey ? (existing?.secretRevision ?? 0) + 1 : existing?.secretRevision
-    const candidate: StoredAIConnection = {
-      id,
-      name: input.name,
-      provider: input.provider,
-      transport: input.transport,
-      baseUrl: baseUrl.replace(/\/$/, ''),
-      endpointMode: input.endpointMode ?? existing?.endpointMode ?? 'base-url',
-      providerRegion: input.providerRegion ?? existing?.providerRegion,
-      modelDiscovery: input.modelDiscovery ?? existing?.modelDiscovery ?? (input.provider === 'custom' ? 'unsupported' : undefined),
-      modelListEndpoint: input.modelListEndpoint ?? existing?.modelListEndpoint,
-      model: model.trim(),
-      secretRevision,
-      capabilities: input.capabilities ?? existing?.capabilities ?? preset?.defaultCapabilities ?? { text: true, vision: false, streaming: false },
-      timeoutMs: normalizeConnectionTimeoutMs(existing?.timeoutMs ?? 90_000),
-      createdAt: existing?.createdAt ?? now,
-      updatedAt: now
-    }
-    assertCloudEndpointPolicy(candidate)
-    const nextCredentialFingerprint = buildCredentialDestinationFingerprint(candidate)
-    const savedCredentialFingerprint = existing ? ai.credentialFingerprints?.[existing.id] ?? buildCredentialDestinationFingerprint(existing) : undefined
-    const canKeepSecret = Boolean(existing && destinationsMatch(nextCredentialFingerprint, savedCredentialFingerprint))
-    if (!existing && !trimmedApiKey) {
-      throw new AIError('MISSING_API_KEY', 'Enter an API key before saving a new cloud AI connection.', { retryable: false })
-    }
-    if (existing && !trimmedApiKey && !input.clearApiKey && !canKeepSecret) {
-      throw new AIError('MISSING_API_KEY', 'The API service address or protocol changed. Re-enter the API key to avoid sending an old key to the wrong service.', {
-        retryable: false,
-        suggestedAction: 'Enter the API key again, then save the connection.'
-      })
-    }
-    const nextFingerprint = connectionConfigurationFingerprint(candidate)
-    const existingFingerprint = existing ? connectionConfigurationFingerprint(existing) : undefined
-    const canKeepPreviousState = Boolean(existing && nextFingerprint === existingFingerprint)
-    const connection: StoredAIConnection = {
-      ...candidate,
-      lastTest: canKeepPreviousState ? existing?.lastTest : undefined,
-      verification: input.verification ?? (canKeepPreviousState ? existing?.verification : undefined),
-      verificationFingerprint: input.verification ? nextFingerprint : (canKeepPreviousState ? existing?.verificationFingerprint : undefined)
-    }
-    const encryptedKey = trimmedApiKey ? this.credentials.encryptAIKey(trimmedApiKey) : undefined
-    ai.connections = upsertConnection(ai.connections, connection)
-    ai.activeConnectionId = ai.activeConnectionId ?? connection.id
-    if (encryptedKey) {
-      ai.encryptedSecrets[connection.id] = encryptedKey
-      ai.credentialFingerprints = { ...ai.credentialFingerprints, [connection.id]: nextCredentialFingerprint! }
-    } else if (input.clearApiKey) {
-      delete ai.encryptedSecrets[connection.id]
-      const fingerprints = { ...ai.credentialFingerprints }
-      delete fingerprints[connection.id]
-      ai.credentialFingerprints = fingerprints
-    } else if (canKeepSecret && nextCredentialFingerprint) {
-      ai.credentialFingerprints = { ...ai.credentialFingerprints, [connection.id]: nextCredentialFingerprint }
-    }
-    await this.config.saveAIConfig(ai)
+      const preset = CLOUD_PROVIDER_PRESETS.find((item) => item.provider === input.provider)
+      const secretRevision = input.apiKey?.trim() || input.clearApiKey ? (existing?.secretRevision ?? 0) + 1 : existing?.secretRevision
+      const candidate: StoredAIConnection = {
+        id,
+        name: input.name,
+        provider: input.provider,
+        transport: input.transport,
+        baseUrl: baseUrl.replace(/\/$/, ''),
+        endpointMode: input.endpointMode ?? existing?.endpointMode ?? 'base-url',
+        providerRegion: input.providerRegion ?? existing?.providerRegion,
+        modelDiscovery: input.modelDiscovery ?? existing?.modelDiscovery ?? (input.provider === 'custom' ? 'unsupported' : undefined),
+        modelListEndpoint: input.modelListEndpoint ?? existing?.modelListEndpoint,
+        model: model.trim(),
+        secretRevision,
+        capabilities: input.capabilities ?? existing?.capabilities ?? preset?.defaultCapabilities ?? { text: true, vision: false, streaming: false },
+        timeoutMs: normalizeConnectionTimeoutMs(existing?.timeoutMs ?? 90_000),
+        createdAt: existing?.createdAt ?? now,
+        updatedAt: now
+      }
+      assertCloudEndpointPolicy(candidate)
+      const nextCredentialFingerprint = buildCredentialDestinationFingerprint(candidate)
+      const savedCredentialFingerprint = existing ? ai.credentialFingerprints?.[existing.id] ?? buildCredentialDestinationFingerprint(existing) : undefined
+      const canKeepSecret = Boolean(existing && destinationsMatch(nextCredentialFingerprint, savedCredentialFingerprint))
+      if (!existing && !trimmedApiKey) {
+        throw new AIError('MISSING_API_KEY', 'Enter an API key before saving a new cloud AI connection.', { retryable: false })
+      }
+      if (existing && !trimmedApiKey && !input.clearApiKey && !canKeepSecret) {
+        throw new AIError('MISSING_API_KEY', 'The API service address or protocol changed. Re-enter the API key to avoid sending an old key to the wrong service.', {
+          retryable: false,
+          suggestedAction: 'Enter the API key again, then save the connection.'
+        })
+      }
+      const nextFingerprint = connectionConfigurationFingerprint(candidate)
+      const existingFingerprint = existing ? connectionConfigurationFingerprint(existing) : undefined
+      const canKeepPreviousState = Boolean(existing && nextFingerprint === existingFingerprint)
+      const connection: StoredAIConnection = {
+        ...candidate,
+        lastTest: canKeepPreviousState ? existing?.lastTest : undefined,
+        verification: input.verification ?? (canKeepPreviousState ? existing?.verification : undefined),
+        verificationFingerprint: input.verification ? nextFingerprint : (canKeepPreviousState ? existing?.verificationFingerprint : undefined)
+      }
+      const encryptedKey = trimmedApiKey ? this.credentials.encryptAIKey(trimmedApiKey) : undefined
+      ai.connections = upsertConnection(ai.connections, connection)
+      ai.activeConnectionId = ai.activeConnectionId ?? connection.id
+      if (encryptedKey) {
+        ai.encryptedSecrets[connection.id] = encryptedKey
+        ai.credentialFingerprints = { ...ai.credentialFingerprints, [connection.id]: nextCredentialFingerprint! }
+      } else if (input.clearApiKey) {
+        delete ai.encryptedSecrets[connection.id]
+        const fingerprints = { ...ai.credentialFingerprints }
+        delete fingerprints[connection.id]
+        ai.credentialFingerprints = fingerprints
+      } else if (canKeepSecret && nextCredentialFingerprint) {
+        ai.credentialFingerprints = { ...ai.credentialFingerprints, [connection.id]: nextCredentialFingerprint }
+      }
+    })
     return this.getSettings()
   }
 
   async setActiveConnection(connectionId: string): Promise<AISettingsPublic> {
-    const ai = await this.config.getAIConfig()
-    const connection = ai.connections.find((item) => item.id === connectionId)
-    if (!connection) {
-      throw new AIError('CONNECTION_NOT_FOUND', 'The selected AI connection does not exist.')
-    }
-    if (!isLocalTransport(connection.transport) && !(await this.credentials.hasAIKey(connection.id))) {
-      throw new AIError('MISSING_API_KEY', 'This cloud AI connection has no saved API key. Fill the key before setting it as current.', {
-        retryable: false,
-        suggestedAction: 'Edit the connection, enter an API key, then test it.'
-      })
-    }
-    ai.activeConnectionId = connectionId
-    await this.config.saveAIConfig(ai)
+    await this.config.updateAIConfig(ai => {
+      const connection = ai.connections.find((item) => item.id === connectionId)
+      if (!connection) {
+        throw new AIError('CONNECTION_NOT_FOUND', 'The selected AI connection does not exist.')
+      }
+      if (!isLocalTransport(connection.transport) && !ai.encryptedSecrets[connection.id]) {
+        throw new AIError('MISSING_API_KEY', 'This cloud AI connection has no saved API key. Fill the key before setting it as current.', {
+          retryable: false,
+          suggestedAction: 'Edit the connection, enter an API key, then test it.'
+        })
+      }
+      ai.activeConnectionId = connectionId
+    })
     return this.getSettings()
   }
 
   async deleteConnection(connectionId: string): Promise<AISettingsPublic> {
-    const ai = await this.config.getAIConfig()
-    ai.connections = ai.connections.filter((connection) => connection.id !== connectionId)
-    delete ai.encryptedSecrets[connectionId]
-    const fingerprints = { ...ai.credentialFingerprints }
-    delete fingerprints[connectionId]
-    ai.credentialFingerprints = fingerprints
-    if (ai.activeConnectionId === connectionId) ai.activeConnectionId = ai.connections[0]?.id
-    await this.config.saveAIConfig(ai)
+    await this.config.updateAIConfig(ai => {
+      ai.connections = ai.connections.filter((connection) => connection.id !== connectionId)
+      delete ai.encryptedSecrets[connectionId]
+      const fingerprints = { ...ai.credentialFingerprints }
+      delete fingerprints[connectionId]
+      ai.credentialFingerprints = fingerprints
+      if (ai.activeConnectionId === connectionId) ai.activeConnectionId = ai.connections[0]?.id
+    })
     return this.getSettings()
   }
 
@@ -235,9 +235,10 @@ export class AIConnectionService {
     }
 
     if (existing) {
-      const latest = await this.config.getAIConfig()
-      latest.connections = latest.connections.map((item) => item.id === existing.id ? { ...item, lastTest: result, updatedAt: new Date().toISOString() } : item)
-      await this.config.saveAIConfig(latest)
+      await this.config.updateAIConfig(latest => {
+        latest.connections = latest.connections.map((item) => item.id === existing.id && unchangedTestConfiguration(item, existing, connection)
+          ? { ...item, lastTest: result, updatedAt: new Date().toISOString() } : item)
+      })
     }
     return result
   }
@@ -354,33 +355,33 @@ export class AIConnectionService {
     this.assertLocalConnection(input.provider, input.transport)
     const invalidStatus = await validateExecutablePath(input.executablePath)
     if (invalidStatus) throw new AIError(invalidStatus === 'invalid-path' ? 'LOCAL_TOOL_INVALID_PATH' : 'UNSAFE_EXECUTABLE_PATH', 'Choose a valid local AI tool executable.')
-    const ai = await this.config.getAIConfig()
-    const existing = input.id ? ai.connections.find((connection) => connection.id === input.id) : undefined
-    const now = new Date().toISOString()
-    const preset = AI_PROVIDER_PRESETS.find((item) => item.provider === input.provider)
-    const connection: StoredAIConnection = {
-      id: existing?.id ?? input.id ?? randomUUID(),
-      name: input.name.trim(),
-      provider: input.provider,
-      transport: input.transport,
-      executablePath: input.executablePath.trim(),
-      model: input.model?.trim() || undefined,
-      capabilities: input.capabilities ?? existing?.capabilities ?? preset?.defaultCapabilities ?? { text: true, vision: false, streaming: false },
-      localToolStatus: 'unknown',
-      localToolVersion: existing?.localToolVersion,
-      lastTest: existing?.lastTest,
-      verification: input.verification ?? existing?.verification,
-      timeoutMs: normalizeConnectionTimeoutMs(existing?.timeoutMs ?? 90_000),
-      createdAt: existing?.createdAt ?? now,
-      updatedAt: now
-    }
-    ai.connections = upsertConnection(ai.connections, connection)
-    ai.activeConnectionId = ai.activeConnectionId ?? connection.id
-    delete ai.encryptedSecrets[connection.id]
-    const fingerprints = { ...ai.credentialFingerprints }
-    delete fingerprints[connection.id]
-    ai.credentialFingerprints = fingerprints
-    await this.config.saveAIConfig(ai)
+    await this.config.updateAIConfig(ai => {
+      const existing = input.id ? ai.connections.find((connection) => connection.id === input.id) : undefined
+      const now = new Date().toISOString()
+      const preset = AI_PROVIDER_PRESETS.find((item) => item.provider === input.provider)
+      const connection: StoredAIConnection = {
+        id: existing?.id ?? input.id ?? randomUUID(),
+        name: input.name.trim(),
+        provider: input.provider,
+        transport: input.transport,
+        executablePath: input.executablePath.trim(),
+        model: input.model?.trim() || undefined,
+        capabilities: input.capabilities ?? existing?.capabilities ?? preset?.defaultCapabilities ?? { text: true, vision: false, streaming: false },
+        localToolStatus: 'unknown',
+        localToolVersion: existing?.localToolVersion,
+        lastTest: existing?.lastTest,
+        verification: input.verification ?? existing?.verification,
+        timeoutMs: normalizeConnectionTimeoutMs(existing?.timeoutMs ?? 90_000),
+        createdAt: existing?.createdAt ?? now,
+        updatedAt: now
+      }
+      ai.connections = upsertConnection(ai.connections, connection)
+      ai.activeConnectionId = ai.activeConnectionId ?? connection.id
+      delete ai.encryptedSecrets[connection.id]
+      const fingerprints = { ...ai.credentialFingerprints }
+      delete fingerprints[connection.id]
+      ai.credentialFingerprints = fingerprints
+    })
     return this.getSettings()
   }
 
@@ -437,14 +438,14 @@ export class AIConnectionService {
       }, connection)
     }
     if (existing) {
-      const latest = await this.config.getAIConfig()
-      latest.connections = latest.connections.map((item) => item.id === existing.id ? {
-        ...item,
-        localToolStatus: result.success ? 'available' : localStatusFromErrorCode(result.errorCode),
-        lastTest: result,
-        updatedAt: new Date().toISOString()
-      } : item)
-      await this.config.saveAIConfig(latest)
+      await this.config.updateAIConfig(latest => {
+        latest.connections = latest.connections.map((item) => item.id === existing.id && unchangedTestConfiguration(item, existing, connection) ? {
+          ...item,
+          localToolStatus: result.success ? 'available' : localStatusFromErrorCode(result.errorCode),
+          lastTest: result,
+          updatedAt: new Date().toISOString()
+        } : item)
+      })
     }
     return result
   }
@@ -593,6 +594,12 @@ function connectionConfigurationFingerprint(connection: StoredAIConnection): str
     capabilities: connection.capabilities,
     secretRevision: connection.secretRevision ?? 0
   })
+}
+
+function unchangedTestConfiguration(current: StoredAIConnection, original: StoredAIConnection, tested: StoredAIConnection): boolean {
+  const fingerprint = connectionConfigurationFingerprint(original)
+  return connectionConfigurationFingerprint(current) === fingerprint
+    && connectionConfigurationFingerprint({ ...tested, secretRevision: original.secretRevision }) === fingerprint
 }
 
 function isLocalConnectionInput(input: SaveAIConnectionInput | TestAIConnectionInput): input is Extract<SaveAIConnectionInput, { provider: 'codex' | 'claude-code' }> {

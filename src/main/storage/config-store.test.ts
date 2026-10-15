@@ -24,8 +24,77 @@ const { ConfigStore } = await import('./config-store')
 const { DEFAULT_APPEARANCE } = await import('../../shared/domain/appearance')
 const { CredentialStore } = await import('./credential-store')
 const { AIConnectionService } = await import('../ai/ai-connection-service')
+const { ProviderRegistry } = await import('../ai/provider-registry')
 
 const tempDirs: string[] = []
+
+describe('configuration transactions', () => {
+  it('preserves concurrent connections and encrypted key updates', async () => {
+    const { store } = await makeStore()
+    const credentials = new CredentialStore(store)
+    const service = new AIConnectionService(store, credentials)
+    await store.getAIConfig()
+    await Promise.all(['first', 'second'].map(id => service.saveConnection({ id, name: id, provider: 'custom', transport: 'openai-chat-completions', baseUrl: 'https://example.com/v1', model: 'fixture', apiKey: id + '-synthetic-key' })))
+    expect((await store.getAIConfig()).connections.map(item => item.id)).toEqual(expect.arrayContaining(['first', 'second']))
+    await Promise.all([credentials.saveAIKey('first', 'updated-first'), credentials.saveAIKey('second', 'updated-second')])
+    expect(await credentials.getAIKey('first')).toBe('updated-first')
+    expect(await credentials.getAIKey('second')).toBe('updated-second')
+  })
+
+  it('does not attach a delayed diagnostic to a changed connection', async () => {
+    const { store } = await makeStore()
+    let finish!: (value: { text: string }) => void
+    let started!: () => void
+    const ready = new Promise<void>(resolve => { started = resolve })
+    const registry = new ProviderRegistry()
+    registry.register({ transport: 'openai-chat-completions', ask: async () => { started(); return new Promise(resolve => { finish = resolve }) } })
+    const service = new AIConnectionService(store, new CredentialStore(store), registry)
+    const input = { id: 'delayed', name: 'Delayed', provider: 'custom' as const, transport: 'openai-chat-completions' as const, baseUrl: 'https://example.com/v1', model: 'before', apiKey: 'synthetic-key' }
+    await service.saveConnection(input)
+    const testing = service.testConnection(input)
+    await ready
+    await service.saveConnection({ ...input, model: 'after' })
+    finish({ text: 'OK' }); await testing
+    expect((await store.getAIConfig()).connections.find(item => item.id === input.id)).toMatchObject({ model: 'after', lastTest: undefined })
+  })
+
+  it('serializes first reads across store instances without changing Memory identity', async () => {
+    await makeStore()
+    const results = await Promise.allSettled(Array.from({ length: 12 }, () => new ConfigStore().getMemoryIdentity()))
+    expect(results.every(result => result.status === 'fulfilled')).toBe(true)
+    const values = results.flatMap(result => result.status === 'fulfilled' ? [result.value.brainId] : [])
+    expect(new Set(values).size).toBe(1)
+  })
+
+  it('keeps all settings when independent panes save concurrently', async () => {
+    const { store, configPath } = await makeStore()
+    const memory = await store.getMemorySettings()
+    const appSettings = await store.getAppSettings()
+    const ai = await store.getAIConfig()
+    ai.encryptedSecrets.fixture = 'keep-encrypted-fixture'
+    const results = await Promise.allSettled([
+      store.setWorkspacePath('D:\\Fixture'), new ConfigStore().setLanguage('en-US'),
+      store.saveMemorySettings({ ...memory, enabled: true }), store.saveAIConfig(ai),
+      store.saveAppSettings({ ...appSettings, cleanupTempOnExit: false }), store.completeOnboarding(),
+      store.saveZoteroSyncPreference({ attachmentKey: 'fixture', scope: 'item', options: { importAnnotations: false, exportKnowex: false } })
+    ])
+    expect(results.every(result => result.status === 'fulfilled')).toBe(true)
+    const saved = JSON.parse(await readFile(configPath, 'utf8'))
+    expect(saved).toMatchObject({ workspacePath: 'D:\\Fixture', language: 'en-US', memory: { enabled: true }, app: { cleanupTempOnExit: false }, onboardingCompleted: true, ai: { encryptedSecrets: { fixture: 'keep-encrypted-fixture' } }, zotero: { syncItems: { fixture: { importAnnotations: false } } } })
+  })
+
+  it('persists connection deletion and pauses its Memory extraction together', async () => {
+    const { store } = await makeStore()
+    const service = new AIConnectionService(store, new CredentialStore(store))
+    await service.saveConnection({ id: 'extractor', name: 'Extraction', provider: 'custom', transport: 'openai-chat-completions', baseUrl: 'https://example.com/v1', model: 'fixture', apiKey: 'synthetic-key' })
+    await store.saveMemorySettings({ ...await store.getMemorySettings(), enabled: true, extractionConnectionId: 'extractor', backgroundExtraction: { enabled: true, paused: false, annotations: true, savedConversations: true, zoteroImports: false } })
+    await service.deleteConnection('extractor')
+    const memory = await new ConfigStore().getMemorySettings()
+    expect(memory.extractionConnectionId).toBeUndefined()
+    expect(memory.backgroundExtraction).toMatchObject({ enabled: true, paused: true, annotations: true, savedConversations: true })
+    expect((await store.getAIConfig()).encryptedSecrets.extractor).toBeUndefined()
+  })
+})
 
 describe('appearance preference compatibility', () => {
   it('reads old settings, reopens saved appearance, and preserves credentials and unrelated preferences', async () => {

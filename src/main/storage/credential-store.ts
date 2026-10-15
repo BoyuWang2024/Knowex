@@ -1,3 +1,4 @@
+/** OS-encrypted AI secrets; updates share the configuration transaction queue. */
 import { safeStorage } from 'electron'
 import { ConfigStore } from './config-store'
 
@@ -17,9 +18,8 @@ export class CredentialStore {
     const trimmed = apiKey.trim()
     if (!trimmed) return
 
-    const ai = await this.config.getAIConfig()
-    ai.encryptedSecrets[connectionId] = this.encryptAIKey(trimmed)
-    await this.config.saveAIConfig(ai)
+    const encrypted = this.encryptAIKey(trimmed)
+    await this.config.updateAIConfig(ai => { ai.encryptedSecrets[connectionId] = encrypted })
   }
 
   encryptAIKey(apiKey: string): string {
@@ -44,13 +44,12 @@ export class CredentialStore {
   }
 
   async deleteAIKey(connectionId: string): Promise<void> {
-    const ai = await this.config.getAIConfig()
-    if (!(connectionId in ai.encryptedSecrets)) return
-    delete ai.encryptedSecrets[connectionId]
-    const fingerprints = { ...ai.credentialFingerprints }
-    delete fingerprints[connectionId]
-    ai.credentialFingerprints = fingerprints
-    await this.config.saveAIConfig(ai)
+    await this.config.updateAIConfig(ai => {
+      delete ai.encryptedSecrets[connectionId]
+      const fingerprints = { ...ai.credentialFingerprints }
+      delete fingerprints[connectionId]
+      ai.credentialFingerprints = fingerprints
+    })
   }
 }
 

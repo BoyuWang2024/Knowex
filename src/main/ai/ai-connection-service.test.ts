@@ -22,6 +22,9 @@ function makeConfig(initial?: Partial<StoredAIConfigV2>): { ai: StoredAIConfigV2
     }
   }
   const config = {
+    updateAIConfig: vi.fn(async (change: (ai: StoredAIConfigV2) => void) => {
+      const ai = await config.getAIConfig(); change(ai); await config.saveAIConfig(ai)
+    }),
     getAIConfig: vi.fn(async () => ({
       version: 2 as const,
       activeConnectionId: state.ai.activeConnectionId,

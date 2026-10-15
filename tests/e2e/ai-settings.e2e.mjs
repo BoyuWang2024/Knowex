@@ -2,6 +2,37 @@
  * fixture is saved as a path only; no CLI or external provider is invoked. */
 import { test, expect, finishOnboarding } from './fixtures.mjs'
 
+test('deleting the extraction connection refreshes Memory while retaining unsaved source choices', async ({ knowex }, testInfo) => {
+  const { page } = knowex
+  await finishOnboarding(page)
+  await page.evaluate(async () => {
+    await window.knowex.ai.saveConnection({ id: 'extraction-fixture', name: '提取服务测试', provider: 'custom', transport: 'openai-chat-completions', baseUrl: 'https://example.com/v1', model: 'fixture', apiKey: 'synthetic-key' })
+    const settings = await window.knowex.memory.getSettings()
+    await window.knowex.memory.saveSettings({ ...settings, enabled: true, extractionConnectionId: 'extraction-fixture', backgroundExtraction: { ...settings.backgroundExtraction, enabled: true, paused: false, annotations: true, savedConversations: true } })
+  })
+  await page.reload() // Hydrate the initial app state from this fixture's saved config.
+  await page.getByTitle('设置', { exact: true }).click()
+  const dialog = page.locator('.settings-dialog')
+  const memoryNav = dialog.locator('.settings-nav-item').filter({ has: page.locator('strong', { hasText: '记忆' }) })
+  await memoryNav.click()
+  const panel = page.locator('.memory-settings-panel')
+  await expect(panel.getByRole('combobox', { name: '提取服务', exact: true })).toHaveValue('extraction-fixture')
+  await panel.getByLabel('已完成聊天', { exact: true }).uncheck()
+  await dialog.locator('.settings-nav-item').filter({ has: page.locator('strong', { hasText: 'AI 连接' }) }).click()
+  await dialog.locator('.ai-connection-card').filter({ hasText: '提取服务测试' }).getByRole('button', { name: '删除', exact: true }).click()
+  await page.locator('.ai-nested-backdrop .delete-confirm').click()
+  await expect(dialog.locator('.ai-connection-card').filter({ hasText: '提取服务测试' })).toHaveCount(0)
+  await memoryNav.click()
+  await expect(panel.getByRole('combobox', { name: '提取服务', exact: true })).toHaveValue('')
+  await expect(panel.getByRole('button', { name: '继续提取', exact: true })).toBeVisible()
+  await expect(panel.getByLabel('已完成聊天', { exact: true })).not.toBeChecked()
+  const saved = await page.evaluate(() => window.knowex.memory.getSettings())
+  expect(saved.backgroundExtraction).toMatchObject({ paused: true, annotations: true, savedConversations: true })
+  expect(saved.extractionConnectionId).toBeUndefined()
+  await page.screenshot({ path: testInfo.outputPath('removed-extraction-provider.png') })
+  expect(knowex.errors).toEqual([])
+})
+
 test('Memory can be disabled from settings after its extraction connection is removed', async ({ knowex }) => {
   const { page } = knowex
   await finishOnboarding(page)

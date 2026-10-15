@@ -76,6 +76,9 @@ function makePromptBuilder(): PromptBuilder {
 function makeState(): { config: ConfigStore; credentials: CredentialStore } {
   const state: { ai: StoredAIConfigV2 } = { ai: { version: 2, connections: [], encryptedSecrets: {}, credentialFingerprints: {} } }
   const config = {
+    updateAIConfig: vi.fn(async (change: (ai: StoredAIConfigV2) => void) => {
+      const ai = await config.getAIConfig(); change(ai); await config.saveAIConfig(ai)
+    }),
     getAIConfig: vi.fn(async () => ({
       version: 2 as const,
       activeConnectionId: state.ai.activeConnectionId,
