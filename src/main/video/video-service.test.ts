@@ -69,6 +69,49 @@ async function registerCompleted(service: VideoService, requestId: string, input
 }
 
 describe('VideoService', () => {
+  it('merges concurrent knowledge edits instead of replacing unrelated fields with stale values', async () => {
+    const { service, repository, path } = makeService()
+    const video = await service.open({ url: 'dQw4w9WgXcQ' })
+    const { item } = await service.ask({ videoId: video.videoId, question: 'Synthetic question', timestampSeconds: 1, history: [] })
+    await Promise.all([
+      service.updateKnowledge({ id: item.id, important: true }),
+      service.updateKnowledge({ id: item.id, status: 'resolved' }),
+      service.updateKnowledge({ id: item.id, userUnderstanding: '  Preserve my independent explanation.  ' })
+    ])
+    expect(await repository.getVideoKnowledge(item.id)).toMatchObject({ important: true, status: 'resolved', userUnderstanding: 'Preserve my independent explanation.' })
+    expect(await readFile(join(path, 'notes', 'videos', `${video.videoId}.md`), 'utf8')).toContain('Preserve my independent explanation.')
+  })
+
+  it('rejects a knowledge edit if the workspace changes before its atomic commit', async () => {
+    const { service, repository, path, setWorkspace } = makeService()
+    const video = await service.open({ url: 'dQw4w9WgXcQ' })
+    const { item } = await service.ask({ videoId: video.videoId, question: 'Workspace A', timestampSeconds: 1, history: [] })
+    const other = join(path, 'other-workspace'); setWorkspace(other)
+    await service.open({ url: 'dQw4w9WgXcQ' })
+    await repository.addVideoKnowledge({ ...item, userUnderstanding: 'Workspace B content' })
+    setWorkspace(path)
+    const update = repository.updateVideoKnowledge.bind(repository)
+    vi.spyOn(repository, 'updateVideoKnowledge').mockImplementation(async (...args) => { setWorkspace(other); return update(...args) })
+    await expect(service.updateKnowledge({ id: item.id, userUnderstanding: 'Should stay in A' })).rejects.toThrow('workspace')
+    expect((await repository.getVideoKnowledge(item.id)).userUnderstanding).toBe('Workspace B content')
+    setWorkspace(path)
+    expect((await repository.getVideoKnowledge(item.id)).userUnderstanding).toBeUndefined()
+  })
+
+  it('finishes the Markdown projection in the original workspace if selection changes after commit', async () => {
+    const { service, repository, path, setWorkspace } = makeService()
+    const video = await service.open({ url: 'dQw4w9WgXcQ' })
+    const { item } = await service.ask({ videoId: video.videoId, question: 'Workspace A', timestampSeconds: 1, history: [] })
+    const other = join(path, 'other-workspace'); setWorkspace(other)
+    await service.open({ url: 'dQw4w9WgXcQ' })
+    setWorkspace(path)
+    const update = repository.updateVideoKnowledge.bind(repository)
+    vi.spyOn(repository, 'updateVideoKnowledge').mockImplementation(async (...args) => { const result = await update(...args); setWorkspace(other); return result })
+    await service.updateKnowledge({ id: item.id, userUnderstanding: 'Original workspace explanation' })
+    expect(await readFile(join(path, 'notes', 'videos', `${video.videoId}.md`), 'utf8')).toContain('Original workspace explanation')
+    expect(await readFile(join(other, 'notes', 'videos', `${video.videoId}.md`), 'utf8')).not.toContain('Original workspace explanation')
+  })
+
   it('rejects finalization before the host has received a successful terminal answer', async () => {
     const { service, repository } = makeService()
     await service.open({ url: 'dQw4w9WgXcQ' })

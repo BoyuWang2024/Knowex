@@ -256,12 +256,17 @@ export class WorkspaceRepository {
     return item
   }
 
-  async updateVideoKnowledge(item: VideoKnowledgeItem): Promise<void> {
+  /** Apply field edits against the latest record inside the workspace write
+   * queue. Callers pin their original workspace before doing asynchronous work. */
+  async updateVideoKnowledge(id: string, update: (current: Readonly<VideoKnowledgeItem>) => VideoKnowledgeItem, expectedWorkspacePath?: string): Promise<VideoKnowledgeItem> {
+    let updated!: VideoKnowledgeItem
     await this.mutate((index) => {
-      const position = index.videoKnowledgeItems.findIndex((entry) => entry.id === item.id)
+      const position = index.videoKnowledgeItems.findIndex((entry) => entry.id === id)
       if (position < 0) throw new Error('The selected video knowledge item no longer exists.')
-      index.videoKnowledgeItems[position] = item
-    })
+      updated = update(index.videoKnowledgeItems[position])
+      index.videoKnowledgeItems[position] = updated
+    }, expectedWorkspacePath)
+    return updated
   }
 
   async upsertTranscriptSegments(videoId: string, segments: TranscriptSegment[]): Promise<void> {

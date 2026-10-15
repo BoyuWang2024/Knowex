@@ -250,16 +250,17 @@ export class VideoService {
   }
 
   async updateKnowledge(input: UpdateVideoKnowledgeInput): Promise<VideoKnowledgeItem> {
-    const current = await this.repository.getVideoKnowledge(input.id)
-    const updated: VideoKnowledgeItem = {
+    const workspacePath = await this.repository.ensureWorkspace()
+    const updated = await this.repository.updateVideoKnowledge(input.id, current => ({
       ...current,
       userUnderstanding: input.userUnderstanding?.trim() ?? current.userUnderstanding,
       status: input.status ?? current.status,
       important: input.important ?? current.important,
       updatedAt: new Date().toISOString()
-    }
-    await this.repository.updateVideoKnowledge(updated)
-    await this.syncVideoNote(updated.videoId)
+    }), workspacePath)
+    // Once committed, finish this record's projection at its original root even
+    // if the user selects another workspace while the Markdown lock is pending.
+    await this.syncVideoNote(updated.videoId, workspacePath)
     return updated
   }
 
