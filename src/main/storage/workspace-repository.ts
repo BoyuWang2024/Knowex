@@ -1,6 +1,6 @@
 /** Workspace repository owns index migration and atomic writes while preserving document, annotation, Memory, and Video records. */
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { isWorkspaceId } from '../../shared/domain/memory'
 import type { DocumentRecord, RegionRecord, TranscriptSegment, TrashedRegionRecord, VideoKnowledgeItem, VideoRecord, WorkspaceIdentity, WorkspaceIndex, WorkspaceIndexV1 } from '../../shared/domain/models'
 import { ConfigStore } from './config-store'
@@ -18,12 +18,16 @@ const EMPTY_INDEX = (): WorkspaceIndex => ({
 })
 
 export class WorkspaceRepository {
-  private writeQueue: Promise<unknown> = Promise.resolve()
+  private static readonly pending = new Map<string, Promise<unknown>>()
 
   constructor(private readonly config: ConfigStore) {}
 
   async ensureWorkspace(pinnedPath?: string): Promise<string> {
     const workspacePath = pinnedPath ?? await this.requirePath()
+    return this.enqueue(workspacePath, () => this.ensureWorkspaceUnlocked(workspacePath))
+  }
+
+  private async ensureWorkspaceUnlocked(workspacePath: string): Promise<string> {
     await Promise.all([
       mkdir(join(workspacePath, '.knowex', 'imports'), { recursive: true }),
       mkdir(join(workspacePath, '.knowex', 'tmp'), { recursive: true }),
@@ -43,7 +47,12 @@ export class WorkspaceRepository {
   }
 
   async readIndex(pinnedPath?: string): Promise<WorkspaceIndex> {
-    const workspacePath = await this.ensureWorkspace(pinnedPath)
+    const workspacePath = pinnedPath ?? await this.requirePath()
+    return this.enqueue(workspacePath, () => this.readIndexUnlocked(workspacePath))
+  }
+
+  private async readIndexUnlocked(workspacePath: string): Promise<WorkspaceIndex> {
+    await this.ensureWorkspaceUnlocked(workspacePath)
     try {
       const parsed = JSON.parse(await readFile(this.indexPath(workspacePath), 'utf8')) as WorkspaceIndex | WorkspaceIndexV1 | Record<string, unknown>
       if (parsed.version === 1) {
@@ -63,14 +72,14 @@ export class WorkspaceRepository {
 
   async getWorkspaceIdentity(): Promise<WorkspaceIdentity> {
     const workspacePath = await this.ensureWorkspace()
-    const index = await this.readIndex()
+    const index = await this.readIndex(workspacePath)
     return { workspacePath, workspaceId: index.workspaceId }
   }
 
   async listDocuments(): Promise<DocumentRecord[]> {
     const workspacePath = await this.config.getWorkspacePath()
     if (!workspacePath) return []
-    return (await this.readIndex()).documents.sort((a, b) => b.openedAt.localeCompare(a.openedAt))
+    return (await this.readIndex(workspacePath)).documents.sort((a, b) => b.openedAt.localeCompare(a.openedAt))
   }
 
   async upsertDocument(document: DocumentRecord): Promise<void> {
@@ -258,14 +267,22 @@ export class WorkspaceRepository {
     // switch must never mix one workspace's index with another one's file path.
     const workspacePath = await this.requirePath()
     if (expectedWorkspacePath && workspacePath !== expectedWorkspacePath) throw new Error('The workspace changed while the request was running. Reopen the original workspace and retry.')
-    const task = this.writeQueue.then(async () => {
-      const index = await this.readIndex(workspacePath)
+    await this.enqueue(workspacePath, async () => {
+      const index = await this.readIndexUnlocked(workspacePath)
       operation(index)
       index.updatedAt = new Date().toISOString()
       await this.writeIndex(workspacePath, index)
     })
-    this.writeQueue = task.catch(() => undefined)
-    await task
+  }
+
+  private enqueue<T>(workspacePath: string, operation: () => Promise<T>): Promise<T> {
+    const normalized = resolve(workspacePath)
+    const key = process.platform === 'win32' ? normalized.toLowerCase() : normalized
+    const next = (WorkspaceRepository.pending.get(key) ?? Promise.resolve()).catch(() => undefined).then(operation)
+    WorkspaceRepository.pending.set(key, next)
+    const release = (): void => { if (WorkspaceRepository.pending.get(key) === next) WorkspaceRepository.pending.delete(key) }
+    void next.then(release, release)
+    return next
   }
 
   private async requirePath(): Promise<string> {

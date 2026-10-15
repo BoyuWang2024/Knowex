@@ -334,6 +334,8 @@ Workspace/
 - `.knowex/imports/`：从 Zotero 导入的 PDF 副本，以及演示文稿的转换结果；
 - `.knowex/tmp/`：截图等临时文件的原子写入暂存区。
 
+同一工作区的初始化、旧索引迁移与文档/批注/视频读写共用文件队列。并发打开或保存时保持一个稳定工作区身份，排队操作继续写回其开始时的工作区。
+
 Exa Key 不保存在工作区中。它使用 `safeStorage` 加密后单独写入 Electron 应用配置目录下的 `exa.json`。
 
 Memory 的全局 `brainId`、设置和派生 PGLite 索引保存在 Electron 应用配置目录下。PGLite 数据库不是可迁移事实来源，删除后应能从 Markdown facts 重建。

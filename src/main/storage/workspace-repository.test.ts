@@ -52,24 +52,41 @@ afterEach(async () => {
 })
 
 describe('workspace lifecycle', () => {
+  it('initializes one workspace identity under concurrent service reads', async () => {
+    const path = join(tmpdir(), `knowex-workspace-${crypto.randomUUID()}`); workspaces.push(path)
+    const config = { getWorkspacePath: async () => path } as unknown as ConfigStore
+    const outcomes = await Promise.allSettled(Array.from({ length: 12 }, () => new WorkspaceRepository(config).getWorkspaceIdentity()))
+    expect(outcomes.every(result => result.status === 'fulfilled')).toBe(true)
+    const identities = outcomes.flatMap(result => result.status === 'fulfilled' ? [result.value.workspaceId] : [])
+    expect(new Set(identities).size).toBe(1)
+  })
+
+  it('serializes migration and independent document writes across repositories', async () => {
+    const { path } = await makeRepositoryWithIndex({ version: 1, documents: [], regions: [], updatedAt: '2026-01-01' })
+    const config = { getWorkspacePath: async () => path } as unknown as ConfigStore
+    const outcomes = await Promise.allSettled(Array.from({ length: 8 }, (_, i) => new WorkspaceRepository(config).upsertDocument({ id: `doc-${i}`, title: `Document ${i}`, kind: 'pdf', source: 'local', sourceName: `${i}.pdf`, openedAt: '2026-01-01T00:00:00Z' })))
+    expect(outcomes.every(result => result.status === 'fulfilled')).toBe(true)
+    expect((await new WorkspaceRepository(config).listDocuments()).map(document => document.id).sort()).toEqual(Array.from({ length: 8 }, (_, i) => `doc-${i}`))
+  })
+
   it('keeps queued mutations bound to the workspace selected when each action started', async () => {
     const root = join(tmpdir(), `knowex-workspace-${crypto.randomUUID()}`); workspaces.push(root)
     const a = join(root, 'a'); const b = join(root, 'b'); let selected = a
     const repository = new WorkspaceRepository({ getWorkspacePath: async () => selected } as unknown as ConfigStore)
     await repository.ensureWorkspace(a); await repository.ensureWorkspace(b)
     const read = repository.readIndex.bind(repository)
+    const persistence = repository as unknown as { writeIndex(path: string, index: unknown): Promise<void> }
+    const write = persistence.writeIndex.bind(repository)
     let release!: () => void
     const gate = new Promise<void>(resolve => { release = resolve })
-    const spy = vi.spyOn(repository, 'readIndex').mockImplementationOnce(async pin => { await gate; return read(pin) })
-    const first = repository.saveVideoConversation('missing-video', [])
-    // Observe the expected validation error immediately while the queue is blocked.
-    const firstOutcome = expect(first).rejects.toThrow('Video no longer exists')
+    const spy = vi.spyOn(persistence, 'writeIndex').mockImplementationOnce(async (pin, index) => { await gate; return write(pin, index) })
+    const first = repository.upsertDocument({ id: 'first', title: 'First', kind: 'pdf', source: 'local', sourceName: 'first.pdf', openedAt: '2026-01-01T00:00:00Z' })
     await vi.waitFor(() => expect(spy).toHaveBeenCalled())
     const stamp = new Date().toISOString()
     const record: VideoRecord = { id: 'v1', videoId: 'dQw4w9WgXcQ', platform: 'youtube', sourceUrl: 'https://youtu.be/dQw4w9WgXcQ', canonicalUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', lastPositionSeconds: 0, createdAt: stamp, openedAt: stamp }
     const second = repository.upsertVideo(record)
     await new Promise(resolve => setImmediate(resolve)); selected = b; release()
-    await firstOutcome; await second
+    await first; await second
     expect((await read(a)).videos).toHaveLength(1); expect((await read(b)).videos).toEqual([])
   })
   it('returns empty document and video libraries before the first workspace is selected', async () => {
