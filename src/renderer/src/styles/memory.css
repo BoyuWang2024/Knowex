@@ -38,6 +38,10 @@
 .memory-fact-form p { color: var(--muted); font-size: var(--text-control); }
 .memory-fact-form input, .memory-fact-form textarea { width: 100%; color: var(--ink); background: var(--surface); }
 .memory-panel { display: grid; gap: 10px; }
+.memory-backfill-counts { display: grid; gap: 6px; margin: 0; }
+.memory-backfill-counts > div { display: flex; flex-wrap: wrap; gap: 12px; padding: 8px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); }
+.memory-backfill-counts dd { margin: 0; }
+.memory-inline-actions button:disabled, .memory-activity-row button:disabled { opacity: .55; cursor: not-allowed; }
 .entity-list { display: grid; gap: 8px; }
 .entity-list button,
 .memory-activity-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; border: 1px solid var(--line); border-radius: 8px; padding: 8px; background: var(--surface); }

@@ -5,6 +5,27 @@ import type { MemoryJobRecord } from '../../shared/domain/memory'
 import { MemoryJobRunner, MemoryProviderUnavailableError } from './memory-job-runner'
 
 describe('MemoryJobRunner', () => {
+  it('suspends one batch even if its provider ignores abort, without stopping ordinary work', async () => {
+    const batch = { ...job('batch', 'batch-region'), batchId: 'batch-1' }
+    const store = fakeStore([batch, job('ordinary', 'other-region')])
+    const signals = new Map<string, AbortSignal>()
+    let finishOrdinary!: () => void
+    const runner = new MemoryJobRunner({ store, processor: { process: vi.fn((current, signal) => {
+      signals.set(current.id, signal)
+      return new Promise<void>(resolve => { if (current.id === 'ordinary') finishOrdinary = resolve })
+    }) } })
+    await runner.resume()
+    runner.suspendBatch('batch-1')
+    expect(signals.get('batch')!.aborted).toBe(true)
+    expect(signals.get('ordinary')!.aborted).toBe(false)
+    await vi.waitFor(() => expect(store.release).toHaveBeenCalledWith('batch', 'extraction_paused'))
+    expect(runner.activeCount()).toBe(1)
+    finishOrdinary()
+    await runner.dispose()
+    expect(store.complete).toHaveBeenCalledWith('ordinary')
+    expect(runner.activeCount()).toBe(0)
+  })
+
   it('coalesces simultaneous wake requests instead of overclaiming capacity', async () => {
     const store = fakeStore([])
     let releaseClaim!: (jobs: MemoryJobRecord[]) => void

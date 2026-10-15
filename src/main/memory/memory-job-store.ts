@@ -2,6 +2,7 @@
 import type { PGlite } from '@electric-sql/pglite'
 import type { MemoryExtractionSignalKind, MemoryJobRecord, MemoryJobState, MemorySignal } from '../../shared/domain/memory'
 import { acquireMemoryDatabase, type MemoryDatabaseLease } from './memory-database'
+import { MemoryBackfillQueue } from './memory-backfill-queue'
 
 export interface MemoryJobStoreOptions {
   dataDir: string
@@ -17,6 +18,7 @@ export interface EnqueueMemoryJobInput {
 }
 
 export class MemoryJobStore {
+  readonly backfill: MemoryBackfillQueue
   private db?: PGlite
   private lease?: Promise<MemoryDatabaseLease>
   private readonly now: () => string
@@ -25,6 +27,7 @@ export class MemoryJobStore {
   constructor(private readonly options: MemoryJobStoreOptions) {
     this.now = options.now ?? (() => new Date().toISOString())
     this.idFactory = options.idFactory ?? (() => `mjob_${crypto.randomUUID()}`)
+    this.backfill = new MemoryBackfillQueue(() => this.requireDb(), () => this.brainId(), this.now, this.idFactory)
   }
 
   async initialize(): Promise<void> {
@@ -60,6 +63,7 @@ export class MemoryJobStore {
       const candidates = await tx.query<JobRow>(`SELECT * FROM (
         SELECT *, row_number() OVER (PARTITION BY source_id, region_id ORDER BY updated_at, id) AS region_order
         FROM memory_jobs WHERE brain_id = $1 AND state = 'queued'
+          AND (batch_id IS NULL OR EXISTS (SELECT 1 FROM memory_backfills b WHERE b.brain_id = memory_jobs.brain_id AND b.id = memory_jobs.batch_id AND b.state = 'running'))
           AND NOT (region_id = ANY($2::text[])) AND ($3::text IS NULL OR source_id = $3)
       ) ranked WHERE region_order = 1 ORDER BY updated_at, id LIMIT $4`, [brainId, excludedRegionIds, sourceId ?? null, Math.max(0, limit)])
       const claimed: MemoryJobRecord[] = []
@@ -84,16 +88,15 @@ export class MemoryJobStore {
   }
 
   async retry(id: string, reasonCode: string): Promise<MemoryJobRecord | undefined> {
-    const job = await this.get(id)
-    if (!job) return undefined
-    return await this.transition(id, job.attempts >= 3 ? 'dead' : 'queued', reasonCode)
+    await (await this.requireDb()).query("UPDATE memory_jobs SET state = CASE WHEN attempts >= 3 THEN 'dead' ELSE 'queued' END, reason_code = $1, locked_at = NULL, updated_at = $2 WHERE brain_id = $3 AND id = $4 AND state = 'running'", [reasonCode, this.now(), await this.brainId(), id])
+    return this.get(id)
   }
 
   /** Explicit retries start a new bounded attempt budget. The conditional write
    * prevents double clicks from stealing a running lease or repeating success. */
   async retryManually(id: string): Promise<MemoryJobRecord | undefined> {
     const result = await (await this.requireDb()).query<JobRow>(`UPDATE memory_jobs
-      SET state = 'queued', reason_code = 'manual_retry', attempts = 0, locked_at = NULL, updated_at = $1
+      SET state = 'queued', reason_code = 'manual_retry', attempts = 0, locked_at = NULL, batch_id = NULL, updated_at = $1
       WHERE brain_id = $2 AND id = $3 AND state IN ('failed', 'blocked', 'dead', 'cancelled') RETURNING *`,
     [this.now(), await this.brainId(), id])
     return result.rows[0] ? rowToJob(result.rows[0]) : undefined
@@ -144,7 +147,7 @@ export class MemoryJobStore {
 
   private async transition(id: string, state: MemoryJobState, reasonCode?: string): Promise<MemoryJobRecord | undefined> {
     const brainId = await this.brainId()
-    await (await this.requireDb()).query('UPDATE memory_jobs SET state = $1, reason_code = $2, locked_at = NULL, updated_at = $3 WHERE brain_id = $4 AND id = $5', [state, reasonCode, this.now(), brainId, id])
+    await (await this.requireDb()).query("UPDATE memory_jobs SET state = $1, reason_code = $2, locked_at = NULL, updated_at = $3 WHERE brain_id = $4 AND id = $5 AND state IN ('queued','running','blocked')", [state, reasonCode, this.now(), brainId, id])
     return await this.get(id)
   }
 
@@ -165,6 +168,7 @@ export class MemoryJobStore {
 }
 
 interface JobRow {
+  batch_id: string | null
   id: string
   kind: string
   source_id: string
@@ -182,6 +186,7 @@ interface JobRow {
 
 function rowToJob(row: JobRow): MemoryJobRecord {
   return {
+    batchId: row.batch_id ?? undefined,
     id: row.id,
     kind: row.kind as MemoryExtractionSignalKind,
     sourceId: row.source_id,

@@ -18,6 +18,34 @@ afterEach(async () => {
 })
 
 describe('MemoryJobStore', () => {
+  it('persists batch controls, skips existing jobs and isolates ordinary jobs and other workspaces', async () => {
+    await withStore(async store => {
+      const existing = await store.enqueue({ signal: signal(), sourceId, promptVersion: 'extract-v1' })
+      const batch = await store.backfill.create({ id: 'batch-1', sourceId, skipped: 2, jobs: [
+        { signal: signal(), sourceId, promptVersion: 'extract-v1' },
+        { signal: { ...signal(), regionId: 'batch-note' }, sourceId, promptVersion: 'extract-v1' }
+      ] })
+      expect(batch).toMatchObject({ queued: 1, skipped: 3, state: 'running' })
+      await store.claim(2)
+      await store.backfill.control('batch-1', sourceId, 'paused')
+      const owned = (await store.list()).find(job => job.regionId === 'batch-note')!
+      expect(owned).toMatchObject({ state: 'paused', attempts: 0, batchId: 'batch-1' })
+      expect(await store.get(existing.id)).toMatchObject({ state: 'running', attempts: 1 })
+      await store.complete(owned.id)
+      await store.retry(owned.id, 'late_error')
+      expect(await store.get(owned.id)).toMatchObject({ state: 'paused', attempts: 0 })
+      await store.close()
+      expect(await store.backfill.status(sourceId)).toMatchObject({ id: 'batch-1', state: 'paused', queued: 1 })
+      await expect(store.backfill.control('batch-1', 'ws_other', 'cancelled')).rejects.toThrow()
+      await store.backfill.control('batch-1', sourceId, 'running')
+      expect(await store.claim(1, [], sourceId)).toMatchObject([{ id: owned.id }])
+      await store.backfill.control('batch-1', sourceId, 'cancelled')
+      await store.release(owned.id, 'late_abort')
+      expect(await store.get(owned.id)).toMatchObject({ state: 'cancelled' })
+      expect(await store.backfill.status(sourceId)).toMatchObject({ state: 'cancelled' })
+    })
+  }, 60_000)
+
   it('manual retry resets exhausted attempts without requeueing active or successful jobs', async () => {
     await withStore(async store => {
       const job = await store.enqueue({ signal: signal(), sourceId, promptVersion: 'extract-v1' })

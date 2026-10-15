@@ -44,6 +44,8 @@ export const IPC_CHANNELS = {
   memorySynthesize: 'memory:synthesize',
   memoryBackfillPreview: 'memory:backfill-preview',
   memoryBackfillStart: 'memory:backfill-start',
+  memoryBackfillStatus: 'memory:backfill-status',
+  memoryBackfillResume: 'memory:backfill-resume',
   memoryBackfillPause: 'memory:backfill-pause',
   memoryBackfillCancel: 'memory:backfill-cancel',
   memoryDiagnostics: 'memory:diagnostics',

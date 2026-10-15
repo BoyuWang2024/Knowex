@@ -1,8 +1,8 @@
-/** Installs derived Memory tables and backward-compatible migrations. Version 2
- * scopes existing queue keys to their workspace without resetting job state. */
+/** Additive queue migrations preserve existing jobs. Version 3 records backfill
+ * ownership so a batch can be controlled and reopened independently. */
 import type { PGlite } from '@electric-sql/pglite'
 
-export const MEMORY_INDEX_SCHEMA_VERSION = 2
+export const MEMORY_INDEX_SCHEMA_VERSION = 3
 
 export async function installMemoryIndexSchema(db: PGlite): Promise<void> {
   await db.exec(`
@@ -108,6 +108,17 @@ export async function installMemoryIndexSchema(db: PGlite): Promise<void> {
       state text NOT NULL,
       started_at text NOT NULL,
       completed_at text
+    );
+    ALTER TABLE memory_jobs ADD COLUMN IF NOT EXISTS batch_id text;
+    CREATE TABLE IF NOT EXISTS memory_backfills (
+      brain_id text NOT NULL,
+      id text NOT NULL,
+      source_id text NOT NULL,
+      state text NOT NULL,
+      queued integer NOT NULL,
+      skipped integer NOT NULL,
+      created_at text NOT NULL,
+      PRIMARY KEY (brain_id, id)
     );
     CREATE INDEX IF NOT EXISTS memory_facts_terms_idx ON memory_facts USING gin (terms gin_trgm_ops);
     CREATE INDEX IF NOT EXISTS memory_snippets_terms_idx ON memory_snippets USING gin (terms gin_trgm_ops);

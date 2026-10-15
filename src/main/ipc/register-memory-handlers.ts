@@ -10,6 +10,7 @@ import type { MemoryDiagnosticsService } from '../memory/memory-diagnostics-serv
 import type { MemoryJobRunner } from '../memory/memory-job-runner'
 import { requiresMemoryExtractionConnection } from '../../shared/domain/memory'
 import { registerTrustedHandler } from './trusted-ipc-sender'
+import { controlMemoryBackfillInputSchema } from '../../shared/contracts/schemas/memory'
 
 export interface MemoryHandlerServices {
   memory: MemoryProtocolService
@@ -66,13 +67,21 @@ export function registerMemoryHandlers(services: MemoryHandlerServices): void {
     if (!services.memoryBackfill) throw new Error('Memory backfill is not initialized.')
     return services.memoryBackfill.start(startMemoryBackfillInputSchema.parse(input))
   })
-  registerTrustedHandler(IPC_CHANNELS.memoryBackfillPause, () => {
+  registerTrustedHandler(IPC_CHANNELS.memoryBackfillStatus, () => {
     if (!services.memoryBackfill) throw new Error('Memory backfill is not initialized.')
-    return services.memoryBackfill.pause()
+    return services.memoryBackfill.status()
   })
-  registerTrustedHandler(IPC_CHANNELS.memoryBackfillCancel, () => {
+  registerTrustedHandler(IPC_CHANNELS.memoryBackfillResume, (_event, input: unknown) => {
     if (!services.memoryBackfill) throw new Error('Memory backfill is not initialized.')
-    return services.memoryBackfill.cancel()
+    return services.memoryBackfill.resume(controlMemoryBackfillInputSchema.parse(input).runId)
+  })
+  registerTrustedHandler(IPC_CHANNELS.memoryBackfillPause, (_event, input: unknown) => {
+    if (!services.memoryBackfill) throw new Error('Memory backfill is not initialized.')
+    return services.memoryBackfill.pause(controlMemoryBackfillInputSchema.parse(input).runId)
+  })
+  registerTrustedHandler(IPC_CHANNELS.memoryBackfillCancel, (_event, input: unknown) => {
+    if (!services.memoryBackfill) throw new Error('Memory backfill is not initialized.')
+    return services.memoryBackfill.cancel(controlMemoryBackfillInputSchema.parse(input).runId)
   })
   registerTrustedHandler(IPC_CHANNELS.memoryDiagnostics, () => {
     if (!services.memoryDiagnostics) throw new Error('Memory diagnostics are not initialized.')

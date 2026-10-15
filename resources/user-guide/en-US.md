@@ -95,6 +95,8 @@ After switching workspaces, only profile records and records from the current wo
 
 Choose an available extraction connection, source types and running state. Pausing or disabling prevents subsequent automatic processing. Deleting the selected connection clears it and pauses extraction. Review extracted records: model output is not a guarantee of correctness.
 
+Use **Backfill** for existing notes: preview, then start. Changing the workspace, connection or source settings requires a fresh preview. Edited sources and existing jobs are skipped. Pause, resume and cancel affect only this batch; reopening restores its state and saved facts remain. **Activity** shows attempt counts and allows failed jobs to be retried, while respecting global pause settings. Clearing activity does not delete Memory.
+
 Memory records live in local Markdown; the index speeds up searches. Rebuilding the index does not regenerate facts. Check the workspace, switches and activity records if results look wrong. Do not delete the entire data folder to repair an index.
 
 ## Zotero and Exa

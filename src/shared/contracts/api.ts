@@ -104,8 +104,10 @@ export interface KnowexApi {
     synthesize(input: MemorySynthesizeInput): Promise<MemorySynthesizeResult>
     previewBackfill(input?: MemoryBackfillPreviewInput): Promise<MemoryBackfillPreview>
     startBackfill(input: MemoryBackfillStartInput): Promise<MemoryBackfillRun>
-    pauseBackfill(): Promise<MemoryBackfillRun>
-    cancelBackfill(): Promise<MemoryBackfillRun>
+    getBackfillStatus(): Promise<MemoryBackfillRun>
+    pauseBackfill(runId: string): Promise<MemoryBackfillRun>
+    resumeBackfill(runId: string): Promise<MemoryBackfillRun>
+    cancelBackfill(runId: string): Promise<MemoryBackfillRun>
     diagnostics(): Promise<MemoryDiagnosticsReport>
     onChanged(listener: () => void): () => void
     onActivityChanged(listener: () => void): () => void

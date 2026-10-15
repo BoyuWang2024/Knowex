@@ -158,6 +158,8 @@ export const startMemoryBackfillInputSchema = z.object({
   limit: z.number().int().min(1).max(500).optional()
 }).strict()
 
+export const controlMemoryBackfillInputSchema = z.object({ runId: z.string().trim().min(1).max(160) }).strict()
+
 export const memoryMutationResultSchema = z.object({
   fact: memoryFactSchema.optional(),
   factId: memoryFactIdSchema,

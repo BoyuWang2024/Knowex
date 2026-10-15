@@ -190,6 +190,7 @@ export interface MemoryJobSummary {
 }
 
 export interface MemoryJobRecord extends MemoryJobSummary {
+  batchId?: string
   kind: MemoryExtractionSignalKind
   documentId: string
   regionId: string
@@ -252,6 +253,7 @@ export interface MemoryBackfillRun {
   state: MemoryBackfillState
   queued: number
   skipped: number
+  counts?: Partial<Record<MemoryJobState, number>>
 }
 
 export interface MemoryDiagnosticsReport {

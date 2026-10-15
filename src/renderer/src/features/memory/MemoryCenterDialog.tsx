@@ -38,7 +38,7 @@ export function MemoryCenterDialog({ open, memory, documentId, onClose }: { open
         {tab === 'search' && <MemorySearchPanel refreshKey={refreshKey} />}
         {tab === 'entities' && <MemoryEntityPanel />}
         {tab === 'synthesize' && <MemorySynthesisPanel documentId={documentId} />}
-        {tab === 'backfill' && <MemoryBackfillDialog />}
+        {tab === 'backfill' && <MemoryBackfillDialog refreshKey={refreshKey} />}
         {tab === 'activity' && <MemoryActivityPanel />}
         {tab === 'diagnostics' && <MemoryDiagnostics />}
         <div className="dialog-actions"><button type="button" className="button" onClick={() => setRefreshKey((value) => value + 1)}><Search size={15} />{text.refresh}</button><button type="button" className="button primary" onClick={() => setTab('synthesize')}><Sparkles size={15} />{text.synthesize}</button></div>

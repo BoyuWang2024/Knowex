@@ -58,8 +58,10 @@ const api: KnowexApi = {
     synthesize: (input) => ipcRenderer.invoke(IPC_CHANNELS.memorySynthesize, input),
     previewBackfill: (input) => ipcRenderer.invoke(IPC_CHANNELS.memoryBackfillPreview, input),
     startBackfill: (input) => ipcRenderer.invoke(IPC_CHANNELS.memoryBackfillStart, input),
-    pauseBackfill: () => ipcRenderer.invoke(IPC_CHANNELS.memoryBackfillPause),
-    cancelBackfill: () => ipcRenderer.invoke(IPC_CHANNELS.memoryBackfillCancel),
+    getBackfillStatus: () => ipcRenderer.invoke(IPC_CHANNELS.memoryBackfillStatus),
+    pauseBackfill: runId => ipcRenderer.invoke(IPC_CHANNELS.memoryBackfillPause, { runId }),
+    resumeBackfill: runId => ipcRenderer.invoke(IPC_CHANNELS.memoryBackfillResume, { runId }),
+    cancelBackfill: runId => ipcRenderer.invoke(IPC_CHANNELS.memoryBackfillCancel, { runId }),
     diagnostics: () => ipcRenderer.invoke(IPC_CHANNELS.memoryDiagnostics),
     onChanged: (listener) => {
       const handler = (): void => listener()

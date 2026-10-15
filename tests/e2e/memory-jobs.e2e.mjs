@@ -45,10 +45,98 @@ async function createNote(page, text = claim) {
   }, text)
 }
 
-function replyWithFact(_request, response) {
+function replyWithFact(request, response) {
+  const sourceClaim = request.messages.at(-1).content.match(/Synthetic memory:[^\n]+/)[0].trim()
   response.writeHead(200, { 'Content-Type': 'application/json' })
-  response.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ candidates: [{ claim, kind: 'fact', evidenceQuote: claim, confidence: .9, entitySlugs: [] }] }) } }] }))
+  response.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ candidates: [{ claim: sourceClaim, kind: 'fact', evidenceQuote: sourceClaim, confidence: .9, entitySlugs: [] }] }) } }] }))
 }
+
+test('backfill pause survives reopening, resumes only its batch, and cancel stops the remaining request', async ({ knowex }, testInfo) => {
+  const { page, app } = knowex
+  const api = await setupJobs(knowex)
+  const held = []
+  try {
+    await createNote(page, claim + ' Batch one.')
+    await createNote(page, claim + ' Batch two.')
+    await configureExtraction(page)
+    api.control.respond = (request, response) => held.push([request, response])
+    await page.getByRole('button', { name: '记忆', exact: true }).click()
+    await page.getByRole('tab', { name: '回填', exact: true }).click()
+    const panel = page.locator('.memory-backfill-panel')
+    await expect(panel.getByRole('button', { name: '开始', exact: true })).toBeDisabled()
+    await panel.getByRole('button', { name: '预览', exact: true }).click()
+    await expect(panel.locator('dl')).toContainText('符合提取条件')
+    expect(api.requests).toHaveLength(0)
+    await panel.getByRole('button', { name: '开始', exact: true }).click()
+    await expect.poll(() => held.length).toBe(2)
+    await panel.getByRole('button', { name: '暂停', exact: true }).click()
+    await expect(panel.getByRole('status')).toContainText('已暂停')
+    const readActivity = () => page.evaluate(() => window.knowex.memory.listActivity())
+    expect((await readActivity()).map(item => item.metadata)).toEqual(expect.arrayContaining([expect.objectContaining({ state: 'paused', attempts: 0 })]))
+    await page.getByRole('tab', { name: '活动', exact: true }).click()
+    await page.getByRole('tab', { name: '回填', exact: true }).click()
+    await expect(panel.getByRole('button', { name: '继续', exact: true })).toBeEnabled()
+    await page.reload()
+    await page.getByRole('button', { name: '记忆', exact: true }).click()
+    await page.getByRole('tab', { name: '回填', exact: true }).click()
+    await expect(panel.getByRole('status')).toContainText('已暂停')
+    api.control.respond = replyWithFact
+    // Ordinary extraction must remain usable while this batch is paused.
+    await createNote(page, claim + ' Ordinary independent job.')
+    await expect.poll(async () => (await readActivity()).filter(item => item.metadata.state === 'succeeded').length).toBe(1)
+    expect((await readActivity()).filter(item => item.metadata.state === 'paused')).toHaveLength(2)
+    await panel.getByRole('button', { name: '继续', exact: true }).click()
+    await expect(panel.getByRole('status')).toContainText('已完成')
+    expect((await readActivity()).filter(item => item.metadata.state === 'succeeded')).toHaveLength(3)
+    expect(api.requests).toHaveLength(5)
+
+    await configureExtraction(page, true)
+    await createNote(page, claim + ' Cancel this batch.')
+    await configureExtraction(page)
+    api.control.respond = (request, response) => held.push([request, response])
+    await panel.getByRole('button', { name: '预览', exact: true }).click()
+    await panel.getByRole('button', { name: '开始', exact: true }).click()
+    await expect.poll(() => held.length).toBe(3)
+    await panel.getByRole('button', { name: '取消', exact: true }).click()
+    await expect(panel.getByRole('status')).toContainText('已取消')
+    for (const args of held) replyWithFact(...args)
+    await expect.poll(async () => (await readActivity()).filter(item => item.metadata.state === 'cancelled').length).toBe(1)
+    expect((await page.evaluate(() => window.knowex.memory.recall({ query: 'temperature' }))).items).toHaveLength(3)
+    await page.keyboard.press('Escape')
+    await page.evaluate(async () => {
+      const preferences = await window.knowex.preferences.get()
+      await window.knowex.preferences.save({ ...preferences, appearance: { ...preferences.appearance, theme: 'dark' } })
+      await window.knowex.language.set('en-US')
+    })
+    await page.reload(); await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(980, 680))
+    await page.getByRole('button', { name: 'Memory', exact: true }).click(); await page.getByRole('tab', { name: 'Backfill', exact: true }).click()
+    await expect(panel.getByRole('status')).toContainText('Cancelled')
+    await expect(panel.getByRole('button', { name: 'Resume', exact: true })).toBeDisabled()
+    for (const sample of await textContrasts(panel, 'p, button:enabled')) expect(sample.ratio, sample.label).toBeGreaterThanOrEqual(4.5)
+    expect(await panel.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true)
+    await page.screenshot({ path: testInfo.outputPath('memory-backfill-dark.png') })
+    expect(knowex.errors).toEqual([])
+  } finally { api.close() }
+})
+
+test('changed extraction consent produces a visible preview error and allows a fresh retry', async ({ knowex }) => {
+  const { page } = knowex
+  const api = await setupJobs(knowex)
+  try {
+    await createNote(page); await configureExtraction(page)
+    await page.getByRole('button', { name: '记忆', exact: true }).click(); await page.getByRole('tab', { name: '回填', exact: true }).click()
+    const panel = page.locator('.memory-backfill-panel')
+    await panel.getByRole('button', { name: '预览', exact: true }).click()
+    await configureExtraction(page, true)
+    await panel.getByRole('button', { name: '开始', exact: true }).click()
+    await expect(panel.getByRole('alert')).toContainText('重新预览')
+    expect(api.requests).toHaveLength(0)
+    await panel.getByRole('button', { name: '预览', exact: true }).click()
+    await expect(panel.locator('dl')).toContainText('请先启用提取并选择服务')
+    await expect(panel.getByRole('button', { name: '开始', exact: true })).toBeDisabled()
+    expect(knowex.errors).toEqual([])
+  } finally { api.close() }
+})
 
 test('manual retry renews exhausted attempts, honors pause and preserves facts when activity is cleared', async ({ knowex }, testInfo) => {
   const { page, app } = knowex
