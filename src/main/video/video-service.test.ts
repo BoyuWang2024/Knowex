@@ -1,5 +1,5 @@
 /** Exercises VideoService persistence, canonical Markdown notes, and cleanup around Video Ask evidence. */
-import { access, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { access, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -36,10 +36,11 @@ function prepared(images = false): PreparedAIAsk {
   }
 }
 
-function makeService(options: { failAsk?: boolean } = {}): { path: string; repository: WorkspaceRepository; service: VideoService; askVideo: ReturnType<typeof vi.fn>; prepareVideoAsk: ReturnType<typeof vi.fn> } {
+function makeService(options: { failAsk?: boolean } = {}): { path: string; setWorkspace(path: string): void; repository: WorkspaceRepository; service: VideoService; askVideo: ReturnType<typeof vi.fn>; prepareVideoAsk: ReturnType<typeof vi.fn> } {
   const path = join(tmpdir(), `knowex-video-service-${crypto.randomUUID()}`)
   workspaces.push(path)
-  const config = { getWorkspacePath: async () => path } as unknown as ConfigStore
+  let currentPath = path
+  const config = { getWorkspacePath: async () => currentPath } as unknown as ConfigStore
   const repository = new WorkspaceRepository(config)
   const askVideo = options.failAsk
     ? vi.fn(async () => { throw new Error('provider failed') })
@@ -50,7 +51,7 @@ function makeService(options: { failAsk?: boolean } = {}): { path: string; repos
     prepareVideoAsk,
     cancel: () => ({ cancelled: false })
   } as unknown as AIService)
-  return { path, repository, service, askVideo, prepareVideoAsk }
+  return { path, setWorkspace: next => { currentPath = next }, repository, service, askVideo, prepareVideoAsk }
 }
 
 afterEach(async () => {
@@ -58,6 +59,51 @@ afterEach(async () => {
 })
 
 describe('VideoService', () => {
+  it('binds streaming completion to its original workspace even when both contain the video', async () => {
+    const { path, setWorkspace, service, repository } = makeService()
+    await service.open({ url: 'dQw4w9WgXcQ' })
+    const requestId = crypto.randomUUID()
+    service.registerPendingAgentAsk(requestId, 7, { videoId: 'dQw4w9WgXcQ', question: 'Q', timestampSeconds: 1, history: [] }, path)
+    setWorkspace(join(path, 'another-workspace')); await service.open({ url: 'dQw4w9WgXcQ' })
+    await expect(service.completeAgentAsk({ requestId, answer: 'late stream' }, 7)).rejects.toThrow('workspace')
+    expect(await repository.listVideoKnowledge('dQw4w9WgXcQ')).toEqual([])
+  })
+  it('never commits a pending answer into a newly selected workspace', async () => {
+    const { path, setWorkspace, service, repository, askVideo } = makeService()
+    await service.open({ url: 'dQw4w9WgXcQ' })
+    askVideo.mockImplementationOnce(async () => { setWorkspace(join(path, 'another-workspace')); return { answer: 'late answer' } })
+    await expect(service.ask({ videoId: 'dQw4w9WgXcQ', question: 'Q', timestampSeconds: 1, includeImage: true, imageDataUrl: png, history: [] })).rejects.toThrow('workspace')
+    expect(await repository.listVideoKnowledge('dQw4w9WgXcQ')).toEqual([])
+    expect((await readdir(join(path, 'assets', 'video-captures'), { recursive: true })).filter(name => String(name).endsWith('.png'))).toEqual([])
+  })
+  it('projects all answers when multiple requests finish together', async () => {
+    const { path, service } = makeService()
+    await service.open({ url: 'dQw4w9WgXcQ' })
+    await Promise.all([1,2,3].map(n => service.ask({ videoId: 'dQw4w9WgXcQ', question: `Question ${n}`, timestampSeconds: n, history: [] })))
+    const note = await readFile(join(path, 'notes', 'videos', 'dQw4w9WgXcQ.md'), 'utf8')
+    for (const n of [1,2,3]) expect(note).toContain(`Question ${n}`)
+  })
+  it('preserves user-authored text outside the managed video note section', async () => {
+    const { path, service } = makeService()
+    await service.open({ url: 'dQw4w9WgXcQ' })
+    const notePath = join(path, 'notes', 'videos', 'dQw4w9WgXcQ.md')
+    await writeFile(notePath, (await readFile(notePath, 'utf8')) + '\n## 我的长期笔记\n\n不允许覆盖的内容。\n', 'utf8')
+    await service.ask({ videoId: 'dQw4w9WgXcQ', question: 'Q', timestampSeconds: 1, history: [] })
+    const note = await readFile(notePath, 'utf8')
+    expect(note).toContain('不允许覆盖的内容。'); expect(note).toContain('Tutor answer.')
+  })
+  it('retains committed evidence when Markdown sync fails and repairs on reopen', async () => {
+    const { path, service, repository } = makeService()
+    await service.open({ url: 'dQw4w9WgXcQ' })
+    const notePath = join(path, 'notes', 'videos', 'dQw4w9WgXcQ.md')
+    await rm(notePath); await mkdir(notePath)
+    const result = await service.ask({ videoId: 'dQw4w9WgXcQ', question: 'Q', timestampSeconds: 1, includeImage: true, imageDataUrl: png, history: [] })
+    expect(result.noteSyncWarning).toBeTruthy()
+    const [saved] = await repository.listVideoKnowledge('dQw4w9WgXcQ')
+    await expect(access(join(path, saved.imageAssetPath!))).resolves.toBeUndefined()
+    await rm(notePath, { recursive: true }); await service.openRecent('dQw4w9WgXcQ')
+    expect(await readFile(notePath, 'utf8')).toContain('Tutor answer.')
+  })
   it('keeps Bilibili parts separate and restores an explicit zero timestamp', async () => {
     const { service } = makeService()
     const first = await service.open({ url: 'https://bilibili.com/video/BV1wP4m1x7DQ?p=2&t=5' })

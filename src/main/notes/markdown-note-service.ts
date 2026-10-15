@@ -5,6 +5,7 @@ import { annotationKind, type DocumentRecord, type RegionRecord } from '../../sh
 import { AtomicMarkdownEditor } from '../memory/atomic-markdown-editor'
 import { MemoryWriteCoordinator } from '../memory/memory-write-coordinator'
 import { WorkspaceRepository } from '../storage/workspace-repository'
+import { replaceManagedMarkdown } from './managed-markdown'
 
 const START = '<!-- KNOWEX:REGIONS:START -->'
 const END = '<!-- KNOWEX:REGIONS:END -->'
@@ -26,8 +27,8 @@ export class MarkdownNoteService {
       root: workspacePath,
       targetPath: notePath,
       transform: (existing) => {
-        if (!existing) return `${renderFrontmatter(document)}\n# ${document.title}\n\n${START}\n${managed}${END}\n\n## 我的笔记\n\n`
-        return replaceManagedRegionBlock(existing, managed)
+        const initial = `${renderFrontmatter(document)}\n# ${document.title}\n\n${START}\n${END}\n\n## 我的笔记\n\n`
+        return replaceManagedRegionBlock(existing || initial, managed)
       }
     })
   }
@@ -98,12 +99,7 @@ function renderFrontmatter(document: DocumentRecord): string {
 }
 
 export function replaceManagedRegionBlock(existing: string, managed: string): string {
-  const start = existing.indexOf(START)
-  const end = existing.indexOf(END)
-  if (start < 0 || end < start) {
-    return `${existing.trimEnd()}\n\n${START}\n${managed}${END}\n`
-  }
-  return `${existing.slice(0, start + START.length)}\n${managed}${existing.slice(end)}`
+  return replaceManagedMarkdown(existing, managed, START, END)
 }
 
 function escapeYaml(value: string): string {

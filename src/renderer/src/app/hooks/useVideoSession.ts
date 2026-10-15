@@ -132,6 +132,7 @@ export function useVideoSession({ flash, showError }: Options) {
     const { videoId, input } = buildCurrentAskSnapshot(question, history, includeImage)
     const requestId = crypto.randomUUID()
     const response = await window.knowex.video.ask({ ...input, requestId })
+    if (response.noteSyncWarning) flash('error', response.noteSyncWarning)
     if (currentVideoId.current === videoId) setKnowledge((items) => [response.item, ...items.filter((item) => item.id !== response.item.id)])
     await refreshVideos()
     return response.answer
@@ -145,6 +146,7 @@ export function useVideoSession({ flash, showError }: Options) {
       videoId,
       complete: async (answer) => {
         const response = await window.knowex.video.completeAgentAsk({ requestId, answer })
+        if (response.noteSyncWarning) flash('error', response.noteSyncWarning)
         if (currentVideoId.current === videoId) setKnowledge((items) => [response.item, ...items.filter((item) => item.id !== response.item.id)])
         await refreshVideos()
         return response

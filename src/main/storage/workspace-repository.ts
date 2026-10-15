@@ -22,8 +22,8 @@ export class WorkspaceRepository {
 
   constructor(private readonly config: ConfigStore) {}
 
-  async ensureWorkspace(): Promise<string> {
-    const workspacePath = await this.requirePath()
+  async ensureWorkspace(pinnedPath?: string): Promise<string> {
+    const workspacePath = pinnedPath ?? await this.requirePath()
     await Promise.all([
       mkdir(join(workspacePath, '.knowex', 'imports'), { recursive: true }),
       mkdir(join(workspacePath, '.knowex', 'tmp'), { recursive: true }),
@@ -42,8 +42,8 @@ export class WorkspaceRepository {
     return workspacePath
   }
 
-  async readIndex(): Promise<WorkspaceIndex> {
-    const workspacePath = await this.ensureWorkspace()
+  async readIndex(pinnedPath?: string): Promise<WorkspaceIndex> {
+    const workspacePath = await this.ensureWorkspace(pinnedPath)
     try {
       const parsed = JSON.parse(await readFile(this.indexPath(workspacePath), 'utf8')) as WorkspaceIndex | WorkspaceIndexV1 | Record<string, unknown>
       if (parsed.version === 1) {
@@ -211,10 +211,11 @@ export class WorkspaceRepository {
     })
   }
 
-  async addVideoKnowledge(item: VideoKnowledgeItem): Promise<void> {
+  async addVideoKnowledge(item: VideoKnowledgeItem, expectedWorkspacePath?: string): Promise<void> {
     await this.mutate((index) => {
+      if (!index.videos.some(video => video.videoId === item.videoId)) throw new Error('Video is not present in this workspace.')
       index.videoKnowledgeItems.push(item)
-    })
+    }, expectedWorkspacePath)
   }
 
   async listVideoKnowledge(videoId: string): Promise<VideoKnowledgeItem[]> {
@@ -252,10 +253,13 @@ export class WorkspaceRepository {
       .sort((a, b) => a.startTimeSeconds - b.startTimeSeconds)
   }
 
-  private async mutate(operation: (index: WorkspaceIndex) => void): Promise<void> {
+  private async mutate(operation: (index: WorkspaceIndex) => void, expectedWorkspacePath?: string): Promise<void> {
+    // Capture the destination before waiting for other writes. A later workspace
+    // switch must never mix one workspace's index with another one's file path.
+    const workspacePath = await this.requirePath()
+    if (expectedWorkspacePath && workspacePath !== expectedWorkspacePath) throw new Error('The workspace changed while the request was running. Reopen the original workspace and retry.')
     const task = this.writeQueue.then(async () => {
-      const workspacePath = await this.ensureWorkspace()
-      const index = await this.readIndex()
+      const index = await this.readIndex(workspacePath)
       operation(index)
       index.updatedAt = new Date().toISOString()
       await this.writeIndex(workspacePath, index)

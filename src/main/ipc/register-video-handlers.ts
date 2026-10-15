@@ -25,7 +25,7 @@ export function registerVideoHandlers({ video, agentSessions }: AppServices): vo
     const parsed = videoAgentAskInputSchema.parse(input)
     const prepared = await video.prepareAgentAsk(parsed)
     return agentSessions.startPrepared(event.sender, prepared, {
-      onStarted: (requestId) => video.registerPendingAgentAsk(requestId, event.sender.id, parsed),
+      onStarted: (requestId) => video.registerPendingAgentAsk(requestId, event.sender.id, parsed, prepared.workspacePath),
       onTerminal: (requestId, terminal, delivered) => {
         if (!delivered || terminal.type !== 'completed') video.discardAgentAsk(requestId)
       }

@@ -92,6 +92,8 @@ export interface VideoKnowledgeItem {
 }
 
 export interface AskVideoResult {
+  /** Answer/evidence committed, but the Markdown projection needs a retry. */
+  noteSyncWarning?: string
   answer: string
   item: VideoKnowledgeItem
   memoryTrace?: MemoryUseTrace

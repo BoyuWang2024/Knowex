@@ -13,6 +13,9 @@ import { normalizeVideoUrl, videoTimestampUrl } from '../../shared/video/video-s
 import { LOCAL_VIDEO_TYPES } from './local-video-stream'
 import type { AIService, PreparedAIAsk } from '../ai/ai-service'
 import { WorkspaceRepository } from '../storage/workspace-repository'
+import { AtomicMarkdownEditor } from '../memory/atomic-markdown-editor'
+import { MemoryWriteCoordinator } from '../memory/memory-write-coordinator'
+import { replaceManagedMarkdown } from '../notes/managed-markdown'
 
 const VIDEO_NOTE_START = '<!-- KNOWEX:VIDEO:START -->'
 const VIDEO_NOTE_END = '<!-- KNOWEX:VIDEO:END -->'
@@ -20,6 +23,7 @@ const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0
 const VIDEO_AGENT_COMPLETION_TTL_MS = 10 * 60 * 1000
 
 interface PendingVideoAgentAsk {
+  workspacePath: Promise<string>
   ownerWebContentsId: number
   input: VideoAgentAskInput
   timeout?: NodeJS.Timeout
@@ -85,6 +89,7 @@ export class VideoService {
     }
     const updated = { ...record, openedAt: new Date().toISOString() }
     await this.repository.upsertVideo(updated)
+    await this.syncVideoNote(videoId)
     return updated
   }
 
@@ -134,31 +139,40 @@ export class VideoService {
   }
 
   async ask(input: AskVideoInput): Promise<AskVideoResult> {
+    const workspacePath = await this.repository.ensureWorkspace()
     const video = await this.repository.getVideo(input.videoId)
     const transcriptText = await this.resolveTranscriptText(video, input)
     let imageAssetPath: string | undefined
     try {
-      imageAssetPath = input.includeImage && input.imageDataUrl ? await this.saveVideoCapture(input.imageDataUrl, video.videoId) : undefined
+      await this.assertWorkspace(workspacePath)
+      imageAssetPath = input.includeImage && input.imageDataUrl ? await this.saveVideoCapture(input.imageDataUrl, video.videoId, workspacePath) : undefined
       const aiInput = { ...input, transcriptText, imageDataUrl: input.includeImage ? input.imageDataUrl : undefined }
       const result = await this.ai.askVideo(aiInput, video, imageAssetPath)
-      return await this.persistAskResult(video, aiInput, result.answer, transcriptText, imageAssetPath, result.memoryTrace)
+      await this.assertWorkspace(workspacePath)
+      return await this.persistAskResult(video, aiInput, result.answer, transcriptText, imageAssetPath, result.memoryTrace, workspacePath)
     } catch (error) {
-      if (imageAssetPath) await this.deleteWorkspaceAsset(imageAssetPath).catch(() => undefined)
+      if (imageAssetPath) await this.deleteWorkspaceAsset(imageAssetPath, workspacePath).catch(() => undefined)
       throw error
     }
   }
 
-  async prepareAgentAsk(input: VideoAgentAskInput): Promise<PreparedAIAsk> {
+  async prepareAgentAsk(input: VideoAgentAskInput): Promise<PreparedAIAsk & { workspacePath: string }> {
+    const workspacePath = await this.repository.ensureWorkspace()
     const video = await this.repository.getVideo(input.videoId)
     const transcriptText = await this.resolveTranscriptText(video, input)
-    return this.ai.prepareVideoAsk({ ...input, transcriptText, imageDataUrl: input.includeImage ? input.imageDataUrl : undefined }, video)
+    const prepared = await this.ai.prepareVideoAsk({ ...input, transcriptText, imageDataUrl: input.includeImage ? input.imageDataUrl : undefined }, video)
+    await this.assertWorkspace(workspacePath)
+    return { ...prepared, workspacePath }
   }
 
-  registerPendingAgentAsk(requestId: string, ownerWebContentsId: number, input: VideoAgentAskInput): void {
+  registerPendingAgentAsk(requestId: string, ownerWebContentsId: number, input: VideoAgentAskInput, preparedWorkspacePath?: string): void {
     this.discardAgentAsk(requestId)
     const timeout = setTimeout(() => this.discardAgentAsk(requestId), VIDEO_AGENT_COMPLETION_TTL_MS)
     timeout.unref?.()
+    const workspacePath = preparedWorkspacePath ? Promise.resolve(preparedWorkspacePath) : this.repository.ensureWorkspace()
+    void workspacePath.catch(() => undefined) // Observe errors even when a request is cancelled before completion.
     this.pendingAgentAsks.set(requestId, {
+      workspacePath,
       ownerWebContentsId,
       input: cloneVideoAgentAskInput(input),
       timeout
@@ -177,15 +191,17 @@ export class VideoService {
     if (!pending) throw new Error('Video agent request is unknown, expired, cancelled, failed, or already finalized.')
     if (pending.ownerWebContentsId !== ownerWebContentsId) throw new Error('Video agent request does not belong to this renderer.')
     this.discardAgentAsk(input.requestId)
+    const workspacePath = await pending.workspacePath
+    await this.assertWorkspace(workspacePath)
     const request = pending.input
     const video = await this.repository.getVideo(request.videoId)
     const transcriptText = await this.resolveTranscriptText(video, request)
     let imageAssetPath: string | undefined
     try {
-      imageAssetPath = request.includeImage && request.imageDataUrl ? await this.saveVideoCapture(request.imageDataUrl, video.videoId) : undefined
-      return await this.persistAskResult(video, request, input.answer, transcriptText, imageAssetPath)
+      imageAssetPath = request.includeImage && request.imageDataUrl ? await this.saveVideoCapture(request.imageDataUrl, video.videoId, workspacePath) : undefined
+      return await this.persistAskResult(video, request, input.answer, transcriptText, imageAssetPath, undefined, workspacePath)
     } catch (error) {
-      if (imageAssetPath) await this.deleteWorkspaceAsset(imageAssetPath).catch(() => undefined)
+      if (imageAssetPath) await this.deleteWorkspaceAsset(imageAssetPath, workspacePath).catch(() => undefined)
       throw error
     }
   }
@@ -231,14 +247,13 @@ export class VideoService {
     return selectTranscriptWindow(await this.repository.listTranscriptSegments(videoId), timestampSeconds)
   }
 
-  private async saveVideoCapture(dataUrl: string, videoId: string): Promise<string> {
+  private async saveVideoCapture(dataUrl: string, videoId: string, workspacePath: string): Promise<string> {
     const match = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl)
     if (!match) throw new Error('Video capture evidence must be a PNG data URL.')
     const bytes = Buffer.from(match[1], 'base64')
     if (bytes.length < 24 || bytes.length > 25 * 1024 * 1024 || !bytes.subarray(0, PNG_SIGNATURE.length).equals(PNG_SIGNATURE)) {
       throw new Error('Video capture evidence is empty, not a PNG, or exceeds the 25 MB limit.')
     }
-    const workspacePath = await this.repository.ensureWorkspace()
     const date = new Date().toISOString().slice(0, 10)
     const id = `VC-${date.replaceAll('-', '')}-${randomUUID().slice(0, 8)}`
     const relativePath = `assets/video-captures/${videoId}/${date}/${id}.png`
@@ -269,7 +284,8 @@ export class VideoService {
     answer: string,
     transcriptText: string,
     imageAssetPath?: string,
-    memoryTrace?: MemoryUseTrace
+    memoryTrace?: MemoryUseTrace,
+    workspacePath?: string
   ): Promise<AskVideoResult> {
     const now = new Date().toISOString()
     const item: VideoKnowledgeItem = {
@@ -287,39 +303,49 @@ export class VideoService {
       createdAt: now,
       updatedAt: now
     }
-    await this.repository.addVideoKnowledge(item)
-    await this.syncVideoNote(video.videoId)
-    return { answer, item, memoryTrace }
+    await this.repository.addVideoKnowledge(item, workspacePath)
+    try {
+      await this.syncVideoNote(video.videoId, workspacePath)
+      return { answer, item, memoryTrace }
+    } catch {
+      // The canonical index already owns the image. Never roll it back just
+      // because the Markdown projection is temporarily locked or unwritable.
+      return { answer, item, memoryTrace, noteSyncWarning: '回答和图片已保存在工作区，但 Markdown 同步失败。请解除文件占用后重新打开视频重试。 / Answer and image saved; Markdown sync failed. Reopen the video after unlocking the note to retry.' }
+    }
   }
 
-  private async deleteWorkspaceAsset(relativePath: string): Promise<void> {
-    await rm(await this.safeWorkspacePath(relativePath), { force: true })
+  private async assertWorkspace(path: string): Promise<void> {
+    if (await this.repository.ensureWorkspace() !== path) throw new Error('The workspace changed while the request was running. Reopen the original workspace and retry.')
   }
 
-  private async safeWorkspacePath(relativePath: string): Promise<string> {
+  private async deleteWorkspaceAsset(relativePath: string, workspacePath: string): Promise<void> {
     if (isAbsolute(relativePath)) throw new Error('Workspace assets must use relative paths.')
-    const workspacePath = await this.repository.ensureWorkspace()
     const absolutePath = resolve(workspacePath, relativePath)
     const fromWorkspace = relative(workspacePath, absolutePath)
     if (isAbsolute(fromWorkspace) || fromWorkspace.startsWith(`..${sep}`) || fromWorkspace === '..') {
       throw new Error('Video asset path escapes the selected workspace.')
     }
-    return absolutePath
+    await rm(absolutePath, { force: true })
   }
 
-  private async syncVideoNote(videoId: string): Promise<void> {
-    const [video, items, workspacePath] = await Promise.all([
-      this.repository.getVideo(videoId),
-      this.repository.listVideoKnowledge(videoId),
-      this.repository.ensureWorkspace()
-    ])
-    const notePath = join(workspacePath, 'notes', 'videos', `${video.videoId}.md`)
-    const managed = renderVideoKnowledge(video, items, (assetPath) => relative(dirname(notePath), join(workspacePath, ...assetPath.split('/'))).replaceAll('\\', '/'))
-    await mkdir(dirname(notePath), { recursive: true })
-    const markdown = `${renderVideoFrontmatter(video)}\n# ${video.title ?? video.videoId}\n\nSource: ${video.canonicalUrl}\nVideo ID: ${video.videoId}\n\n${VIDEO_NOTE_START}\n${managed}${VIDEO_NOTE_END}\n`
-    const temporaryPath = `${notePath}.tmp`
-    await writeFile(temporaryPath, markdown, 'utf8')
-    await rename(temporaryPath, notePath)
+  private async syncVideoNote(videoId: string, pinnedPath?: string): Promise<void> {
+    const workspacePath = await this.repository.ensureWorkspace(pinnedPath)
+    const notePath = join(workspacePath, 'notes', 'videos', `${videoId}.md`)
+    const editor = new AtomicMarkdownEditor(new MemoryWriteCoordinator({ root: workspacePath }))
+    await editor.update({
+      root: workspacePath, targetPath: notePath,
+      transform: async existing => {
+        // Read latest committed records inside the write lock so overlapping
+        // answers never project an older snapshot over a newer note.
+        const index = await this.repository.readIndex(workspacePath)
+        const video = index.videos.find(video => video.videoId === videoId)
+        if (!video) throw new Error('Video is not present in this workspace.')
+        const items = index.videoKnowledgeItems.filter(item => item.videoId === videoId).sort((a, b) => a.timestampSeconds - b.timestampSeconds || a.createdAt.localeCompare(b.createdAt))
+        const managed = renderVideoKnowledge(video, items, assetPath => relative(dirname(notePath), join(workspacePath, ...assetPath.split('/'))).replaceAll('\\', '/'))
+        const initial = `${renderVideoFrontmatter(video)}\n# ${video.title ?? video.videoId}\n\nSource: ${video.canonicalUrl}\nVideo ID: ${video.videoId}\n\n${VIDEO_NOTE_START}\n${VIDEO_NOTE_END}\n\n## 我的笔记\n\n`
+        return replaceManagedMarkdown(existing || initial, managed, VIDEO_NOTE_START, VIDEO_NOTE_END)
+      }
+    })
   }
 }
 

@@ -2,7 +2,7 @@
 import { access, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { RegionRecord, VideoKnowledgeItem, VideoRecord } from '../../shared/domain/models'
 import { LocalAssetStore } from '../assets/local-asset-store'
 import type { ConfigStore } from './config-store'
@@ -52,6 +52,26 @@ afterEach(async () => {
 })
 
 describe('workspace lifecycle', () => {
+  it('keeps queued mutations bound to the workspace selected when each action started', async () => {
+    const root = join(tmpdir(), `knowex-workspace-${crypto.randomUUID()}`); workspaces.push(root)
+    const a = join(root, 'a'); const b = join(root, 'b'); let selected = a
+    const repository = new WorkspaceRepository({ getWorkspacePath: async () => selected } as unknown as ConfigStore)
+    await repository.ensureWorkspace(a); await repository.ensureWorkspace(b)
+    const read = repository.readIndex.bind(repository)
+    let release!: () => void
+    const gate = new Promise<void>(resolve => { release = resolve })
+    const spy = vi.spyOn(repository, 'readIndex').mockImplementationOnce(async pin => { await gate; return read(pin) })
+    const first = repository.saveVideoConversation('missing-video', [])
+    // Observe the expected validation error immediately while the queue is blocked.
+    const firstOutcome = expect(first).rejects.toThrow('Video no longer exists')
+    await vi.waitFor(() => expect(spy).toHaveBeenCalled())
+    const stamp = new Date().toISOString()
+    const record: VideoRecord = { id: 'v1', videoId: 'dQw4w9WgXcQ', platform: 'youtube', sourceUrl: 'https://youtu.be/dQw4w9WgXcQ', canonicalUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', lastPositionSeconds: 0, createdAt: stamp, openedAt: stamp }
+    const second = repository.upsertVideo(record)
+    await new Promise(resolve => setImmediate(resolve)); selected = b; release()
+    await firstOutcome; await second
+    expect((await read(a)).videos).toHaveLength(1); expect((await read(b)).videos).toEqual([])
+  })
   it('returns empty document and video libraries before the first workspace is selected', async () => {
     const repository = new WorkspaceRepository({ getWorkspacePath: async () => null } as unknown as ConfigStore)
     await expect(repository.listDocuments()).resolves.toEqual([])

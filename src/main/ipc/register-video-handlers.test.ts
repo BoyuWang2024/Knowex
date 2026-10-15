@@ -1,3 +1,4 @@
+/** Video IPC delegates streaming to a shared manager and binds completion to its prepared workspace. */
 import { describe, expect, it, vi } from 'vitest'
 import { IPC_CHANNELS } from '../../shared/contracts/channels'
 
@@ -13,7 +14,7 @@ const { registerVideoHandlers } = await import('./register-video-handlers')
 
 describe('registerVideoHandlers', () => {
   it('delegates Video agent start through the shared AgentSessionManager after Video preparation', async () => {
-    const prepared = { connection: { transport: 'claude-code-cli' }, request: { messages: [], images: [] } }
+    const prepared = { workspacePath: 'D:\\fixture-workspace', connection: { transport: 'claude-code-cli' }, request: { messages: [], images: [] } }
     const services = {
       video: {
         open: vi.fn(),
@@ -50,7 +51,7 @@ describe('registerVideoHandlers', () => {
       onStarted: expect.any(Function),
       onTerminal: expect.any(Function)
     }))
-    expect(services.video.registerPendingAgentAsk).toHaveBeenCalledWith(expect.any(String), 7, input)
+    expect(services.video.registerPendingAgentAsk).toHaveBeenCalledWith(expect.any(String), 7, input, prepared.workspacePath)
   })
 
   it('discards pending Video completions when agent terminal is not a delivered completion', async () => {
