@@ -16,17 +16,20 @@ export class MarkdownNoteService {
     private readonly createEditor: (workspacePath: string) => AtomicMarkdownEditor = (workspacePath) => new AtomicMarkdownEditor(new MemoryWriteCoordinator({ root: workspacePath }))
   ) {}
 
-  async sync(document: DocumentRecord, regions: RegionRecord[]): Promise<void> {
-    const workspacePath = await this.repository.ensureWorkspace()
+  async sync(document: DocumentRecord, regions: RegionRecord[] | (() => Promise<RegionRecord[]>), pinnedPath?: string): Promise<void> {
+    const workspacePath = await this.repository.ensureWorkspace(pinnedPath)
     const notePath = documentNotePath(workspacePath, document)
     await mkdir(dirname(notePath), { recursive: true })
     const legacyPath = join(workspacePath, 'notes', `${document.id}.md`)
     if (legacyPath !== notePath) await migrateLegacyNote(legacyPath, notePath)
-    const managed = renderManagedRegions(regions, (assetPath) => relative(dirname(notePath), join(workspacePath, ...assetPath.split('/'))).replaceAll('\\', '/'))
     await this.createEditor(workspacePath).update({
       root: workspacePath,
       targetPath: notePath,
-      transform: (existing) => {
+      transform: async (existing) => {
+        // Reload inside the Markdown write lock so an older sync request cannot
+        // overwrite a newer annotation projection after waiting for the file.
+        const latest = typeof regions === 'function' ? await regions() : regions
+        const managed = renderManagedRegions(latest, (assetPath) => relative(dirname(notePath), join(workspacePath, ...assetPath.split('/'))).replaceAll('\\', '/'))
         const initial = `${renderFrontmatter(document)}\n# ${document.title}\n\n${START}\n${END}\n\n## 我的笔记\n\n`
         return replaceManagedRegionBlock(existing || initial, managed)
       }

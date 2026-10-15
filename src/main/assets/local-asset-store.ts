@@ -1,3 +1,5 @@
+/** Screenshot storage and previews stay in the workspace captured by their
+ * owning operation, including rollback cleanup after a workspace switch. */
 import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
@@ -7,7 +9,7 @@ import { WorkspaceRepository } from '../storage/workspace-repository'
 export class LocalAssetStore {
   constructor(private readonly repository: WorkspaceRepository) {}
 
-  async save(pngDataUrl: string, anchor: RegionAsset['anchor']): Promise<RegionAsset> {
+  async save(pngDataUrl: string, anchor: RegionAsset['anchor'], pinnedPath?: string): Promise<RegionAsset> {
     const match = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(pngDataUrl)
     if (!match) throw new Error('The captured region is not a valid PNG image.')
     const bytes = Buffer.from(match[1], 'base64')
@@ -15,7 +17,7 @@ export class LocalAssetStore {
       throw new Error('The captured region is empty or exceeds the 25 MB limit.')
     }
 
-    const workspacePath = await this.repository.ensureWorkspace()
+    const workspacePath = await this.repository.ensureWorkspace(pinnedPath)
     const now = new Date()
     const date = now.toISOString().slice(0, 10)
     const id = `R-${date.replaceAll('-', '')}-${randomUUID().slice(0, 8)}`
@@ -43,22 +45,22 @@ export class LocalAssetStore {
     }
   }
 
-  async withPreview(asset: RegionAsset): Promise<RegionAsset> {
+  async withPreview(asset: RegionAsset, pinnedPath?: string): Promise<RegionAsset> {
     if (!asset.relativePath || (asset.kind && asset.kind !== 'snapshot')) return asset
-    const bytes = await readFile(await this.safeAbsolutePath(asset.relativePath))
+    const bytes = await readFile(await this.safeAbsolutePath(asset.relativePath, pinnedPath))
     return { ...asset, previewDataUrl: `data:image/png;base64,${bytes.toString('base64')}` }
   }
 
-  async readDataUrl(asset: RegionAsset): Promise<string> {
+  async readDataUrl(asset: RegionAsset, pinnedPath?: string): Promise<string> {
     if (!asset.relativePath || (asset.kind && asset.kind !== 'snapshot')) {
       throw new Error('Visual questions require a screenshot annotation.')
     }
-    return (await this.withPreview(asset)).previewDataUrl as string
+    return (await this.withPreview(asset, pinnedPath)).previewDataUrl as string
   }
 
-  async delete(asset: RegionAsset): Promise<void> {
+  async delete(asset: RegionAsset, pinnedPath?: string): Promise<void> {
     if (!asset.relativePath || (asset.kind && asset.kind !== 'snapshot')) return
-    await rm(await this.safeAbsolutePath(asset.relativePath), { force: true })
+    await rm(await this.safeAbsolutePath(asset.relativePath, pinnedPath), { force: true })
   }
 
   async cleanupTemp(): Promise<void> {
@@ -68,9 +70,9 @@ export class LocalAssetStore {
     await mkdir(temporaryDirectory, { recursive: true })
   }
 
-  private async safeAbsolutePath(relativePath: string): Promise<string> {
+  private async safeAbsolutePath(relativePath: string, pinnedPath?: string): Promise<string> {
     if (isAbsolute(relativePath)) throw new Error('Workspace assets must use relative paths.')
-    const workspacePath = await this.repository.ensureWorkspace()
+    const workspacePath = await this.repository.ensureWorkspace(pinnedPath)
     const absolutePath = resolve(workspacePath, relativePath)
     const fromWorkspace = relative(workspacePath, absolutePath)
     if (isAbsolute(fromWorkspace) || fromWorkspace.startsWith(`..${sep}`) || fromWorkspace === '..') {

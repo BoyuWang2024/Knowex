@@ -1,3 +1,5 @@
+/** Memory signals carry locators and their original source identity, never
+ * annotation text; all extraction consent gates remain independently enforced. */
 import { describe, expect, it, vi } from 'vitest'
 import type { RegionRecord } from '../../shared/domain/models'
 import { DEFAULT_MEMORY_SETTINGS, type MemorySettings } from '../../shared/domain/memory'
@@ -29,6 +31,18 @@ describe('MemorySignalService', () => {
     await service.publishRegionUpdate(region({ annotation: '' }), region({ annotation: 'api_key = "abc1234567890SECRET"' }))
 
     expect(publish).not.toHaveBeenCalled()
+  })
+
+  it('retains the committed workspace identity for every eligible signal', async () => {
+    const publish = vi.fn(async () => {})
+    const service = new MemorySignalService({ sink: { publish } })
+    const sourceId = 'ws_original'
+    const updated = region({ annotation: 'User prefers concise evidence-based answers.', conversation: [{ role: 'user', content: 'I will finish the review by Friday.' }] })
+    const signals = await service.publishRegionUpdate(region({ annotation: '', conversation: [] }), updated, sourceId)
+    expect(signals).toHaveLength(2)
+    for (const signal of signals) expect(publish).toHaveBeenCalledWith(signal, sourceId)
+    await service.publishZoteroImports([updated], sourceId)
+    expect(publish).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'zotero_import' }), sourceId)
   })
 
   it('requires every opt-in gate before a signal can be queued', () => {

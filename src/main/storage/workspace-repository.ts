@@ -28,14 +28,11 @@ export class WorkspaceRepository {
   }
 
   private async ensureWorkspaceUnlocked(workspacePath: string): Promise<string> {
-    await Promise.all([
-      mkdir(join(workspacePath, '.knowex', 'imports'), { recursive: true }),
-      mkdir(join(workspacePath, '.knowex', 'tmp'), { recursive: true }),
-      mkdir(join(workspacePath, 'assets', 'regions'), { recursive: true }),
-      mkdir(join(workspacePath, 'assets', 'video-captures'), { recursive: true }),
-      mkdir(join(workspacePath, 'notes', 'videos'), { recursive: true }),
-      mkdir(join(workspacePath, 'notes'), { recursive: true })
-    ])
+    // Windows can report EPERM when concurrent recursive mkdir calls race to
+    // create the same parent. This is already inside the workspace write queue.
+    for (const directory of ['.knowex/imports', '.knowex/tmp', 'assets/regions', 'assets/video-captures', 'notes/videos', 'notes']) {
+      await mkdir(join(workspacePath, directory), { recursive: true })
+    }
     const indexPath = this.indexPath(workspacePath)
     try {
       await readFile(indexPath)
@@ -117,21 +114,21 @@ export class WorkspaceRepository {
     await this.mutate(index => { index.localFolders = (index.localFolders ?? []).filter(folder => folder.id !== id) })
   }
 
-  async getRegion(regionId: string): Promise<RegionRecord> {
-    const region = (await this.readIndex()).regions.find((item) => item.note.id === regionId)
+  async getRegion(regionId: string, pinnedPath?: string): Promise<RegionRecord> {
+    const region = (await this.readIndex(pinnedPath)).regions.find((item) => item.note.id === regionId)
     if (!region) throw new Error('The selected region no longer exists.')
     return region
   }
 
-  async addRegion(region: RegionRecord): Promise<void> {
+  async addRegion(region: RegionRecord, expectedWorkspacePath?: string): Promise<void> {
     await this.mutate((index) => {
       index.regions.push(region)
-    })
+    }, expectedWorkspacePath)
   }
 
-  async addRegions(regions: RegionRecord[]): Promise<void> {
+  async addRegions(regions: RegionRecord[], expectedWorkspacePath?: string): Promise<void> {
     if (!regions.length) return
-    await this.mutate((index) => { index.regions.push(...regions) })
+    await this.mutate((index) => { index.regions.push(...regions) }, expectedWorkspacePath)
   }
 
   /** Merge by message ID inside the repository mutation queue; position writes
@@ -146,25 +143,34 @@ export class WorkspaceRepository {
     })
   }
 
-  async updateRegion(region: RegionRecord): Promise<void> {
-    await this.mutate((index) => {
-      const position = index.regions.findIndex((item) => item.note.id === region.note.id)
-      if (position < 0) throw new Error('The selected region no longer exists.')
-      index.regions[position] = region
-    })
+  async updateRegion(region: RegionRecord, expectedWorkspacePath?: string): Promise<void> {
+    await this.editRegion(region.note.id, () => region, expectedWorkspacePath)
   }
 
-  async deleteRegion(regionId: string): Promise<RegionRecord> {
+  /** Compute revisions from the latest committed note while owning its index
+   * write queue. Reading first and replacing later would lose concurrent edits. */
+  async editRegion(regionId: string, update: (current: Readonly<RegionRecord>) => RegionRecord, expectedWorkspacePath?: string): Promise<RegionRecord> {
+    let updated!: RegionRecord
+    await this.mutate((index) => {
+      const position = index.regions.findIndex((item) => item.note.id === regionId)
+      if (position < 0) throw new Error('The selected region no longer exists.')
+      updated = update(index.regions[position])
+      index.regions[position] = updated
+    }, expectedWorkspacePath)
+    return updated
+  }
+
+  async deleteRegion(regionId: string, expectedWorkspacePath?: string): Promise<RegionRecord> {
     let deleted: RegionRecord | undefined
     await this.mutate((index) => {
       deleted = index.regions.find((item) => item.note.id === regionId)
       if (!deleted) throw new Error('The selected region no longer exists.')
       index.regions = index.regions.filter((item) => item.note.id !== regionId)
-    })
+    }, expectedWorkspacePath)
     return deleted as RegionRecord
   }
 
-  async trashRegion(regionId: string): Promise<TrashedRegionRecord> {
+  async trashRegion(regionId: string, expectedWorkspacePath?: string): Promise<TrashedRegionRecord> {
     let deleted: TrashedRegionRecord | undefined
     await this.mutate((index) => {
       const region = index.regions.find((item) => item.note.id === regionId)
@@ -173,17 +179,17 @@ export class WorkspaceRepository {
       deleted = { region, deletedAt: deletedAt.toISOString(), purgeAfter: new Date(deletedAt.getTime() + 30 * 24 * 60 * 60 * 1000).toISOString() }
       index.regions = index.regions.filter((item) => item.note.id !== regionId)
       index.trash = [...(index.trash ?? []), deleted]
-    })
+    }, expectedWorkspacePath)
     return deleted as TrashedRegionRecord
   }
 
-  async listTrash(documentId?: string): Promise<TrashedRegionRecord[]> {
-    return ((await this.readIndex()).trash ?? [])
+  async listTrash(documentId?: string, pinnedPath?: string): Promise<TrashedRegionRecord[]> {
+    return ((await this.readIndex(pinnedPath)).trash ?? [])
       .filter((entry) => !documentId || entry.region.asset.anchor.documentId === documentId)
       .sort((a, b) => b.deletedAt.localeCompare(a.deletedAt))
   }
 
-  async restoreRegion(regionId: string): Promise<RegionRecord> {
+  async restoreRegion(regionId: string, expectedWorkspacePath?: string): Promise<RegionRecord> {
     let restored: RegionRecord | undefined
     await this.mutate((index) => {
       const entry = (index.trash ?? []).find((item) => item.region.note.id === regionId)
@@ -191,22 +197,22 @@ export class WorkspaceRepository {
       restored = entry.region
       index.trash = (index.trash ?? []).filter((item) => item.region.note.id !== regionId)
       if (!index.regions.some((item) => item.note.id === regionId)) index.regions.push(entry.region)
-    })
+    }, expectedWorkspacePath)
     return restored as RegionRecord
   }
 
-  async purgeRegion(regionId: string): Promise<RegionRecord> {
+  async purgeRegion(regionId: string, expectedWorkspacePath?: string): Promise<RegionRecord> {
     let purged: RegionRecord | undefined
     await this.mutate((index) => {
       const entry = (index.trash ?? []).find((item) => item.region.note.id === regionId)
       if (!entry) throw new Error('The selected annotation is no longer in the trash.')
       purged = entry.region
       index.trash = (index.trash ?? []).filter((item) => item.region.note.id !== regionId)
-    })
+    }, expectedWorkspacePath)
     return purged as RegionRecord
   }
 
-  async purgeExpiredTrash(now = new Date()): Promise<RegionRecord[]> {
+  async purgeExpiredTrash(now = new Date(), expectedWorkspacePath?: string): Promise<RegionRecord[]> {
     const purged: RegionRecord[] = []
     await this.mutate((index) => {
       const keep: TrashedRegionRecord[] = []
@@ -215,7 +221,7 @@ export class WorkspaceRepository {
         else keep.push(entry)
       }
       index.trash = keep
-    })
+    }, expectedWorkspacePath)
     return purged
   }
 

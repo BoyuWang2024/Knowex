@@ -180,10 +180,10 @@ export function createAppServices(config: ConfigStore): AppServices {
   const memorySynthesis = new MemorySynthesisService(memory)
   const memorySignals = new MemorySignalService({
     sink: {
-      publish: async (signal) => {
+      publish: async (signal, originalSourceId) => {
         const settings = await memorySettings.getSettings()
         if (!shouldQueueMemorySignal(settings, signal.kind)) return
-        const sourceId = await currentWorkspaceSourceId()
+        const sourceId = originalSourceId ?? await currentWorkspaceSourceId()
         await memoryJobStore.enqueue({ signal, sourceId, promptVersion: 'memory-extract-v1' })
         await memoryJobRunner.wake()
       }

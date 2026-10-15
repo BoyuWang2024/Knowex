@@ -17,13 +17,14 @@ export class RegionService {
   ) {}
 
   async create(input: CreateRegionInput): Promise<RegionRecord> {
+    const workspacePath = await this.repository.ensureWorkspace()
     const now = new Date().toISOString()
     const assetWithPreview = await this.assets.save(input.pngDataUrl, {
       documentId: input.documentId,
       pageOrSlide: input.pageOrSlide,
       rect: input.rect,
       zoomAtCapture: input.zoomAtCapture
-    })
+    }, workspacePath)
     const persisted: RegionRecord = {
       asset: { ...assetWithPreview, previewDataUrl: undefined },
       note: {
@@ -40,18 +41,22 @@ export class RegionService {
 
     let indexed = false
     try {
-      await this.repository.addRegion(persisted)
+      await this.repository.addRegion(persisted, workspacePath)
       indexed = true
-      await this.syncDocument(input.documentId)
+      await this.syncDocument(input.documentId, workspacePath)
       return { ...persisted, asset: assetWithPreview }
     } catch (error) {
-      if (indexed) await this.repository.deleteRegion(persisted.note.id).catch(() => undefined)
-      await this.assets.delete(assetWithPreview).catch(() => undefined)
+      // Keep the image if rollback cannot remove its committed index record.
+      // In particular, cleanup must never follow a newly selected workspace.
+      let removed = !indexed
+      if (indexed) removed = await this.repository.deleteRegion(persisted.note.id, workspacePath).then(() => true).catch(() => false)
+      if (removed) await this.assets.delete(assetWithPreview, workspacePath).catch(() => undefined)
       throw error
     }
   }
 
   async createMarkup(input: CreateMarkupInput): Promise<RegionRecord> {
+    const workspacePath = await this.repository.ensureWorkspace()
     const now = new Date().toISOString()
     const prefix = input.kind === 'highlight' ? 'H' : input.kind === 'underline' ? 'U' : 'N'
     const assetId = `${prefix}-${now.slice(0, 10).replaceAll('-', '')}-${randomUUID().slice(0, 8)}`
@@ -84,71 +89,81 @@ export class RegionService {
 
     let indexed = false
     try {
-      await this.repository.addRegion(record)
+      await this.repository.addRegion(record, workspacePath)
       indexed = true
-      await this.syncDocument(input.documentId)
+      await this.syncDocument(input.documentId, workspacePath)
       return record
     } catch (error) {
-      if (indexed) await this.repository.deleteRegion(record.note.id).catch(() => undefined)
+      if (indexed) await this.repository.deleteRegion(record.note.id, workspacePath).catch(() => undefined)
       throw error
     }
   }
 
   async update(input: UpdateRegionInput): Promise<RegionRecord> {
-    const region = await this.repository.getRegion(input.regionId)
-    const updated: RegionRecord = {
-      ...region,
-      asset: { ...region.asset, color: input.color ?? region.asset.color },
-      note: {
-        ...region.note,
-        revisions: region.note.annotation !== input.annotation.trim() || region.note.title !== input.title.trim() || region.note.tags.join(',') !== input.tags.join(',')
-          ? [...(region.note.revisions ?? []), { title: region.note.title, annotation: region.note.annotation, tags: region.note.tags, updatedAt: region.note.updatedAt }] : region.note.revisions,
-        title: input.title.trim(),
-        annotation: input.annotation.trim(),
-        tags: [...new Set(input.tags.map((tag) => tag.trim().replace(/^#/, '')).filter(Boolean))],
-        conversation: input.conversation,
-        updatedAt: new Date().toISOString()
+    const { workspacePath, workspaceId } = await this.repository.getWorkspaceIdentity()
+    const title = input.title.trim(), annotation = input.annotation.trim()
+    const tags = [...new Set(input.tags.map(tag => tag.trim().replace(/^#/, '')).filter(Boolean))]
+    let previous!: RegionRecord
+    const updated = await this.repository.editRegion(input.regionId, region => {
+      previous = region
+      const changed = region.note.annotation !== annotation || region.note.title !== title || region.note.tags.length !== tags.length || region.note.tags.some((tag, index) => tag !== tags[index])
+      return {
+        ...region,
+        asset: { ...region.asset, color: input.color ?? region.asset.color },
+        note: {
+          ...region.note,
+          revisions: changed ? [...(region.note.revisions ?? []), { title: region.note.title, annotation: region.note.annotation, tags: region.note.tags, updatedAt: region.note.updatedAt }] : region.note.revisions,
+          title, annotation, tags,
+          conversation: input.conversation,
+          updatedAt: new Date().toISOString()
+        }
       }
-    }
-    await this.repository.updateRegion(updated)
-    await this.syncDocument(region.asset.anchor.documentId)
-    await this.memorySignals?.publishRegionUpdate(region, updated).catch(() => undefined)
-    return this.withPreview(updated)
+    }, workspacePath)
+    await this.syncDocument(updated.asset.anchor.documentId, workspacePath)
+    await this.memorySignals?.publishRegionUpdate(previous, updated, workspaceId).catch(() => undefined)
+    return this.withPreview(updated, workspacePath)
   }
 
   async delete(regionId: string): Promise<void> {
-    const entry = await this.repository.trashRegion(regionId)
-    await this.syncDocument(entry.region.asset.anchor.documentId)
+    const workspacePath = await this.repository.ensureWorkspace()
+    const entry = await this.repository.trashRegion(regionId, workspacePath)
+    await this.syncDocument(entry.region.asset.anchor.documentId, workspacePath)
   }
 
   async listTrash(documentId?: string): Promise<TrashedRegionRecord[]> {
-    await this.purgeExpired()
-    return Promise.all((await this.repository.listTrash(documentId)).map(async (entry) => ({ ...entry, region: await this.withPreview(entry.region) })))
+    const workspacePath = await this.repository.ensureWorkspace()
+    await this.purgeExpired(workspacePath)
+    return Promise.all((await this.repository.listTrash(documentId, workspacePath)).map(async (entry) => ({ ...entry, region: await this.withPreview(entry.region, workspacePath) })))
   }
 
   async restore(regionId: string): Promise<RegionRecord> {
-    const region = await this.repository.restoreRegion(regionId)
-    await this.syncDocument(region.asset.anchor.documentId)
-    return this.withPreview(region)
+    const workspacePath = await this.repository.ensureWorkspace()
+    const region = await this.repository.restoreRegion(regionId, workspacePath)
+    await this.syncDocument(region.asset.anchor.documentId, workspacePath)
+    return this.withPreview(region, workspacePath)
   }
 
   async purge(regionId: string): Promise<void> {
-    const region = await this.repository.purgeRegion(regionId)
-    await this.assets.delete(region.asset)
+    const workspacePath = await this.repository.ensureWorkspace()
+    const region = await this.repository.purgeRegion(regionId, workspacePath)
+    await this.assets.delete(region.asset, workspacePath)
   }
 
-  async purgeExpired(): Promise<number> {
-    const regions = await this.repository.purgeExpiredTrash()
-    await Promise.all(regions.map((region) => this.assets.delete(region.asset)))
+  async purgeExpired(pinnedPath?: string): Promise<number> {
+    const workspacePath = pinnedPath ?? await this.repository.ensureWorkspace()
+    const regions = await this.repository.purgeExpiredTrash(new Date(), workspacePath)
+    await Promise.all(regions.map((region) => this.assets.delete(region.asset, workspacePath)))
     return regions.length
   }
 
   async list(documentId: string): Promise<RegionRecord[]> {
-    return Promise.all((await this.repository.listRegions(documentId)).map((region) => this.withPreview(region)))
+    const workspacePath = await this.repository.ensureWorkspace()
+    return Promise.all((await this.repository.listRegions(documentId, workspacePath)).map((region) => this.withPreview(region, workspacePath)))
   }
 
   async importZotero(documentId: string, items: ZoteroImportedRecord[]): Promise<number> {
-    const existing = await this.repository.listRegions(documentId)
+    const { workspacePath, workspaceId } = await this.repository.getWorkspaceIdentity()
+    const existing = await this.repository.listRegions(documentId, workspacePath)
     const existingKeys = new Set(existing.map((region) => region.asset.externalKey).filter(Boolean))
     const now = new Date().toISOString()
     const records: RegionRecord[] = items.filter((item) => !existingKeys.has(item.key)).map((item, index) => {
@@ -182,23 +197,20 @@ export class RegionService {
         }
       }
     })
-    await this.repository.addRegions(records)
+    await this.repository.addRegions(records, workspacePath)
     if (records.length) {
-      await this.syncDocument(documentId)
-      await this.memorySignals?.publishZoteroImports(records).catch(() => undefined)
+      await this.syncDocument(documentId, workspacePath)
+      await this.memorySignals?.publishZoteroImports(records, workspaceId).catch(() => undefined)
     }
     return records.length
   }
 
-  private async withPreview(region: RegionRecord): Promise<RegionRecord> {
-    return { ...region, asset: await this.assets.withPreview(region.asset) }
+  private async withPreview(region: RegionRecord, workspacePath: string): Promise<RegionRecord> {
+    return { ...region, asset: await this.assets.withPreview(region.asset, workspacePath) }
   }
 
-  private async syncDocument(documentId: string): Promise<void> {
-    const [document, regions] = await Promise.all([
-      this.repository.getDocument(documentId),
-      this.repository.listRegions(documentId)
-    ])
-    await this.notes.sync(document, regions)
+  private async syncDocument(documentId: string, workspacePath: string): Promise<void> {
+    const document = await this.repository.getDocument(documentId, workspacePath)
+    await this.notes.sync(document, () => this.repository.listRegions(documentId, workspacePath), workspacePath)
   }
 }

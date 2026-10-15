@@ -5,7 +5,7 @@ import { decideMemoryExtractionEligibility, sha256 } from './memory-eligibility'
 import { persistedRegionText } from './memory-source-text'
 
 export interface MemorySignalSink {
-  publish(signal: MemorySignal): Promise<void>
+  publish(signal: MemorySignal, sourceId?: string): Promise<void>
 }
 
 export interface MemorySignalServiceOptions {
@@ -23,12 +23,13 @@ export class MemorySignalService {
     this.now = options.now ?? (() => new Date().toISOString())
   }
 
-  async publishRegionUpdate(previous: RegionRecord, updated: RegionRecord): Promise<MemorySignal[]> {
+  async publishRegionUpdate(previous: RegionRecord, updated: RegionRecord, sourceId?: string): Promise<MemorySignal[]> {
     const signals: MemorySignal[] = []
     const annotationText = persistedRegionText(updated, 'annotation')
     const previousAnnotationHash = sha256(persistedRegionText(previous, 'annotation'))
     signals.push(...await this.maybePublish({
       kind: 'annotation',
+      sourceId,
       documentId: updated.asset.anchor.documentId,
       regionId: updated.note.id,
       text: annotationText,
@@ -39,6 +40,7 @@ export class MemorySignalService {
     const previousConversationHash = sha256(persistedRegionText(previous, 'saved_conversation'))
     signals.push(...await this.maybePublish({
       kind: 'saved_conversation',
+      sourceId,
       documentId: updated.asset.anchor.documentId,
       regionId: updated.note.id,
       text: conversationText,
@@ -47,11 +49,12 @@ export class MemorySignalService {
     return signals
   }
 
-  async publishZoteroImports(records: RegionRecord[]): Promise<MemorySignal[]> {
+  async publishZoteroImports(records: RegionRecord[], sourceId?: string): Promise<MemorySignal[]> {
     const signals: MemorySignal[] = []
     for (const record of records) {
       signals.push(...await this.maybePublish({
         kind: 'zotero_import',
+        sourceId,
         documentId: record.asset.anchor.documentId,
         regionId: record.note.id,
         text: persistedRegionText(record, 'zotero_import')
@@ -60,7 +63,7 @@ export class MemorySignalService {
     return signals
   }
 
-  private async maybePublish(input: { kind: MemorySignal['kind']; documentId: string; regionId: string; text: string; previousHash?: string }): Promise<MemorySignal[]> {
+  private async maybePublish(input: { kind: MemorySignal['kind']; sourceId?: string; documentId: string; regionId: string; text: string; previousHash?: string }): Promise<MemorySignal[]> {
     const decision = decideMemoryExtractionEligibility({ kind: input.kind, persisted: true, text: input.text, previousHash: input.previousHash })
     if (!decision.eligible) return []
     const signal: MemorySignal = {
@@ -72,7 +75,9 @@ export class MemorySignalService {
       reasonCode: decision.reason,
       createdAt: this.now()
     }
-    await this.options.sink.publish(signal)
+    // The source identity belongs to the committed note, even if the user has
+    // selected another workspace while Markdown synchronization was pending.
+    await this.options.sink.publish(signal, input.sourceId)
     return [signal]
   }
 }
