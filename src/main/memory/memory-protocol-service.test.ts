@@ -1,5 +1,5 @@
 /** Exercises the backend Memory protocol facade without AI, IPC, renderer, or Video dependencies. */
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { describe, expect, it } from 'vitest'
@@ -30,6 +30,14 @@ async function withService<T>(fn: (service: MemoryProtocolService) => Promise<T>
 }
 
 describe('MemoryProtocolService', () => {
+  it('resolves a saved fact to its scoped canonical file for main-process reveal', async () => {
+    await withService(async service => {
+      const saved = await service.remember({ layer: 'profile', claim: 'Locate this saved source.', kind: 'fact' })
+      const source = await service.revealSource({ factId: saved.factId })
+      expect(source).toMatchObject({ layer: 'profile', factId: saved.factId })
+      expect(await readFile((source as { filePath: string }).filePath, 'utf8')).toContain('Locate this saved source.')
+    })
+  })
   it('performs explicit Remember without any AI dependency', async () => {
     await withService(async (service) => {
       const result = await service.remember({

@@ -1,5 +1,5 @@
 /** PDF page rendering, text-selection geometry, and page-local evidence interactions. */
-import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import * as pdfjs from 'pdfjs-dist'
 import type { AnnotationColor, AnnotationKind, NormalizedRect, RegionRecord } from '@shared/domain/models'
 import { CaptureOverlay, type ReaderTool } from '../capture/CaptureOverlay'
@@ -35,6 +35,7 @@ interface Props {
   onRegionClick(regionId: string): void
   onClearRegionSelection(): void
   onElement(page: number, element: HTMLDivElement | null): void
+  onGeometryChange?(): void
   onRenderingChange(page: number, rendering: boolean): void
   onTextContent?(page: number, text: string): void
   searchTerms: string[]
@@ -60,7 +61,7 @@ export function PdfPageView(props: Props): React.JSX.Element {
     return () => { cancelled = true }
   }, [props.document, props.pageNumber])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const element = stageRef.current
     props.onElement(props.pageNumber, element)
     return () => props.onElement(props.pageNumber, null)
@@ -76,6 +77,10 @@ export function PdfPageView(props: Props): React.JSX.Element {
   }, [props.lazy, props.scrollRoot, visible])
 
   const viewport = useMemo(() => pdfPage?.getViewport({ scale: props.scale }) ?? null, [pdfPage, props.scale])
+
+  // The parent restores its page-relative scroll anchor before a newly loaded
+  // page size can be mistaken for a user scroll to another page.
+  useLayoutEffect(() => { if (viewport) props.onGeometryChange?.() }, [viewport, props.onGeometryChange])
 
   useEffect(() => {
     if (!pdfPage || !viewport || !visible || !canvasRef.current || !textLayerRef.current) return

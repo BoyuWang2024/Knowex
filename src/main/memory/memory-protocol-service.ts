@@ -7,6 +7,7 @@ import type { MemoryRebuildResult, MemoryRebuildService } from './memory-rebuild
 import type { MemoryRecallService } from './memory-recall-service'
 import type { MemoryReconcileResult, MemoryReconciler } from './memory-reconciler'
 import type { MemorySettingsService } from './memory-settings-service'
+import type { MemorySourceLocator } from '../../shared/domain/memory'
 
 export class MemoryProtocolService {
   constructor(
@@ -90,10 +91,9 @@ export class MemoryProtocolService {
     return { deleted: true }
   }
 
-  async revealSource(input: GetMemoryFactInput): Promise<{ factId: string; sourceId: string; documentId?: string }> {
+  async revealSource(input: GetMemoryFactInput): Promise<MemorySourceLocator & { filePath: string }> {
     await this.beforeRead?.()
-    const fact = await this.store.getFact(input)
-    if (!fact) throw new Error('Memory fact not found.')
-    return { factId: fact.id, sourceId: fact.sourceId, documentId: fact.documentId }
+    const { fact, filePath } = await this.store.locateSource(input)
+    return { factId: fact.id, sourceId: fact.sourceId, layer: fact.layer, documentId: fact.documentId, regionId: fact.provenance.regionId, pageOrSlide: fact.provenance.pageOrSlide, filePath }
   }
 }

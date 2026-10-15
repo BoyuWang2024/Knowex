@@ -1,6 +1,6 @@
 /** Reader viewport geometry and zoom; UI fit preference survives restarts while
  * document page/scale restoration remains owned by the application session. */
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import type { ReadingMode } from '@shared/domain/models'
 import type { FitMode } from './reader-types'
@@ -22,6 +22,9 @@ export function useReaderViewport({ preferenceScope, document, page, scale, mode
   const scrollRef = useRef<HTMLDivElement>(null)
   const pageElements = useRef(new Map<number, HTMLDivElement>())
   const lastReportedPage = useRef(page)
+  // Keep a document-relative anchor while placeholder dimensions and automatic
+  // fit scales settle. Pixel scrollTop alone drifts to a different PDF page.
+  const scrollAnchor = useRef({ page, fraction: 0 })
   const scrolledDocument = useRef<PDFDocumentProxy | null>(null)
   const scrollFrame = useRef<number | undefined>(undefined)
   const fitRequest = useRef(0)
@@ -63,7 +66,7 @@ export function useReaderViewport({ preferenceScope, document, page, scale, mode
     } catch { if (request === fitRequest.current) onError?.() }
   }, [document, page, onScaleChange, onError])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (zoomCommit.current !== undefined) return
     zoomTarget.current = scale
     visualScaleRef.current = scale
@@ -147,6 +150,15 @@ export function useReaderViewport({ preferenceScope, document, page, scale, mode
     else pageElements.current.delete(pageNumber)
   }, [])
 
+  const restoreScrollAnchor = useCallback((): void => {
+    if (mode !== 'continuous') return
+    const container = scrollRef.current
+    const element = pageElements.current.get(scrollAnchor.current.page)
+    if (!container || !element) return
+    const rect = element.getBoundingClientRect()
+    container.scrollTop += rect.top - container.getBoundingClientRect().top + scrollAnchor.current.fraction * rect.height
+  }, [mode])
+
   const reportVisiblePage = (): void => {
     if (mode !== 'continuous' || !scrollRef.current) return
     if (scrollFrame.current) cancelAnimationFrame(scrollFrame.current)
@@ -161,22 +173,25 @@ export function useReaderViewport({ preferenceScope, document, page, scale, mode
         const distance = Math.abs(rect.top + Math.min(rect.height / 2, container.clientHeight * 0.3) - center)
         if (distance < nearestDistance) { nearestDistance = distance; nearestPage = pageNumber }
       }
+      const anchorRect = pageElements.current.get(nearestPage)?.getBoundingClientRect()
+      if (anchorRect?.height) scrollAnchor.current = { page: nearestPage, fraction: (container.getBoundingClientRect().top - anchorRect.top) / anchorRect.height }
       if (nearestPage !== lastReportedPage.current) { lastReportedPage.current = nearestPage; onPageChange(nearestPage) }
     })
   }
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!document || mode !== 'continuous') return
     if (scrolledDocument.current === document && page === lastReportedPage.current) return
     // Initial metadata load must scroll too: the saved page already equals the state.
     scrolledDocument.current = document
     lastReportedPage.current = page
-    const element = pageElements.current.get(page)
-    const container = scrollRef.current
+    scrollAnchor.current = { page, fraction: 0 }
     // scrollIntoView also scrolls every clipping ancestor, which can move the
     // reader toolbar above the split pane when restoring a saved note.
-    if (element && container) container.scrollTop += element.getBoundingClientRect().top - container.getBoundingClientRect().top
-  }, [document, mode, page])
+    restoreScrollAnchor()
+  }, [document, mode, page, restoreScrollAnchor])
 
-  return { scrollRef, fitMode, visualScale, setFitMode, fitWidth, fitHeight, setManualScale, goToPage, registerPage, reportVisiblePage }
+  useLayoutEffect(() => { restoreScrollAnchor() }, [scale, visualScale, restoreScrollAnchor])
+
+  return { scrollRef, fitMode, visualScale, setFitMode, fitWidth, fitHeight, setManualScale, goToPage, registerPage, restoreScrollAnchor, reportVisiblePage }
 }

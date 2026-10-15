@@ -217,6 +217,16 @@ export interface MemorySynthesizeInput {
   language?: 'zh-CN' | 'en-US'
 }
 
+/** Renderer navigation uses logical IDs only; canonical paths stay in main. */
+export interface MemorySourceLocator {
+  factId: string
+  sourceId: string
+  layer: MemoryLayer
+  documentId?: string
+  regionId?: string
+  pageOrSlide?: number
+}
+
 export interface MemorySynthesizeResult {
   answer: string
   citations: MemoryTraceItem[]

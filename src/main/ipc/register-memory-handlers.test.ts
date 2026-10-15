@@ -2,6 +2,9 @@
 import { describe, expect, it, vi } from 'vitest'
 import { IPC_CHANNELS } from '../../shared/contracts/channels'
 import { DEFAULT_MEMORY_SETTINGS } from '../../shared/domain/memory'
+import { shell } from 'electron'
+
+vi.mock('electron', () => ({ shell: { showItemInFolder: vi.fn() } }))
 
 const captured = vi.hoisted(() => new Map<string, (...args: unknown[]) => unknown>())
 
@@ -14,6 +17,18 @@ vi.mock('./trusted-ipc-sender', () => ({
 const { registerMemoryHandlers } = await import('./register-memory-handlers')
 
 describe('registerMemoryHandlers', () => {
+  it('reveals canonical profile files in main without returning paths, and returns research anchors for navigation', async () => {
+    const factId = 'mem_123e4567-e89b-12d3-a456-426614174000'
+    const profile = { factId, sourceId: 'profile', layer: 'profile', filePath: 'C:\\fixture\\memory\\profile.md' }
+    const research = { factId, sourceId: 'workspace', layer: 'research', documentId: 'doc-1', regionId: 'region-1', pageOrSlide: 3, filePath: 'D:\\fixture\\notes\\doc-1.md' }
+    const memory = { revealSource: vi.fn().mockResolvedValueOnce(profile).mockResolvedValueOnce(research) }
+    registerMemoryHandlers({ memory } as never)
+    const reveal = captured.get(IPC_CHANNELS.memoryRevealSource)!
+    await expect(reveal({}, { factId })).resolves.toEqual({ factId, sourceId: 'profile', layer: 'profile' })
+    expect(shell.showItemInFolder).toHaveBeenCalledWith(profile.filePath)
+    await expect(reveal({}, { factId })).resolves.toEqual({ factId, sourceId: 'workspace', layer: 'research', documentId: 'doc-1', regionId: 'region-1', pageOrSlide: 3 })
+    expect(shell.showItemInFolder).toHaveBeenCalledTimes(1)
+  })
   it('refreshes settings and resumes or pauses the runner only after a durable save', async () => {
     const memorySettings = { getSettings: vi.fn(), saveSettings: vi.fn(async value => value) }
     const memoryJobRunner = { pause: vi.fn(), resume: vi.fn(async () => {}) }

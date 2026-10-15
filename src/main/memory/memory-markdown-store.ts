@@ -8,6 +8,7 @@ import type { MemoryIndexPort } from './memory-index'
 import { sha256Text as sha256Markdown } from './memory-projection'
 import type { MemorySourceRegistry } from './memory-source-registry'
 import { MemoryScopeRouter } from './memory-scope-router'
+import { resolvePathInsideRoot } from './memory-path-policy'
 
 export interface MemoryMarkdownStoreOptions {
   router: MemoryScopeRouter
@@ -74,6 +75,15 @@ export class MemoryMarkdownStore {
 
   async getFact(input: GetMemoryFactInput): Promise<MemoryFact | undefined> {
     return (await this.findFact(input.factId))?.fact
+  }
+
+  /** Main-only canonical locator. Revalidate the filesystem boundary before an
+   * OS reveal; cached IDs cannot escape the current registry scope. */
+  async locateSource(input: GetMemoryFactInput): Promise<{ fact: MemoryFact; filePath: string }> {
+    const found = await this.findFact(input.factId)
+    if (!found) throw new Error('Memory fact not found.')
+    const path = await resolvePathInsideRoot({ root: found.root, targetPath: found.filePath })
+    return { fact: found.fact, filePath: path.targetRealPath }
   }
 
   async correct(input: CorrectMemoryInput): Promise<MemoryMutationResult> {

@@ -1,4 +1,5 @@
 /** Memory IPC registrar; exposes validated management commands without raw Markdown, DB, config, or filesystem access. */
+import { shell } from 'electron'
 import { memorySettingsSchema, rememberMemoryInputSchema, getMemoryFactInputSchema, correctMemoryInputSchema, updateMemoryNotabilityInputSchema, forgetMemoryInputSchema, purgeMemoryInputSchema, recallMemoryInputSchema, entityMemoryInputSchema, rebuildMemoryIndexInputSchema, retryMemoryActivityInputSchema, synthesizeMemoryInputSchema, previewMemoryBackfillInputSchema, startMemoryBackfillInputSchema } from '../../shared/contracts/schemas/memory'
 import { IPC_CHANNELS } from '../../shared/contracts/channels'
 import type { MemoryProtocolService } from '../memory/memory-protocol-service'
@@ -47,7 +48,11 @@ export function registerMemoryHandlers(services: MemoryHandlerServices): void {
   registerTrustedHandler(IPC_CHANNELS.memoryCheckConsistency, () => services.memory.checkConsistency())
   registerTrustedHandler(IPC_CHANNELS.memoryRebuildIndex, (_event, input: unknown) => services.memory.rebuildIndex(rebuildMemoryIndexInputSchema.parse(input)?.reason))
   registerTrustedHandler(IPC_CHANNELS.memoryDeleteDerivedIndex, () => services.memory.deleteDerivedIndex())
-  registerTrustedHandler(IPC_CHANNELS.memoryRevealSource, (_event, input: unknown) => services.memory.revealSource(getMemoryFactInputSchema.parse(input)))
+  registerTrustedHandler(IPC_CHANNELS.memoryRevealSource, async (_event, input: unknown) => {
+    const { filePath, ...locator } = await services.memory.revealSource(getMemoryFactInputSchema.parse(input))
+    if (!locator.documentId) shell.showItemInFolder(filePath)
+    return locator
+  })
   registerTrustedHandler(IPC_CHANNELS.memoryActivityList, () => services.memoryActivity?.list() ?? [])
   registerTrustedHandler(IPC_CHANNELS.memoryActivitySummary, () => services.memoryActivity?.summary() ?? {})
   registerTrustedHandler(IPC_CHANNELS.memoryActivityRetry, (_event, input: unknown) => {

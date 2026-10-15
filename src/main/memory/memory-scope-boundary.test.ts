@@ -39,6 +39,7 @@ it('lists only the current workspace and profile; stale fact IDs cannot edit ano
   expect((await service.listFacts()).map(fact => fact.id)).toEqual(expect.arrayContaining([profile.factId, second.factId]))
   expect((await service.listFacts()).map(fact => fact.id)).not.toContain(first.factId)
   expect(await service.getFact({ factId: first.factId })).toBeUndefined()
+  await expect(service.revealSource({ factId: first.factId })).rejects.toThrow('not found')
   await expect(service.correct({ factId: first.factId, claim: 'Wrong workspace edit', reason: 'test' })).rejects.toThrow('not found')
   switchWorkspace()
   expect(await service.getFact({ factId: first.factId })).toMatchObject({ claim: 'Project A decision.' })

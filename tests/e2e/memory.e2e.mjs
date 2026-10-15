@@ -1,9 +1,10 @@
 /** Memory workflows use real IPC, Markdown and PGlite. Synthetic facts live in
  * this test's isolated workspace; no live provider or personal records are used. */
 import { test, expect, choosePath, finishOnboarding } from './fixtures.mjs'
-import { mkdir, readFile, writeFile, rm } from 'node:fs/promises'
+import { mkdir, readFile, writeFile, rm, rename } from 'node:fs/promises'
 import { join } from 'node:path'
 import { textContrasts } from './visual-checks.mjs'
+import { writeSamplePdf } from './sample-document.mjs'
 
 async function prepareMemory({ app, page, workspace }) {
   await finishOnboarding(page)
@@ -19,6 +20,84 @@ async function prepareMemory({ app, page, workspace }) {
     ])
   })
 }
+
+test('Memory sources jump to the original document page and note, while missing files retain a retryable detail', async ({ knowex }, testInfo) => {
+  const { app, page, root } = knowex
+  await prepareMemory(knowex)
+  const sourcePath = join(root, 'memory-source.pdf'), otherPath = join(root, 'other-document.pdf')
+  await writeSamplePdf(sourcePath, 3); await writeSamplePdf(otherPath)
+  await choosePath(app, sourcePath); await page.getByRole('button', { name: '打开文件', exact: true }).first().click()
+  await expect(page.locator('.textLayer').first()).toContainText('Knowex test document')
+  const locator = await page.evaluate(async () => {
+    const document = (await window.knowex.document.list()).find(item => item.title === 'memory-source')
+    const region = await window.knowex.region.createMarkup({ documentId: document.id, kind: 'highlight', pageOrSlide: 2, rect: { x: .08, y: .05, width: .7, height: .05 }, zoomAtCapture: 1, color: 'yellow', selectedText: 'Synthetic original Memory evidence on page two.' })
+    const saved = await window.knowex.memory.remember({ layer: 'research', documentId: document.id, regionId: region.note.id, claim: '来源跳转测试事实。', kind: 'fact' })
+    return { factId: saved.factId, regionId: region.note.id, documentId: document.id }
+  })
+  await choosePath(app, otherPath); await page.getByRole('button', { name: '打开文件', exact: true }).first().click()
+  await expect(page.locator('.document-tabs').getByRole('tab', { name: 'other-document', exact: true })).toHaveAttribute('aria-selected', 'true')
+  const openDetail = async () => {
+    await page.getByRole('button', { name: '记忆', exact: true }).click()
+    await page.getByRole('tab', { name: '搜索', exact: true }).click()
+    await page.locator('.memory-fact-card').filter({ hasText: '来源跳转测试事实' }).click()
+  }
+  await openDetail()
+  await page.getByRole('button', { name: '打开文献来源', exact: true }).click()
+  await expect(page.getByRole('dialog', { name: '记忆中心' })).toHaveCount(0)
+  await expect(page.locator('.document-tabs').getByRole('tab', { name: 'memory-source', exact: true })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.locator('.page-control input')).toHaveValue('2')
+  await expect(page.locator('.workspace-tabs').getByRole('button', { name: '笔记', exact: true })).toHaveAttribute('aria-current', 'page')
+  await expect(page.locator('.region-editor textarea').first()).toBeVisible()
+  await page.locator('.region-editor textarea').first().fill('来源跳转后的笔记草稿会保留。')
+  await expect(page.locator('.page-stage[data-page-number="2"] .textLayer')).toContainText('Knowex test document')
+  await expect(page.locator('.reader-loading')).toHaveCount(0)
+  await expect(page.locator('.page-control input')).toHaveValue('2')
+  await expect.poll(() => page.locator('.page-stage[data-page-number="2"]').evaluate(node => Math.abs(node.getBoundingClientRect().top - node.closest('.reader-scroll').getBoundingClientRect().top))).toBeLessThan(30)
+  await page.screenshot({ path: testInfo.outputPath('memory-source-restored.png') })
+  const restored = await page.evaluate(async locator => (await window.knowex.region.list(locator.documentId)).find(item => item.note.id === locator.regionId), locator)
+  expect(restored.asset.selectedText).toContain('page two')
+  await page.locator('.document-tabs').getByRole('tab', { name: 'other-document', exact: true }).click()
+  await rename(sourcePath, sourcePath + '.away')
+  await openDetail(); await page.getByRole('button', { name: '打开文献来源', exact: true }).click()
+  await expect(page.locator('.memory-source-action').getByRole('alert')).toBeVisible()
+  await expect(page.locator('.memory-detail h3')).toContainText('来源跳转测试事实')
+  await rename(sourcePath + '.away', sourcePath)
+  await page.getByRole('button', { name: '打开文献来源', exact: true }).click()
+  await expect(page.getByRole('dialog', { name: '记忆中心' })).toHaveCount(0)
+  await expect(page.locator('.page-control input')).toHaveValue('2')
+  await expect(page.locator('.region-editor textarea').first()).toHaveValue('来源跳转后的笔记草稿会保留。')
+  await page.locator('.document-tabs').getByRole('tab', { name: 'other-document', exact: true }).click()
+  await page.evaluate(id => window.knowex.region.delete(id), locator.regionId)
+  await openDetail(); await page.getByRole('button', { name: '打开文献来源', exact: true }).click()
+  await expect(page.locator('.memory-source-action').getByRole('alert')).toContainText('来源批注已删除或移入回收站')
+  await expect(page.locator('.memory-detail h3')).toContainText('来源跳转测试事实')
+  await page.evaluate(id => window.knowex.region.restore(id), locator.regionId)
+  await page.getByRole('button', { name: '打开文献来源', exact: true }).click()
+  await expect(page.getByRole('dialog', { name: '记忆中心' })).toHaveCount(0)
+  await expect(page.locator('.region-editor textarea').first()).toHaveValue('来源跳转后的笔记草稿会保留。')
+  expect(knowex.errors).toEqual([])
+})
+
+test('file-only Memory sources are revealed by main and provide a localized receipt', async ({ knowex }) => {
+  const { app, page, workspace, root } = knowex
+  await prepareMemory(knowex)
+  await page.evaluate(() => window.knowex.memory.remember({ layer: 'profile', claim: '个人文件定位测试。', kind: 'preference' }))
+  // Capture the OS reveal request rather than opening a real Explorer window.
+  await app.evaluate(({ shell }) => { globalThis.knowexRevealedMemoryFiles = []; shell.showItemInFolder = path => globalThis.knowexRevealedMemoryFiles.push(path) })
+  await page.getByRole('button', { name: '记忆', exact: true }).click()
+  await page.getByRole('tab', { name: '搜索', exact: true }).click()
+  for (const claim of ['石墨烯测试记忆', '个人文件定位测试']) {
+    await page.locator('.memory-fact-card').filter({ hasText: claim }).click()
+    await page.getByRole('button', { name: '在文件夹中定位记忆文件', exact: true }).click()
+    await expect(page.locator('.memory-source-action').getByRole('status')).toHaveText('已定位记忆文件。')
+  }
+  expect(await app.evaluate(() => globalThis.knowexRevealedMemoryFiles)).toEqual([join(workspace, 'memory', 'workspace.md'), join(root, 'profile', 'memory', 'profile.md')])
+  await page.evaluate(() => window.knowex.language.set('en-US'))
+  const reveal = page.getByRole('button', { name: 'Show Memory file in folder', exact: true })
+  await reveal.focus(); await page.keyboard.press('Enter')
+  await expect(page.locator('.memory-source-action').getByRole('status')).toHaveText('Located the Memory file.')
+  expect(knowex.errors).toEqual([])
+})
 
 test('Memory synthesis works without an open document and citations and entities expose their saved facts', async ({ knowex }, testInfo) => {
   const { page } = knowex
@@ -185,6 +264,7 @@ test('switching workspaces keeps profile Memory and isolates project facts and s
   await expect(page.locator('.workspace-pill')).toContainText('second-workspace')
   const second = await page.evaluate(() => window.knowex.memory.remember({ layer: 'workspace', claim: '第二项目独立的实验结论。', kind: 'fact' }))
   await page.getByRole('button', { name: '记忆', exact: true }).click()
+  await page.getByRole('tab', { name: '搜索', exact: true }).click()
   await expect(page.locator('.memory-fact-card')).toHaveCount(2)
   await expect(page.locator('.memory-fact-card').filter({ hasText: '第二项目独立' })).toBeVisible()
   await expect(page.locator('.memory-fact-card').filter({ hasText: '个人偏好' })).toBeVisible()
@@ -193,6 +273,7 @@ test('switching workspaces keeps profile Memory and isolates project facts and s
   await page.screenshot({ path: testInfo.outputPath('memory-workspace-isolation.png') })
   await page.keyboard.press('Escape'); await choosePath(app, workspace); await page.locator('.workspace-pill').click()
   await page.getByRole('button', { name: '记忆', exact: true }).click()
+  await page.getByRole('tab', { name: '搜索', exact: true }).click()
   await expect(page.locator('.memory-fact-card').filter({ hasText: '石墨烯测试' })).toBeVisible()
   await expect(page.locator('.memory-fact-card').filter({ hasText: '第二项目独立' })).toHaveCount(0)
   expect(await page.evaluate(id => window.knowex.memory.getFact({ factId: id }), second.factId)).toBeUndefined()

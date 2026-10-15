@@ -12,10 +12,12 @@ import { MemoryOverview } from './MemoryOverview'
 import { MemorySearchPanel } from './MemorySearchPanel'
 import { MemorySynthesisPanel } from './MemorySynthesisPanel'
 import { MEMORY_TEXT } from './memory-text'
+import { MemorySourceNavigationContext } from './memory-navigation'
+import type { MemorySourceLocator } from '@shared/domain/memory'
 
 type Tab = 'overview' | 'search' | 'entities' | 'synthesize' | 'backfill' | 'activity' | 'diagnostics'
 
-export function MemoryCenterDialog({ open, memory, documentId, onClose }: { open: boolean; memory: MemoryRendererState; documentId?: string; onClose(): void }): React.JSX.Element | null {
+export function MemoryCenterDialog({ open, memory, documentId, onClose, onOpenSource }: { open: boolean; memory: MemoryRendererState; documentId?: string; onClose(): void; onOpenSource(source: MemorySourceLocator): Promise<void> }): React.JSX.Element | null {
   const { language } = useI18n()
   const text = MEMORY_TEXT[language]
   const [tab, setTab] = useState<Tab>('overview')
@@ -26,6 +28,7 @@ export function MemoryCenterDialog({ open, memory, documentId, onClose }: { open
   if (!open) return null
   const tabs: Array<[Tab, string]> = [['overview', text.overview], ['search', text.search], ['entities', text.entities], ['synthesize', text.synthesize], ['backfill', text.backfill], ['activity', text.activity], ['diagnostics', text.diagnostics]]
   return (
+    <MemorySourceNavigationContext.Provider value={onOpenSource}>
     <div className="dialog-backdrop" role="presentation" onMouseDown={onClose}>
       <section ref={dialogRef} className="dialog memory-center" role="dialog" aria-modal="true" aria-labelledby="memory-center-title" onMouseDown={(event) => event.stopPropagation()}>
         <div className="dialog-header">
@@ -48,5 +51,6 @@ export function MemoryCenterDialog({ open, memory, documentId, onClose }: { open
         <div className="dialog-actions"><button type="button" className="button" onClick={() => setRefreshKey((value) => value + 1)}><Search size={15} />{text.refresh}</button><button type="button" className="button primary" onClick={() => setTab('synthesize')}><Sparkles size={15} />{text.synthesize}</button></div>
       </section>
     </div>
+    </MemorySourceNavigationContext.Provider>
   )
 }

@@ -11,6 +11,7 @@ import type { ReadingResume } from '../reading-resume'
 import { closeDocumentTab, readDocumentTabs, saveDocumentTabs, type DocumentTabsState } from '../document-tabs'
 import type { LocalFolderLocationInput } from '@shared/contracts/schemas/library-folders'
 import type { AppNotice } from './useNotice'
+import type { MemorySourceLocator } from '@shared/domain/memory'
 
 interface Options {
   flash(kind: AppNotice['kind'], text: string): void
@@ -50,17 +51,25 @@ export function useDocumentSession({ flash, showError, onRestore }: Options) {
     setTrash(deleted)
   }
 
-  const applyResult = async (result: OpenDocumentResult, generation: number): Promise<void> => {
+  const applyResult = async (result: OpenDocumentResult, generation: number, source?: MemorySourceLocator): Promise<boolean> => {
     const [hydratedRegions, trashedRegions] = await Promise.all([
       window.knowex.region.list(result.document.id),
       window.knowex.region.listTrash(result.document.id)
     ])
     const status = await window.knowex.workspace.get()
-    if (generation !== navigation.current) return
+    if (generation !== navigation.current) return false
     if (!status.path || (result.workspacePath && result.workspacePath !== status.path) || status.path !== workspaceRef.current.path) throw new Error('Workspace changed while opening the document. / 打开文献期间工作区已切换。')
     const documents = await window.knowex.document.list()
-    if (generation !== navigation.current) return
-    const resume = readReadingResume(localStorage, status.path, result.document.id)
+    if (generation !== navigation.current) return false
+    const saved = readReadingResume(localStorage, status.path, result.document.id)
+    const sourceRegion = source?.regionId ? hydratedRegions.find(region => region.note.id === source.regionId) : undefined
+    if (source?.regionId && !sourceRegion) throw new Error('来源批注已删除或移入回收站。 / The source annotation was deleted or moved to trash.')
+    // An explicit source jump takes precedence over this document's last resume
+    // state while preserving its zoom and the shared draft-flush workflow.
+    const resume: ReadingResume | undefined = source ? {
+      version: 1, documentId: result.document.id, page: sourceRegion?.asset.anchor.pageOrSlide ?? source.pageOrSlide ?? 1,
+      scale: saved?.scale ?? 1.15, view: sourceRegion ? 'notes' : 'reader', activeRegionId: sourceRegion?.note.id
+    } : saved
     setCurrent({ ...result, bytes: new Uint8Array(result.bytes) })
     setRegions(hydratedRegions)
     setTrash(trashedRegions)
@@ -74,17 +83,25 @@ export function useDocumentSession({ flash, showError, onRestore }: Options) {
     const ids = tabsRef.current.ids.includes(result.document.id) ? tabsRef.current.ids : [...tabsRef.current.ids, result.document.id]
     updateTabs({ ids, activeId: result.document.id }, status.path)
     onRestore(resume)
+    return true
   }
 
-  const navigate = async (open: () => Promise<OpenDocumentResult | null>): Promise<void> => {
+  const navigate = async (open: () => Promise<OpenDocumentResult | null>, options?: { source: MemorySourceLocator; throwOnError: true }): Promise<void> => {
     const generation = ++navigation.current
     setBusy(true)
     try {
       await beforeLeave.current?.()
-      if (generation !== navigation.current) return
+      if (generation !== navigation.current) {
+        if (options?.throwOnError) throw new Error('文献导航已改变，请重新打开来源。 / Navigation changed; retry opening this source.')
+        return
+      }
       const result = await open()
-      if (result && generation === navigation.current) await applyResult(result, generation)
-    } catch (error) { if (generation === navigation.current) showError(error) }
+      const applied = result && generation === navigation.current ? await applyResult(result, generation, options?.source) : false
+      if (!applied && options?.throwOnError) throw new Error('未能打开来源，请重试。 / The source could not be opened; retry.')
+    } catch (error) {
+      if (options?.throwOnError) throw error
+      if (generation === navigation.current) showError(error)
+    }
     finally { if (generation === navigation.current) setBusy(false) }
   }
   const loadResult = (result: OpenDocumentResult): Promise<void> => navigate(async () => result)
@@ -122,6 +139,11 @@ export function useDocumentSession({ flash, showError, onRestore }: Options) {
 
   const openRecent = async (documentId: string): Promise<void> => {
     await navigate(() => window.knowex.document.openRecent(documentId))
+  }
+  const openSource = async (source: MemorySourceLocator): Promise<void> => {
+    const documentId = source.documentId
+    if (!documentId) throw new Error('Document source is missing.')
+    await navigate(() => window.knowex.document.openRecent(documentId), { source, throwOnError: true })
   }
   const selectTab = async (documentId: string): Promise<void> => {
     if (documentId === current?.document.id) { ++navigation.current; setBusy(false); return }
@@ -249,6 +271,6 @@ export function useDocumentSession({ flash, showError, onRestore }: Options) {
     tabs, initialize, closeTab, selectTab, openFolderDocument, reloadCurrent, beforeLeave,
     workspace, setWorkspace, documents, setDocuments, current, regions, trash, activeRegionId, setActiveRegionId,
     page, setPage, totalPages, setTotalPages, scale, setScale, activeTool, setActiveTool, busy, setBusy,
-    loadResult, refreshRegions, chooseWorkspace, openLocal, openRecent, capture, createMarkup, saveRegion, deleteRegion, restoreRegion, purgeRegion, selectRegion, askAI, cancelAI
+    loadResult, refreshRegions, chooseWorkspace, openLocal, openRecent, openSource, capture, createMarkup, saveRegion, deleteRegion, restoreRegion, purgeRegion, selectRegion, askAI, cancelAI
   }
 }

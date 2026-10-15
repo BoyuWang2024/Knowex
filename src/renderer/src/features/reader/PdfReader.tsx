@@ -158,6 +158,7 @@ export function PdfReader(props: Props): React.JSX.Element {
                 onRegionClick={props.onRegionClick}
                 onClearRegionSelection={props.onClearRegionSelection}
                 onElement={viewport.registerPage}
+                onGeometryChange={viewport.restoreScrollAnchor}
                 onRenderingChange={updateRendering}
                 onError={onLoadError}
                 searchTerms={searchMatches[pageNumber] ?? []}
