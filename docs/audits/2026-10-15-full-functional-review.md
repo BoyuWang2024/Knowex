@@ -294,3 +294,5 @@ Memory 刷新阶段：从现有读取逻辑提取状态读取器后，三项失�
 视频常规读写阶段：8 项新增真实索引测试中先出现 7 项失败，复现 open/openRecent/updatePosition/importTranscript 在中途切换工作区后写入另一目录、并发进度保存覆盖新标题、已提交打开投影到新工作区、本地选择器结果缺少原工作区约束。仓库新增统一 editVideo，在索引写入队列内合并最新字段；保留旧 upsertVideo 调用兼容和原有问答合并规则。服务在操作开始捕获工作区，写入前校验，提交后的 Markdown 固定原目录；字幕存在性与替换放入同一索引事务。本地 picker 在弹出前捕获目录，并传递给服务校验。视频 AI 准备读取文献及字幕时也传入固定目录，避免准备阶段混用两份同 ID 视频证据。
 新增工作区/并发/AI 证据共 9 项回归、IPC 本地 picker/取消回归及既有仓库测试共 25 项通过，类型检查与临时配置构建通过。完整 video-service.test.ts 本轮实际运行 22 项全部失败于 EPERM 路径访问，不能算作通过；本轮新的索引测试仅用受控 Markdown adapter 验证投影目标与内容，不替代文件锁及真实本地媒体集成。README 已同步工作区归属及验证边界。后续仍需最新实际桌面/完整正常环境验证，以及朗读、Exa/Zotero 和剩余暗色审查。
 本阶段合并回归：涉及索引、截图、回收站、视频、IPC、renderer/shared 的 43 文件 180 项测试通过。完整视频失败栈确认位于 memory-path-policy.resolvePathInsideRoot 的 realpath，生产路径保护保持不变。
+
+朗读核对：当前全量 src 搜索无 speechSynthesis/SpeechSynthesisUtterance/朗读入口；Git 历史 5a737ba（version 0.5.2）已删除 PdfReader 的 speak/speakPage、退出取消和工具栏/右键入口，审计基线 55319b5 也无此实现。因此属于过期 README 描述，不是本轮删除功能。已移除“当前页朗读或选中文字朗读”和 Esc 停止朗读的错误说明；无需对不存在的功能宣称测试通过。阅读器下一步保留实际待核问题：Ctrl+滚轮的嵌套 RAF 未记录/取消，切换适应模式时 170ms 延迟提交可能覆盖新缩放；需通过实质回归确认与修复。
