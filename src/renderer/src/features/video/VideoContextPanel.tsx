@@ -1,5 +1,5 @@
 /** Video right panel; shows timestamp context, transcript, Ask UI, and persisted Video knowledge records. */
-import { Bot, Check, Circle, Image, Save, Send, Square, Star, XCircle } from 'lucide-react'
+import { Bot, Image, Send, Square } from 'lucide-react'
 import { QuoteDraft } from '../chat/QuoteDraft'
 import { composeQuotedQuestion } from '../chat/message-markdown'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -12,6 +12,8 @@ import { useI18n } from '../../i18n/I18nProvider'
 import { createBufferedAgentEventRouter, finalAgentAnswer, isLocalAgentStreamingTransport, startBufferedAgentStream, type BufferedAgentEventRouter } from '../ai/agent-stream-router'
 import { cancelledVideoConversation, completedVideoConversation, failedVideoConversation, type VideoChatMessage } from './video-streaming'
 import { ImageOcrPanel } from '../ai/ImageOcrPanel'
+import { VideoRecordCard } from './VideoRecordCard'
+import type { UpdateVideoKnowledgeInput } from '@shared/contracts/ipc'
 
 interface VideoAgentAskSession {
   requestId: string
@@ -29,15 +31,17 @@ interface Props {
   transcript: TranscriptSegment[]
   capturedFrame?: CapturedFrame
   knowledge: VideoKnowledgeItem[]
+  recordDrafts: Record<string, string>
+  onKnowledgeDraft(id: string, value: string): void
   busy: boolean
   aiTransport?: AITransport
   onAsk(question: string, history: ChatMessage[], includeImage: boolean, requestId: string): Promise<string>
   onStartAgentAsk(question: string, history: ChatMessage[], includeImage: boolean, requestId: string): Promise<VideoAgentAskSession>
-  onUpdateKnowledge(input: { id: string; userUnderstanding?: string; status?: VideoKnowledgeItem['status']; important?: boolean }): Promise<void>
+  onUpdateKnowledge(input: UpdateVideoKnowledgeInput): Promise<void>
   onJump(seconds: number): void
 }
 
-export function VideoContextPanel({ ocrText, onOcrText, onConfigureAI, section, video, timestampSeconds, transcript, capturedFrame, knowledge, busy, aiTransport, onAsk, onStartAgentAsk, onUpdateKnowledge, onJump }: Props): React.JSX.Element {
+export function VideoContextPanel({ ocrText, onOcrText, onConfigureAI, section, video, timestampSeconds, transcript, capturedFrame, knowledge, recordDrafts, onKnowledgeDraft, busy, aiTransport, onAsk, onStartAgentAsk, onUpdateKnowledge, onJump }: Props): React.JSX.Element {
   const { language } = useI18n()
   const text = VIDEO_CONTEXT_TEXT[language]
   const [tab, setTab] = useState<'context' | 'chat' | 'records'>('context')
@@ -54,7 +58,11 @@ export function VideoContextPanel({ ocrText, onOcrText, onConfigureAI, section, 
     const messages = typeof next === 'function' ? next(conversationRef.current) : next
     conversationRef.current = messages
     setConversationState(messages)
-    if (video) void window.knowex.video.saveConversation({ videoId: video.videoId, conversation: messages }).then(() => setSaveError('')).catch(error => setSaveError(String(error)))
+    // A late save receipt belongs to the original video, even after navigation.
+    const generation = activeGeneration.current, videoId = video?.videoId
+    if (videoId) void window.knowex.video.saveConversation({ videoId, conversation: messages }).then(() => {
+      if (generation === activeGeneration.current && videoId === currentVideoId.current) setSaveError('')
+    }).catch(error => { if (generation === activeGeneration.current && videoId === currentVideoId.current) setSaveError(String(error)) })
   }
   const [asking, setAsking] = useState(false)
   const [stopping, setStopping] = useState(false)
@@ -76,6 +84,7 @@ export function VideoContextPanel({ ocrText, onOcrText, onConfigureAI, section, 
     setConversationState(conversationRef.current)
     setQuestion('')
     setQuote(undefined)
+    setSaveError('')
     setAsking(false)
     return () => cancelOwnedRequest(false)
   }, [video?.videoId])
@@ -271,7 +280,7 @@ export function VideoContextPanel({ ocrText, onOcrText, onConfigureAI, section, 
       {tab === 'records' && (
         <div className="video-records-view">
           {knowledge.length === 0 && <p className="empty-copy">{text.recordsEmpty}</p>}
-          {knowledge.map((item) => <VideoRecordCard key={item.id} item={item} onJump={onJump} onUpdate={onUpdateKnowledge} />)}
+          {knowledge.map((item) => <VideoRecordCard key={item.id} item={item} draft={recordDrafts[item.id]} onDraft={onKnowledgeDraft} onJump={onJump} onUpdate={onUpdateKnowledge} />)}
         </div>
       )}
     </div>
@@ -296,27 +305,6 @@ export function VideoContextPanel({ ocrText, onOcrText, onConfigureAI, section, 
   }
 }
 
-function VideoRecordCard({ item, onJump, onUpdate }: { item: VideoKnowledgeItem; onJump(seconds: number): void; onUpdate(input: { id: string; userUnderstanding?: string; status?: VideoKnowledgeItem['status']; important?: boolean }): Promise<void> }): React.JSX.Element {
-  const { language } = useI18n()
-  const text = VIDEO_CONTEXT_TEXT[language]
-  const [understanding, setUnderstanding] = useState(item.userUnderstanding ?? '')
-  return (
-    <div className="video-record-card">
-      <button type="button" className="record-time" onClick={() => onJump(item.timestampSeconds)}>{formatTimestamp(item.timestampSeconds)}</button>
-      <div className="record-status">
-        <button type="button" title={text.important} className={item.important ? 'active' : ''} onClick={() => void onUpdate({ id: item.id, important: !item.important })}><Star size={14} /></button>
-        <button type="button" title={text.unresolved} className={item.status === 'unresolved' ? 'active' : ''} onClick={() => void onUpdate({ id: item.id, status: 'unresolved' })}><Circle size={14} /></button>
-        <button type="button" title={text.resolved} className={item.status === 'resolved' ? 'active' : ''} onClick={() => void onUpdate({ id: item.id, status: 'resolved' })}><Check size={14} /></button>
-        <button type="button" title={text.dismissed} className={item.status === 'dismissed' ? 'active' : ''} onClick={() => void onUpdate({ id: item.id, status: 'dismissed' })}><XCircle size={14} /></button>
-      </div>
-      <strong>{item.question}</strong>
-      <ReadingAnswer content={item.answer ?? ''} />
-      <label className="field"><span>{text.myUnderstanding}</span><textarea rows={3} value={understanding} onChange={(event) => setUnderstanding(event.target.value)} /></label>
-      <button type="button" className="button" onClick={() => void onUpdate({ id: item.id, userUnderstanding: understanding })}><Save size={14} />{text.save}</button>
-    </div>
-  )
-}
-
 const VIDEO_CONTEXT_TEXT = {
   'zh-CN': {
     tabs: { context: '上下文', chat: '对话', records: '记录' },
@@ -337,13 +325,7 @@ const VIDEO_CONTEXT_TEXT = {
     imageExcluded: '不附带画面',
     questionPlaceholder: '询问这个时刻...',
     recordsEmpty: 'AI 回答保存后会出现在这里。',
-    askFailed: '视频提问失败。',
-    important: '重要',
-    unresolved: '未解决',
-    resolved: '已解决',
-    dismissed: '已忽略',
-    myUnderstanding: '我的理解',
-    save: '保存'
+    askFailed: '视频提问失败。'
   },
   'en-US': {
     tabs: { context: 'Context', chat: 'Chat', records: 'Records' },
@@ -364,12 +346,6 @@ const VIDEO_CONTEXT_TEXT = {
     imageExcluded: 'Image excluded',
     questionPlaceholder: 'Ask about this moment...',
     recordsEmpty: 'Video knowledge records will appear after an AI answer is saved.',
-    askFailed: 'Video Ask failed.',
-    important: 'Important',
-    unresolved: 'Unresolved',
-    resolved: 'Resolved',
-    dismissed: 'Dismissed',
-    myUnderstanding: 'My Understanding',
-    save: 'Save'
+    askFailed: 'Video Ask failed.'
   }
 } as const

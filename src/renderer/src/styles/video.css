@@ -63,5 +63,8 @@
 .record-status { display: flex; gap: 4px; }
 .record-status button { display: grid; width: 27px; height: 27px; place-items: center; border: 1px solid var(--line); border-radius: 6px; color: var(--muted); background: var(--surface); cursor: pointer; }
 .record-status button.active { border-color: #9eb4a8; color: var(--accent-label); background: var(--green-soft); }
+.record-status button:disabled { cursor: wait; }
+/* Save receipts share the theme palette; textarea remains editable during IO. */
+.record-save-status { align-self: center; color: var(--muted-strong); font-size: var(--text-control); }
 .video-record-card strong { font-size: var(--text-secondary); line-height: 1.45; }
 .video-record-card p { margin: 0; color: var(--ink); white-space: pre-wrap; font-size: var(--text-secondary); line-height: 1.55; }
