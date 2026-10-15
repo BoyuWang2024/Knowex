@@ -25,6 +25,15 @@ export function appearanceTokens(input?: AppearanceSettings): CSSProperties & Re
     '--line-strong': dark ? '#59647c' : '#b9c3dc',
     '--glass': dark ? '#191f30df' : '#ffffffb8',
     '--accent-label': dark ? `color-mix(in srgb, ${value.accentColor} 45%, white)` : value.accentColor,
+    // Status colors are separate from the configurable primary button fill;
+    // dark surfaces need light labels and dark tinted backgrounds as a pair.
+    '--success': dark ? '#8fd9b4' : '#246346',
+    '--success-soft': dark ? '#19352b' : '#edf7f1',
+    '--danger': dark ? '#ffaaa3' : '#a13f3a',
+    '--danger-fill': dark ? '#992d39' : '#a13f3a',
+    '--danger-soft': dark ? '#412629' : '#fff0ef',
+    '--warning': dark ? '#f0cb8c' : '#8b5b22',
+    '--warning-soft': dark ? '#392f20' : '#fff5e7',
     '--font-sans': FONT_FAMILIES[value.interfaceFont],
     '--font-serif': FONT_FAMILIES[value.interfaceFont],
     '--font-reading': FONT_FAMILIES[value.readingFont],

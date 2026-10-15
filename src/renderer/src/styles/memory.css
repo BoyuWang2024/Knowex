@@ -2,7 +2,7 @@
 .memory-center { width: min(1120px, calc(100vw - 32px)); max-height: calc(100vh - 48px); overflow: auto; }
 .memory-dialog { width: min(680px, calc(100vw - 32px)); }
 .memory-status { border: 1px solid var(--line); border-radius: 999px; padding: 3px 8px; font-size: var(--text-meta); }
-.memory-status.ready { color: var(--green); }
+.memory-status.ready { color: var(--accent-label); }
 .memory-status.degraded { color: var(--warning); }
 .memory-status.unavailable { color: var(--danger); }
 .memory-tabs { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 0; }
@@ -10,7 +10,7 @@
 .memory-inline-actions button,
 .memory-source-link { display: inline-flex; align-items: center; gap: 6px; min-height: var(--control-height); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 6px 9px; background: var(--surface); color: var(--ink); cursor: pointer; font-size: var(--text-control); }
 .memory-tabs button.active,
-.memory-inline-actions button.active { border-color: var(--green); color: var(--green); background: var(--green-soft); }
+.memory-inline-actions button.active { border-color: var(--accent-label); color: var(--accent-label); background: var(--green-soft); }
 .memory-overview { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; }
 .memory-overview > div { display: grid; gap: 4px; border: 1px solid var(--line); border-radius: 8px; padding: 10px; background: var(--surface); }
 .memory-overview strong { color: var(--muted); font-size: var(--text-secondary); }
@@ -18,7 +18,7 @@
 .memory-list-pane { display: flex; flex-direction: column; gap: 8px; }
 .memory-list-pane input { width: 100%; }
 .memory-fact-card { display: grid; gap: 5px; border: 1px solid var(--line); border-radius: 8px; padding: 9px; background: var(--surface); color: var(--ink); text-align: left; cursor: pointer; }
-.memory-fact-card.active { border-color: var(--green); box-shadow: inset 3px 0 0 var(--green); }
+.memory-fact-card.active { border-color: var(--accent-label); box-shadow: inset 3px 0 0 var(--green); }
 .memory-fact-card strong, .memory-detail h3 { overflow-wrap: anywhere; }
 .memory-fact-card strong { font-size: var(--text-body); }
 .memory-fact-card span,

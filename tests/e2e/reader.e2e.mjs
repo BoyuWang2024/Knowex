@@ -3,6 +3,7 @@
 import { join } from 'node:path'
 import { test, expect, choosePath, finishOnboarding } from './fixtures.mjs'
 import { writeSamplePdf } from './sample-document.mjs'
+import { textContrasts } from './visual-checks.mjs'
 
 async function openPdf({ page, app, root, workspace }) {
   await finishOnboarding(page)
@@ -71,5 +72,26 @@ test('cancelled capture never reappears and saved screenshots leave no full sele
     const [document] = await window.knowex.document.list()
     return (await window.knowex.region.list(document.id)).length
   })).toBe(1)
+  expect(knowex.errors).toEqual([])
+})
+
+test('dark reader and screenshot note controls remain readable', async ({ knowex }, testInfo) => {
+  const { page } = knowex
+  await openPdf(knowex)
+  await selectRegion(page)
+  await page.locator('.capture-actions .primary').click()
+  await expect(page.locator('.snapshot-note-marker')).toHaveCount(1)
+  await page.getByTitle('设置', { exact: true }).click()
+  await page.locator('.settings-nav-item').filter({ has: page.locator('strong', { hasText: '外观' }) }).click()
+  await page.getByRole('combobox', { name: '界面主题', exact: true }).selectOption('dark')
+  await page.locator('.settings-pane-actions .primary').click()
+  await expect(page.locator('.settings-saved')).toBeVisible()
+  await page.keyboard.press('Escape')
+  // Wait for the theme transition before sampling or taking the visual baseline.
+  await expect(page.locator('.topbar .button').first()).toHaveCSS('background-color', 'rgb(25, 31, 48)')
+  const samples = await textContrasts(page.locator('.app-shell'), '.page-control input, .page-control span, .region-editor .field > span, .region-editor .field input, .region-editor .field textarea, .region-source')
+  expect(samples.length).toBeGreaterThan(3)
+  for (const sample of samples) expect.soft(sample.ratio, sample.label).toBeGreaterThanOrEqual(4.5)
+  await page.screenshot({ path: testInfo.outputPath('dark-reader-note.png') })
   expect(knowex.errors).toEqual([])
 })

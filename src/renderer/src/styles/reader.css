@@ -1,9 +1,9 @@
 /* PDF reader presentation for viewport, navigation, annotation overlays, and contextual tools; rendering behavior remains in reader components and hooks. */
 .reader-shell { display: grid; grid-template-rows: 46px minmax(0, 1fr); width: 100%; height: 100%; }
-.reader-controls { display: flex; position: relative; z-index: 12; align-items: center; justify-content: flex-start; gap: 6px; padding: 6px 12px; overflow-x: auto; border-bottom: 1px solid var(--line); background: rgba(251, 250, 247, .96); }
+.reader-controls { display: flex; position: relative; z-index: 12; align-items: center; justify-content: flex-start; gap: 6px; padding: 6px 12px; overflow-x: auto; border-bottom: 1px solid var(--line); background: var(--surface); }
 .reader-controls .icon-button { width: 29px; height: 29px; }
 .page-control { display: flex; align-items: center; gap: 5px; color: var(--muted); font-size: var(--text-secondary); }
-.page-control input { width: 46px; height: 28px; padding: 3px; border: 1px solid var(--line); border-radius: 6px; background: #fff; text-align: center; }
+.page-control input { width: 46px; height: 28px; padding: 3px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); text-align: center; }
 .control-divider { width: 1px; height: 19px; margin: 0 4px; background: var(--line); }
 .zoom-value { width: 43px; color: var(--muted); text-align: center; font-size: var(--text-secondary); }
 .reader-loading { margin-left: 8px; color: var(--muted); font-size: var(--text-secondary); }
@@ -104,10 +104,10 @@
 .reader-context-menu button:disabled { opacity: .38; }
 .context-separator { height: 1px; margin: 4px 7px; background: #434744; }
 
-.reader-navigator { display: grid; min-width: 0; min-height: 0; grid-template-rows: 38px minmax(0, 1fr); border-right: 1px solid var(--line); background: #f5f3ee; }
+.reader-navigator { display: grid; min-width: 0; min-height: 0; grid-template-rows: 38px minmax(0, 1fr); border-right: 1px solid var(--line); background: var(--surface-2); }
 .navigator-tabs { display: grid; grid-template-columns: repeat(4, 1fr); padding: 4px; border-bottom: 1px solid var(--line); }
 .navigator-tabs button { display: grid; place-items: center; border: 0; border-radius: 5px; color: var(--muted); background: transparent; cursor: pointer; }
-.navigator-tabs button.active { color: var(--green); background: #dde8e1; }
+.navigator-tabs button.active { color: var(--accent-label); background: var(--green-soft); }
 .navigator-content { min-height: 0; overflow: auto; }
 .thumbnail-list { display: flex; flex-direction: column; align-items: center; gap: 11px; padding: 12px 8px 24px; }
 .page-thumbnail { position: relative; width: 138px; padding: 5px 5px 18px; border: 1px solid transparent; border-radius: 6px; background: transparent; cursor: pointer; }
@@ -117,7 +117,7 @@
 .navigator-list { display: flex; flex-direction: column; padding: 7px; }
 .navigator-list > p, .navigator-search > p { padding: 10px; color: var(--muted); font-size: var(--text-secondary); line-height: 1.5; }
 .navigator-list button { display: flex; width: 100%; align-items: flex-start; gap: 7px; padding: 8px; border: 0; border-radius: 6px; background: transparent; text-align: left; cursor: pointer; }
-.navigator-list button:hover:not(:disabled) { background: #e9e7e1; }
+.navigator-list button:hover:not(:disabled) { background: var(--surface-3); }
 .navigator-list button > span { display: flex; min-width: 0; flex-direction: column; gap: 3px; }
 .navigator-list strong { font-size: var(--text-secondary); font-weight: 650; line-height: 1.35; }
 .navigator-list strong em { margin-left: 5px; padding: 1px 4px; border-radius: 4px; color: #805711; background: #fff0bc; font-size: var(--text-meta); font-style: normal; font-weight: 700; }
@@ -126,7 +126,7 @@
 .outline-list button:disabled { opacity: .7; }
 .navigator-search form { display: grid; grid-template-columns: minmax(0, 1fr) 29px; gap: 4px; padding: 8px; }
 .navigator-search input { min-width: 0; height: 29px; padding: 5px 7px; border: 1px solid var(--line); border-radius: 6px; font-size: var(--text-secondary); }
-.navigator-search form button { display: grid; place-items: center; border: 1px solid var(--line); border-radius: 6px; background: #fff; cursor: pointer; }
+.navigator-search form button { display: grid; place-items: center; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); cursor: pointer; }
 
 .appearance-control { position: relative; }
 .annotation-color-control { position: relative; display: grid; place-items: center; }

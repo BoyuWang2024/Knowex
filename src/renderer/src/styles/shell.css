@@ -7,14 +7,14 @@
 
 .mode-switch { display: inline-grid; grid-template-columns: 1fr 1fr; height: 32px; padding: 2px; border: 1px solid var(--line); border-radius: 8px; background: #f2f3ef; }
 .mode-switch button { display: inline-flex; min-width: 94px; align-items: center; justify-content: center; gap: 5px; padding: 0 10px; border: 0; border-radius: 6px; color: var(--muted); background: transparent; font-size: var(--text-secondary); font-weight: 700; cursor: pointer; }
-.mode-switch button.active { color: var(--green); background: #fff; box-shadow: 0 1px 4px rgba(30, 34, 31, .08); }
-.memory-entry.ready { color: #166534; }
-.memory-entry.degraded { color: #92400e; }
-.memory-entry.unavailable { color: #991b1b; }
+.mode-switch button.active { color: var(--accent-label); background: var(--surface); box-shadow: 0 1px 4px rgba(30, 34, 31, .08); }
+.memory-entry.ready { color: var(--success); }
+.memory-entry.degraded { color: var(--warning); }
+.memory-entry.unavailable { color: var(--danger); }
 
 .statusbar { display: flex; align-items: center; gap: 8px; padding: 0 12px; border-top: 1px solid var(--line); color: var(--muted); background: var(--surface); font-size: var(--text-meta); }
 .statusbar > span { display: inline-flex; align-items: center; gap: 4px; }
 .status-dot { width: 3px; height: 3px; flex: 0 0 3px; border-radius: 50%; background: #a7aaa5; }
-.toast { position: fixed; right: 20px; bottom: 42px; z-index: 100; display: flex; max-width: 430px; align-items: flex-start; gap: 8px; padding: 11px 13px; border: 1px solid var(--line); border-radius: 10px; background: #fff; box-shadow: 0 12px 30px rgba(30, 34, 31, .17); font-size: var(--text-secondary); line-height: 1.45; }
-.toast.error { color: var(--danger); border-color: #e2b8b3; background: #fff5f4; }
-.toast.success { color: var(--green); border-color: #b9d0c2; background: #f2f8f4; }
+.toast { position: fixed; right: 20px; bottom: 42px; z-index: 100; display: flex; max-width: 430px; align-items: flex-start; gap: 8px; padding: 11px 13px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); box-shadow: 0 12px 30px rgba(30, 34, 31, .17); font-size: var(--text-secondary); line-height: 1.45; }
+.toast.error { color: var(--danger); border-color: #e2b8b3; background: var(--danger-soft); }
+.toast.success { color: var(--accent-label); border-color: #b9d0c2; background: var(--success-soft); }
