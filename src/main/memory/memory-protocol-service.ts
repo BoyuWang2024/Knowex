@@ -8,6 +8,7 @@ import type { MemoryRecallService } from './memory-recall-service'
 import type { MemoryReconcileResult, MemoryReconciler } from './memory-reconciler'
 import type { MemorySettingsService } from './memory-settings-service'
 import type { MemorySourceLocator } from '../../shared/domain/memory'
+import type { MemoryChangePublisher } from './memory-change-events'
 
 export class MemoryProtocolService {
   constructor(
@@ -18,7 +19,8 @@ export class MemoryProtocolService {
     private readonly rebuildService?: MemoryRebuildService,
     private readonly reconciler?: MemoryReconciler,
     private readonly index?: MemoryIndexPort,
-    private readonly beforeRead?: () => Promise<void>
+    private readonly beforeRead?: () => Promise<void>,
+    private readonly changes?: MemoryChangePublisher
   ) {}
 
   async getStatus(): Promise<MemoryStatusResult> {
@@ -29,7 +31,7 @@ export class MemoryProtocolService {
   async remember(input: RememberMemoryInput): Promise<MemoryMutationResult> {
     if (!(await this.settings.getSettings()).enabled) throw new Error('Memory is disabled. Enable Memory before saving new facts.')
     await this.beforeRead?.()
-    return await this.store.remember(input)
+    return this.changed(await this.store.remember(input))
   }
 
   async getFact(input: GetMemoryFactInput): Promise<MemoryFact | undefined> {
@@ -39,22 +41,22 @@ export class MemoryProtocolService {
 
   async correct(input: CorrectMemoryInput): Promise<MemoryMutationResult> {
     await this.beforeRead?.()
-    return await this.store.correct(input)
+    return this.changed(await this.store.correct(input))
   }
 
   async updateNotability(input: UpdateMemoryNotabilityInput): Promise<MemoryMutationResult> {
     await this.beforeRead?.()
-    return await this.store.updateNotability(input)
+    return this.changed(await this.store.updateNotability(input))
   }
 
   async forget(input: ForgetMemoryInput): Promise<MemoryMutationResult> {
     await this.beforeRead?.()
-    return await this.store.forget(input)
+    return this.changed(await this.store.forget(input))
   }
 
   async purge(input: PurgeMemoryInput): Promise<MemoryMutationResult> {
     await this.beforeRead?.()
-    return await this.store.purge(input)
+    return this.changed(await this.store.purge(input))
   }
 
   async listFacts(): Promise<MemoryFact[]> {
@@ -83,17 +85,22 @@ export class MemoryProtocolService {
   async rebuildIndex(reason = 'manual_rebuild'): Promise<MemoryRebuildResult> {
     await this.beforeRead?.()
     if (!this.rebuildService) throw new Error('Memory Rebuild is not initialized.')
-    return await this.rebuildService.rebuild(reason)
+    return this.changed(await this.rebuildService.rebuild(reason))
   }
 
   async deleteDerivedIndex(): Promise<{ deleted: boolean }> {
     await this.index?.deleteDerivedIndex?.()
-    return { deleted: true }
+    return this.changed({ deleted: true })
   }
 
   async revealSource(input: GetMemoryFactInput): Promise<MemorySourceLocator & { filePath: string }> {
     await this.beforeRead?.()
     const { fact, filePath } = await this.store.locateSource(input)
     return { factId: fact.id, sourceId: fact.sourceId, layer: fact.layer, documentId: fact.documentId, regionId: fact.provenance.regionId, pageOrSlide: fact.provenance.pageOrSlide, filePath }
+  }
+
+  private changed<T>(result: T): T {
+    this.changes?.publish('memory')
+    return result
   }
 }

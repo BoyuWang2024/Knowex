@@ -27,6 +27,7 @@ import { ExaService } from './exa/exa-service'
 import { ExaSettingsStore } from './exa/exa-settings-store'
 import { AtomicMarkdownEditor } from './memory/atomic-markdown-editor'
 import { MemoryActivityService } from './memory/memory-activity-service'
+import { MemoryChangeEvents } from './memory/memory-change-events'
 import { MemoryBackfillService } from './memory/memory-backfill-service'
 import { MemoryContextAssembler } from './memory/memory-context-assembler'
 import { MemoryDiagnosticsService } from './memory/memory-diagnostics-service'
@@ -73,6 +74,7 @@ export interface AppServices {
   localTools: LocalToolDetectionService
   memory: MemoryProtocolService
   memorySettings: MemorySettingsService
+  memoryEvents: MemoryChangeEvents
   memoryJobRunner: MemoryJobRunner
   memoryActivity: MemoryActivityService
   memoryBackfill: MemoryBackfillService
@@ -98,10 +100,11 @@ export function createAppServices(config: ConfigStore): AppServices {
     return editor
   }
   const notes = new MarkdownNoteService(repository, editorForRoot)
-  const memorySettings = new MemorySettingsService(config)
+  const memoryEvents = new MemoryChangeEvents()
+  const memorySettings = new MemorySettingsService(config, memoryEvents)
   const memoryDataDir = join(app.getPath('userData'), 'memory', 'pglite')
   const memoryIndex = new PgliteMemoryIndex({ dataDir: memoryDataDir, brainId: async () => (await config.getMemoryIdentity()).brainId })
-  const memoryJobStore = new MemoryJobStore({ dataDir: memoryDataDir, brainId: async () => (await config.getMemoryIdentity()).brainId })
+  const memoryJobStore = new MemoryJobStore({ dataDir: memoryDataDir, brainId: async () => (await config.getMemoryIdentity()).brainId, changes: memoryEvents })
   const memorySourceRegistry = new MemorySourceRegistry()
   const discoverMemorySources = new MemorySourceDiscoveryService({
     registry: memorySourceRegistry,
@@ -136,7 +139,7 @@ export function createAppServices(config: ConfigStore): AppServices {
     markdownFallback: () => memoryStore.scan()
   })
   const memoryEntity = new MemoryEntityService({ listFacts: () => memoryStore.scan() })
-  const memory = new MemoryProtocolService(memoryStore, memorySettings, memoryRecall, memoryEntity, memoryRebuild, memoryReconciler, memoryIndex, refreshMemorySources)
+  const memory = new MemoryProtocolService(memoryStore, memorySettings, memoryRecall, memoryEntity, memoryRebuild, memoryReconciler, memoryIndex, refreshMemorySources, memoryEvents)
   const credentials = new CredentialStore(config)
   const registry = new ProviderRegistry()
   const processRunner = new SecureProcessRunner()
@@ -209,6 +212,7 @@ export function createAppServices(config: ConfigStore): AppServices {
     exa,
     memory,
     memorySettings,
+    memoryEvents,
     memoryJobRunner,
     memoryActivity,
     memoryBackfill,
@@ -218,6 +222,7 @@ export function createAppServices(config: ConfigStore): AppServices {
     zoteroWeb: new ZoteroWebApi(config, repository),
     maintenance: new WorkspaceMaintenance(config, regions, assets),
     dispose: async () => {
+      memoryEvents.dispose()
       await agentSessions.dispose()
       await memoryJobRunner.dispose()
       await memoryJobStore.close()

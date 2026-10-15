@@ -1,6 +1,7 @@
 /** Main-process Memory settings facade; IPC callers can save only validated opt-in settings and never receive credentials. */
 import { requiresMemoryExtractionConnection, type MemorySettings } from '../../shared/domain/memory'
 import type { AISettingsPublic } from '../../shared/domain/models'
+import type { MemoryChangePublisher } from './memory-change-events'
 
 export interface MemorySettingsConfigStore {
   getMemorySettings(): Promise<MemorySettings>
@@ -9,7 +10,7 @@ export interface MemorySettingsConfigStore {
 }
 
 export class MemorySettingsService {
-  constructor(private readonly config: MemorySettingsConfigStore) {}
+  constructor(private readonly config: MemorySettingsConfigStore, private readonly changes?: MemoryChangePublisher) {}
 
   async getSettings(): Promise<MemorySettings> {
     return await this.config.getMemorySettings()
@@ -17,13 +18,15 @@ export class MemorySettingsService {
 
   async saveSettings(input: MemorySettings): Promise<MemorySettings> {
     await this.assertExtractionConnectionConfigured(input)
-    return await this.config.saveMemorySettings(input)
+    const saved = await this.config.saveMemorySettings(input)
+    this.changes?.publish('memory')
+    return saved
   }
 
   async onConnectionDeleted(connectionId: string): Promise<MemorySettings> {
     const settings = await this.config.getMemorySettings()
     if (settings.extractionConnectionId !== connectionId) return settings
-    return await this.config.saveMemorySettings({
+    const saved = await this.config.saveMemorySettings({
       ...settings,
       extractionConnectionId: undefined,
       backgroundExtraction: {
@@ -31,6 +34,8 @@ export class MemorySettingsService {
         paused: true
       }
     })
+    this.changes?.publish('memory')
+    return saved
   }
 
   private async assertExtractionConnectionConfigured(input: MemorySettings): Promise<void> {

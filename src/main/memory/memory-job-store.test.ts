@@ -3,9 +3,9 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { MemorySignal } from '../../shared/domain/memory'
-import { MemoryJobStore } from './memory-job-store'
+import { MemoryJobStore, type MemoryJobStoreOptions } from './memory-job-store'
 import { openPglite } from './pglite-runtime'
 
 const roots: string[] = []
@@ -18,6 +18,40 @@ afterEach(async () => {
 })
 
 describe('MemoryJobStore', () => {
+  it('publishes activity changes after durable queue mutations, never on reads', async () => {
+    const changes = { publish: vi.fn() }
+    await withStore(async store => {
+      const job = await store.enqueue({ signal: signal(), sourceId, promptVersion: 'extract-v1' })
+      expect(changes.publish).toHaveBeenCalledExactlyOnceWith('activity')
+      changes.publish.mockClear()
+      await store.list(); await store.get(job.id); await store.counts()
+      expect(changes.publish).not.toHaveBeenCalled()
+      await store.claim()
+      expect(changes.publish).toHaveBeenCalledOnce()
+      changes.publish.mockClear()
+      await store.complete(job.id)
+      expect(changes.publish).toHaveBeenCalledOnce()
+      expect(await store.get(job.id)).toMatchObject({ state: 'succeeded' })
+      changes.publish.mockClear()
+      await store.clearDerivedActivity()
+      expect(changes.publish).toHaveBeenCalledOnce()
+    }, { changes })
+  }, 60_000)
+
+  it('publishes batch controls after commit and stays quiet when a foreign control is rejected', async () => {
+    const changes = { publish: vi.fn() }
+    await withStore(async store => {
+      await store.backfill.create({ id: 'event-batch', sourceId, skipped: 0, jobs: [{ signal: signal(), sourceId, promptVersion: 'extract-v1' }] })
+      expect(changes.publish).toHaveBeenCalledExactlyOnceWith('activity')
+      changes.publish.mockClear()
+      await expect(store.backfill.control('event-batch', 'ws_foreign', 'cancelled')).rejects.toThrow()
+      await store.backfill.status(sourceId)
+      expect(changes.publish).not.toHaveBeenCalled()
+      await store.backfill.control('event-batch', sourceId, 'paused')
+      expect(changes.publish).toHaveBeenCalledOnce()
+      expect(await store.backfill.status(sourceId)).toMatchObject({ state: 'paused' })
+    }, { changes })
+  }, 60_000)
   it('keeps a fully blocked backfill active and controllable instead of reporting completion', async () => {
     await withStore(async store => {
       await store.backfill.create({ id: 'blocked-batch', sourceId, skipped: 0, jobs: [{ signal: signal(), sourceId, promptVersion: 'extract-v1' }] })
@@ -248,14 +282,15 @@ describe('MemoryJobStore', () => {
   }, 60_000)
 })
 
-async function withStore<T>(fn: (store: MemoryJobStore) => Promise<T>): Promise<T> {
+async function withStore<T>(fn: (store: MemoryJobStore) => Promise<T>, options: Partial<MemoryJobStoreOptions> = {}): Promise<T> {
   const root = await mkdtemp(join(tmpdir(), 'knowex-memory-jobs-'))
   roots.push(root)
   const store = new MemoryJobStore({
     dataDir: join(root, 'pglite'),
     brainId,
     idFactory: () => `mjob_${++nextId}`,
-    now: () => '2026-08-11T00:00:00.000Z'
+    now: () => '2026-08-11T00:00:00.000Z',
+    ...options
   })
   try {
     return await fn(store)

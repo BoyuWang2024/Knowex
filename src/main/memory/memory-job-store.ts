@@ -3,12 +3,14 @@ import type { PGlite } from '@electric-sql/pglite'
 import type { MemoryExtractionSignalKind, MemoryJobRecord, MemoryJobState, MemorySignal } from '../../shared/domain/memory'
 import { acquireMemoryDatabase, type MemoryDatabaseLease } from './memory-database'
 import { MemoryBackfillQueue } from './memory-backfill-queue'
+import type { MemoryChangePublisher } from './memory-change-events'
 
 export interface MemoryJobStoreOptions {
   dataDir: string
   brainId: string | (() => Promise<string>)
   now?: () => string
   idFactory?: () => string
+  changes?: MemoryChangePublisher
 }
 
 export interface EnqueueMemoryJobInput {
@@ -27,7 +29,7 @@ export class MemoryJobStore {
   constructor(private readonly options: MemoryJobStoreOptions) {
     this.now = options.now ?? (() => new Date().toISOString())
     this.idFactory = options.idFactory ?? (() => `mjob_${crypto.randomUUID()}`)
-    this.backfill = new MemoryBackfillQueue(() => this.requireDb(), () => this.brainId(), this.now, this.idFactory)
+    this.backfill = new MemoryBackfillQueue(() => this.requireDb(), () => this.brainId(), this.now, this.idFactory, options.changes)
   }
 
   async initialize(): Promise<void> {
@@ -51,6 +53,7 @@ export class MemoryJobStore {
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'queued',$10,0,$11)
       ON CONFLICT (brain_id, idempotency_key) DO UPDATE SET updated_at = excluded.updated_at
     `, [brainId, id, input.signal.kind, input.sourceId, input.signal.documentId, input.signal.regionId, input.signal.contentHash, input.promptVersion, idempotencyKey, input.signal.reasonCode, now])
+    this.options.changes?.publish('activity')
     return (await this.findByIdempotencyKey(idempotencyKey))!
   }
 
@@ -59,7 +62,7 @@ export class MemoryJobStore {
     const db = await this.requireDb()
     // Exclusive selection and transition prevent two wakes from claiming the
     // same job. Select one per source region before spending an attempt.
-    return db.transaction(async tx => {
+    const claimed = await db.transaction(async tx => {
       const candidates = await tx.query<JobRow>(`SELECT * FROM (
         SELECT *, row_number() OVER (PARTITION BY source_id, region_id ORDER BY updated_at, id) AS region_order
         FROM memory_jobs WHERE brain_id = $1 AND state = 'queued'
@@ -73,6 +76,8 @@ export class MemoryJobStore {
       }
       return claimed
     })
+    if (claimed.length) this.options.changes?.publish('activity')
+    return claimed
   }
 
   /** A pause/capacity decision did not attempt extraction; return the lease
@@ -80,6 +85,7 @@ export class MemoryJobStore {
   async release(id: string, reasonCode: string): Promise<MemoryJobRecord | undefined> {
     const db = await this.requireDb()
     await db.query("UPDATE memory_jobs SET state = 'queued', reason_code = $1, attempts = GREATEST(0, attempts - 1), locked_at = NULL, updated_at = $2 WHERE brain_id = $3 AND id = $4 AND state = 'running'", [reasonCode, this.now(), await this.brainId(), id])
+    this.options.changes?.publish('activity')
     return this.get(id)
   }
 
@@ -89,6 +95,7 @@ export class MemoryJobStore {
 
   async retry(id: string, reasonCode: string): Promise<MemoryJobRecord | undefined> {
     await (await this.requireDb()).query("UPDATE memory_jobs SET state = CASE WHEN attempts >= 3 THEN 'dead' ELSE 'queued' END, reason_code = $1, locked_at = NULL, updated_at = $2 WHERE brain_id = $3 AND id = $4 AND state = 'running'", [reasonCode, this.now(), await this.brainId(), id])
+    this.options.changes?.publish('activity')
     return this.get(id)
   }
 
@@ -99,6 +106,7 @@ export class MemoryJobStore {
       SET state = 'queued', reason_code = 'manual_retry', attempts = 0, locked_at = NULL, batch_id = NULL, updated_at = $1
       WHERE brain_id = $2 AND id = $3 AND state IN ('failed', 'blocked', 'dead', 'cancelled') RETURNING *`,
     [this.now(), await this.brainId(), id])
+    if (result.rows.length) this.options.changes?.publish('activity')
     return result.rows[0] ? rowToJob(result.rows[0]) : undefined
   }
 
@@ -120,6 +128,7 @@ export class MemoryJobStore {
         AND reason_code IN ('extraction_paused','provider_unavailable')
         AND (batch_id IS NULL OR EXISTS (SELECT 1 FROM memory_backfills b WHERE b.brain_id = memory_jobs.brain_id AND b.id = memory_jobs.batch_id AND b.state = 'running'))
       RETURNING id`, [this.now(), await this.brainId(), sourceId, [...enabledKinds]])
+    if (result.rows.length) this.options.changes?.publish('activity')
     return result.rows.length
   }
 
@@ -128,6 +137,7 @@ export class MemoryJobStore {
     const db = await this.requireDb()
     const result = await db.query<{ id: string }>('SELECT id FROM memory_jobs WHERE brain_id = $1 AND state = $2', [brainId, 'running'])
     await db.query('UPDATE memory_jobs SET state = $1, reason_code = $2, locked_at = NULL, updated_at = $3 WHERE brain_id = $4 AND state = $5', ['queued', 'restart_recovery', this.now(), brainId, 'running'])
+    if (result.rows.length) this.options.changes?.publish('activity')
     return result.rows.length
   }
 
@@ -143,6 +153,7 @@ export class MemoryJobStore {
     const terminal = ['succeeded', 'failed', 'cancelled', 'dead']
     const before = await this.list()
     await (await this.requireDb()).query("DELETE FROM memory_jobs WHERE brain_id = $1 AND state IN ('succeeded', 'failed', 'cancelled', 'dead')", [brainId])
+    if (before.some(job => terminal.includes(job.state))) this.options.changes?.publish('activity')
     return before.filter((job) => terminal.includes(job.state)).length
   }
 
@@ -161,6 +172,7 @@ export class MemoryJobStore {
   private async transition(id: string, state: MemoryJobState, reasonCode?: string): Promise<MemoryJobRecord | undefined> {
     const brainId = await this.brainId()
     await (await this.requireDb()).query("UPDATE memory_jobs SET state = $1, reason_code = $2, locked_at = NULL, updated_at = $3 WHERE brain_id = $4 AND id = $5 AND state IN ('queued','running','blocked')", [state, reasonCode, this.now(), brainId, id])
+    this.options.changes?.publish('activity')
     return await this.get(id)
   }
 

@@ -27,6 +27,16 @@ export function MemoryCenterDialog({ open, memory, documentId, onClose, onOpenSo
   // Opening the center and its shared refresh action include the overview;
   // remount-free pane refreshes preserve focus and any unsaved form inputs.
   useEffect(() => { if (open) void onRefresh() }, [open, onRefresh])
+  useEffect(() => {
+    if (!open) return
+    const invalidate = (): void => { setRefreshKey(value => value + 1) }
+    const changed = window.knowex.memory.onChanged?.(invalidate)
+    // Queue-only transitions need not rescan canonical facts or rerun synthesis.
+    const activity = window.knowex.memory.onActivityChanged?.(() => {
+      if (tab === 'activity' || tab === 'backfill' || tab === 'diagnostics') invalidate()
+    })
+    return () => { changed?.(); activity?.() }
+  }, [open, tab])
   const dialogRef = useModalFocus(open, onClose)
   if (!open) return null
   const tabs: Array<[Tab, string]> = [['overview', text.overview], ['search', text.search], ['entities', text.entities], ['synthesize', text.synthesize], ['backfill', text.backfill], ['activity', text.activity], ['diagnostics', text.diagnostics]]

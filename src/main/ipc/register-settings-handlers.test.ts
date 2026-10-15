@@ -12,22 +12,23 @@ describe('connection deletion effects', () => {
     const aiConnections = { deleteConnection: vi.fn(async () => ({ connections: [] })) }
     const memorySettings = { getSettings: vi.fn(async () => DEFAULT_MEMORY_SETTINGS) }
     const memoryJobRunner = { pause: vi.fn() }
-    registerSettingsHandlers({ aiConnections, memorySettings, memoryJobRunner } as never, vi.fn(), vi.fn())
+    const memoryEvents = { publish: vi.fn() }
+    registerSettingsHandlers({ aiConnections, memorySettings, memoryJobRunner, memoryEvents } as never, vi.fn(), vi.fn())
     const event = { sender: { send: vi.fn(), isDestroyed: () => false } }
     const remove = handlers.get(IPC_CHANNELS.aiDeleteConnection)!
     await remove(event, { connectionId: 'extractor' })
     expect(memoryJobRunner.pause).toHaveBeenCalledOnce()
-    expect(event.sender.send).toHaveBeenCalledWith(IPC_CHANNELS.memoryChanged)
+    expect(memoryEvents.publish).toHaveBeenCalledWith('memory')
     aiConnections.deleteConnection.mockRejectedValueOnce(new Error('disk unavailable'))
     await expect(remove(event, { connectionId: 'extractor' })).rejects.toThrow('disk unavailable')
     expect(memoryJobRunner.pause).toHaveBeenCalledOnce()
-    expect(event.sender.send).toHaveBeenCalledOnce()
+    expect(memoryEvents.publish).toHaveBeenCalledOnce()
   })
 
   it('keeps extraction running when its configured connection was not removed', async () => {
     const memoryJobRunner = { pause: vi.fn() }
     const memorySettings = { getSettings: async () => ({ ...DEFAULT_MEMORY_SETTINGS, enabled: true, extractionConnectionId: 'kept', backgroundExtraction: { ...DEFAULT_MEMORY_SETTINGS.backgroundExtraction, enabled: true, paused: false } }) }
-    registerSettingsHandlers({ aiConnections: { deleteConnection: async () => ({ connections: [] }) }, memorySettings, memoryJobRunner } as never, vi.fn(), vi.fn())
+    registerSettingsHandlers({ aiConnections: { deleteConnection: async () => ({ connections: [] }) }, memorySettings, memoryJobRunner, memoryEvents: { publish: vi.fn() } } as never, vi.fn(), vi.fn())
     await handlers.get(IPC_CHANNELS.aiDeleteConnection)!({ sender: { send: vi.fn(), isDestroyed: () => false } }, { connectionId: 'other' })
     expect(memoryJobRunner.pause).not.toHaveBeenCalled()
   })

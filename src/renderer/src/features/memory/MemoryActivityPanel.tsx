@@ -40,8 +40,7 @@ export function MemoryActivityPanel({ refreshKey }: { refreshKey: number }): Rea
   useEffect(() => {
     mounted.current = true
     void perform(async () => {})
-    const unsubscribe = window.knowex.memory.onActivityChanged?.(() => { void perform(async () => {}) })
-    return () => { mounted.current = false; loadSequence.current++; unsubscribe?.() }
+    return () => { mounted.current = false; loadSequence.current++ }
   }, [refreshKey])
   return (
     <div className="memory-panel">

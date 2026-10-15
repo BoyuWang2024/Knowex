@@ -25,11 +25,10 @@ export interface MemoryHandlerServices {
 
 export function registerMemoryHandlers(services: MemoryHandlerServices): void {
   registerTrustedHandler(IPC_CHANNELS.memoryGetSettings, () => services.memorySettings.getSettings())
-  registerTrustedHandler(IPC_CHANNELS.memorySaveSettings, async (event, input: unknown) => {
+  registerTrustedHandler(IPC_CHANNELS.memorySaveSettings, async (_event, input: unknown) => {
     const saved = await services.memorySettings.saveSettings(memorySettingsSchema.parse(input))
-    // Configuration is already durable. Refresh the owning renderer immediately;
-    // optional background work must not delay or invalidate this save receipt.
-    event.sender.send(IPC_CHANNELS.memoryChanged)
+    // The settings service broadcasts committed changes. Background work and
+    // closing renderers must not delay or invalidate this durable save receipt.
     if (requiresMemoryExtractionConnection(saved)) {
       void services.memoryJobRunner?.resume().catch(error => console.warn('Memory extraction could not resume:', error))
     } else services.memoryJobRunner?.pause()

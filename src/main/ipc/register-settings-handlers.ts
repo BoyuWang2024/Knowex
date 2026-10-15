@@ -17,14 +17,14 @@ export function registerSettingsHandlers(services: AppServices, onLanguageChange
     const { connectionId } = setActiveAIConnectionInputSchema.parse(input)
     return aiConnections.setActiveConnection(connectionId)
   })
-  registerTrustedHandler(IPC_CHANNELS.aiDeleteConnection, async (event, input: unknown) => {
+  registerTrustedHandler(IPC_CHANNELS.aiDeleteConnection, async (_event, input: unknown) => {
     const { connectionId } = deleteAIConnectionInputSchema.parse(input)
     // The config transaction also clears a removed extraction provider. Apply
     // that committed state to the running queue and already-open settings.
     const saved = await aiConnections.deleteConnection(connectionId)
     const memory = await services.memorySettings.getSettings()
     if (!requiresMemoryExtractionConnection(memory)) services.memoryJobRunner.pause()
-    if (!event.sender.isDestroyed()) event.sender.send(IPC_CHANNELS.memoryChanged)
+    services.memoryEvents.publish('memory')
     return saved
   })
   registerTrustedHandler(IPC_CHANNELS.aiTestConnection, (_, input: unknown) => aiConnections.testConnection(testAIConnectionInputSchema.parse(input)))

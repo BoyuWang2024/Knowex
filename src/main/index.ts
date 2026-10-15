@@ -5,6 +5,7 @@ import { serveLocalVideo } from './video/local-video-stream'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { registerIpcHandlers } from './ipc/register-handlers'
+import { registerMemoryChangeBroadcast } from './ipc/memory-change-broadcast'
 import { installApplicationMenu } from './menu/application-menu'
 import { ConfigStore } from './storage/config-store'
 import { IPC_CHANNELS } from '../shared/contracts/channels'
@@ -185,6 +186,7 @@ app.whenReady().then(async () => {
   }
 
   const services = registerIpcHandlers({ config, onLanguageChanged: applyLanguage, onAppSettingsChanged: applyAppSettings })
+  const stopMemoryBroadcast = registerMemoryChangeBroadcast(services.memoryEvents)
   protocol.handle('knowex-media', request => serveLocalVideo(request, id => services.video.localVideoPath(id)))
   await services.maintenance.start()
   const memorySettings = await services.memorySettings.getSettings().catch(() => undefined)
@@ -196,6 +198,7 @@ app.whenReady().then(async () => {
   const appSettings = await config.getAppSettings()
   try { captureShortcut.apply(appSettings.captureShortcut) } catch (error) { console.warn(error) }
   cleanupBeforeQuit = async () => {
+    stopMemoryBroadcast()
     captureShortcut.dispose()
     clipboardImages.dispose()
     await services.dispose()

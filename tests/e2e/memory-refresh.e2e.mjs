@@ -1,6 +1,47 @@
-/** Renderer refresh ownership under controlled IPC summaries. These fixtures
- * test stale/failed responses without claiming database or provider coverage. */
+/** Real canonical-save notifications and controlled IPC summary fixtures cover
+ * refresh ownership. Synthetic activity events do not claim provider coverage. */
 import { test, expect, finishOnboarding } from './fixtures.mjs'
+
+test('committed Memory facts refresh an open search without replacing its correction draft', async ({ knowex }) => {
+  const { page } = knowex
+  await finishOnboarding(page)
+  await page.evaluate(async () => {
+    await window.knowex.memory.saveSettings({ ...await window.knowex.memory.getSettings(), enabled: true })
+    await window.knowex.memory.remember({ layer: 'profile', claim: 'Synthetic original preference', kind: 'preference' })
+  })
+  await page.getByRole('button', { name: '记忆', exact: true }).click()
+  await page.getByRole('tab', { name: '搜索', exact: true }).click()
+  await expect(page.locator('.memory-detail h3')).toHaveText('Synthetic original preference')
+  await page.getByRole('textbox', { name: '搜索记忆', exact: true }).fill('Synthetic')
+  await page.locator('.memory-detail').getByRole('button', { name: '修正', exact: true }).click()
+  const draft = page.locator('.memory-fact-form textarea')
+  await draft.fill('Synthetic unsaved correction')
+  await page.evaluate(() => window.knowex.memory.remember({ layer: 'profile', claim: 'Synthetic background addition', kind: 'fact' }))
+  await expect(page.locator('.memory-list-pane')).toContainText('Synthetic background addition')
+  await expect(draft).toHaveValue('Synthetic unsaved correction')
+  await expect(page.getByRole('textbox', { name: '搜索记忆', exact: true })).toHaveValue('Synthetic')
+  await expect(page.locator('.memory-detail h3')).toHaveText('Synthetic original preference')
+  await page.evaluate(() => window.knowex.language.set('en-US'))
+  await page.evaluate(() => window.knowex.memory.remember({ layer: 'profile', claim: 'Synthetic English addition', kind: 'fact' }))
+  await expect(page.locator('.memory-list-pane')).toContainText('Synthetic English addition')
+  await expect(draft).toHaveValue('Synthetic unsaved correction')
+  expect(knowex.errors).toEqual([])
+})
+
+test('activity notifications refresh an open panel without a manual refresh', async ({ knowex }) => {
+  const { app, page } = knowex
+  await prepare(knowex)
+  await page.getByRole('tab', { name: '活动', exact: true }).click()
+  await app.evaluate(({ BrowserWindow }) => {
+    globalThis.memoryRefreshFixture.queued = 0
+    globalThis.memoryRefreshFixture.activity = [{ id: 'fixture-event', kind: 'extraction', reasonCode: 'Synthetic background completion', createdAt: new Date().toISOString(), metadata: { state: 'succeeded', attempts: 1 } }]
+    BrowserWindow.getAllWindows()[0].webContents.send('memory:activity-changed')
+  })
+  await expect(page.locator('.memory-activity-row')).toContainText('Synthetic background completion')
+  await page.getByRole('tab', { name: '概览', exact: true }).click()
+  await expect(queue(page, '排队中')).toHaveText('0')
+  expect(knowex.errors).toEqual([])
+})
 
 async function prepare({ app, page }) {
   await finishOnboarding(page)

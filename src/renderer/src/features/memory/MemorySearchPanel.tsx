@@ -1,5 +1,5 @@
 /** Memory search panel filters renderer-safe facts returned by the typed Memory preload API. */
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { MemoryFact } from '@shared/domain/memory'
 import { useI18n } from '../../i18n/I18nProvider'
 import { MemoryFactCard } from './MemoryFactCard'
@@ -14,22 +14,26 @@ export function MemorySearchPanel({ refreshKey = 0 }: { refreshKey?: number }): 
   const [selectedId, setSelectedId] = useState<string>()
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string>()
+  const readSequence = useRef(0)
   // Retain the last successful list after a read failure so a retry never erases
   // the selected fact or disguises an unavailable store as an empty one.
   const refresh = useCallback(async (): Promise<void> => {
+    const sequence = ++readSequence.current
     setLoading(true)
     setError(undefined)
     try {
       const next = await window.knowex.memory.listFacts()
+      if (sequence !== readSequence.current) return
       setFacts(next)
       setSelectedId((current) => current && next.some((fact) => fact.id === current) ? current : next[0]?.id)
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause))
+      if (sequence === readSequence.current) setError(cause instanceof Error ? cause.message : String(cause))
     } finally {
-      setLoading(false)
+      if (sequence === readSequence.current) setLoading(false)
     }
   }, [])
   useEffect(() => { void refresh() }, [refreshKey, refresh])
+  useEffect(() => () => { readSequence.current++ }, [])
   const visible = useMemo(() => facts.filter((fact) => !query.trim() || `${fact.claim} ${fact.kind} ${fact.entitySlugs.join(' ')}`.toLowerCase().includes(query.trim().toLowerCase())).slice(0, 100), [facts, query])
   const selected = visible.find((fact) => fact.id === selectedId) ?? visible[0]
   return (

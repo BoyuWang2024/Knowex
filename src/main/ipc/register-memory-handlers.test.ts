@@ -29,20 +29,21 @@ describe('registerMemoryHandlers', () => {
     await expect(reveal({}, { factId })).resolves.toEqual({ factId, sourceId: 'workspace', layer: 'research', documentId: 'doc-1', regionId: 'region-1', pageOrSlide: 3 })
     expect(shell.showItemInFolder).toHaveBeenCalledTimes(1)
   })
-  it('refreshes settings and resumes or pauses the runner only after a durable save', async () => {
+  it('resumes or pauses only after a durable save without depending on its renderer staying open', async () => {
     const memorySettings = { getSettings: vi.fn(), saveSettings: vi.fn(async value => value) }
     const memoryJobRunner = { pause: vi.fn(), resume: vi.fn(async () => {}) }
     registerMemoryHandlers({ memorySettings, memoryJobRunner } as never)
-    const event = { sender: { send: vi.fn() } }
+    const event = { sender: { send: vi.fn(() => { throw new Error('renderer closed') }) } }
     const save = captured.get(IPC_CHANNELS.memorySaveSettings)!
     await save(event, DEFAULT_MEMORY_SETTINGS)
-    expect(event.sender.send).toHaveBeenCalledWith(IPC_CHANNELS.memoryChanged)
+    expect(event.sender.send).not.toHaveBeenCalled()
     expect(memoryJobRunner.pause).toHaveBeenCalledOnce()
     await save(event, { ...DEFAULT_MEMORY_SETTINGS, enabled: true, extractionConnectionId: 'selected', backgroundExtraction: { ...DEFAULT_MEMORY_SETTINGS.backgroundExtraction, enabled: true, paused: false } })
     expect(memoryJobRunner.resume).toHaveBeenCalledOnce()
     memorySettings.saveSettings.mockRejectedValueOnce(new Error('save failed'))
     await expect(save(event, DEFAULT_MEMORY_SETTINGS)).rejects.toThrow('save failed')
-    expect(event.sender.send).toHaveBeenCalledTimes(2)
+    expect(memoryJobRunner.pause).toHaveBeenCalledOnce()
+    expect(memoryJobRunner.resume).toHaveBeenCalledOnce()
   })
 
   it('registers trusted Memory handlers and validates malformed input before service calls', async () => {
