@@ -7,14 +7,18 @@ import type { ReaderTool } from '../../features/capture/CaptureOverlay'
 import type { MarkupRequest } from '../../features/reader/PdfReader'
 import { useI18n } from '../../i18n/I18nProvider'
 import { readReadingResume } from '../reading-resume'
+import type { ReadingResume } from '../reading-resume'
+import { closeDocumentTab, readDocumentTabs, saveDocumentTabs, type DocumentTabsState } from '../document-tabs'
+import type { LocalFolderLocationInput } from '@shared/contracts/schemas/library-folders'
 import type { AppNotice } from './useNotice'
 
 interface Options {
   flash(kind: AppNotice['kind'], text: string): void
   showError(error: unknown): void
+  onRestore(resume?: ReadingResume): void
 }
 
-export function useDocumentSession({ flash, showError }: Options) {
+export function useDocumentSession({ flash, showError, onRestore }: Options) {
   const { t } = useI18n()
   const [workspace, setWorkspace] = useState<WorkspaceStatus>({ path: null, ready: false })
   const [documents, setDocuments] = useState<DocumentRecord[]>([])
@@ -27,8 +31,17 @@ export function useDocumentSession({ flash, showError }: Options) {
   const [scale, setScale] = useState(1.15)
   const [activeTool, setActiveTool] = useState<ReaderTool>('none')
   const [busy, setBusy] = useState(false)
-
-  const refreshDocuments = async (): Promise<void> => setDocuments(await window.knowex.document.list())
+  const [tabs, setTabs] = useState<DocumentTabsState>({ ids: [] })
+  const tabsRef = useRef(tabs)
+  const navigation = useRef(0)
+  const workspaceRef = useRef(workspace)
+  workspaceRef.current = workspace
+  const beforeLeave = useRef<(() => Promise<void>) | undefined>(undefined)
+  const updateTabs = (next: DocumentTabsState, path = workspaceRef.current.path): void => {
+    tabsRef.current = next
+    setTabs(next)
+    if (path) { try { saveDocumentTabs(localStorage, path, next) } catch (error) { showError(error) } }
+  }
 
   const refreshRegions = async (): Promise<void> => {
     if (!current) return
@@ -37,54 +50,99 @@ export function useDocumentSession({ flash, showError }: Options) {
     setTrash(deleted)
   }
 
-  const loadResult = async (result: OpenDocumentResult): Promise<void> => {
+  const applyResult = async (result: OpenDocumentResult, generation: number): Promise<void> => {
     const [hydratedRegions, trashedRegions] = await Promise.all([
       window.knowex.region.list(result.document.id),
       window.knowex.region.listTrash(result.document.id)
     ])
     const status = await window.knowex.workspace.get()
-    const resume = status.path ? readReadingResume(localStorage, status.path, result.document.id) : undefined
+    if (generation !== navigation.current) return
+    if (!status.path || (result.workspacePath && result.workspacePath !== status.path) || status.path !== workspaceRef.current.path) throw new Error('Workspace changed while opening the document. / 打开文献期间工作区已切换。')
+    const documents = await window.knowex.document.list()
+    if (generation !== navigation.current) return
+    const resume = readReadingResume(localStorage, status.path, result.document.id)
     setCurrent({ ...result, bytes: new Uint8Array(result.bytes) })
     setRegions(hydratedRegions)
     setTrash(trashedRegions)
-    setActiveRegionId(undefined)
+    setActiveRegionId(hydratedRegions.some(region => region.note.id === resume?.activeRegionId) ? resume?.activeRegionId : undefined)
     setPage(resume?.page ?? 1)
     setScale(resume?.scale ?? 1.15)
     // Keep the restored page until PDF metadata can clamp it to the real page count.
     setTotalPages(resume?.page ?? 1)
     setActiveTool('none')
-    await refreshDocuments()
+    setDocuments(documents)
+    const ids = tabsRef.current.ids.includes(result.document.id) ? tabsRef.current.ids : [...tabsRef.current.ids, result.document.id]
+    updateTabs({ ids, activeId: result.document.id }, status.path)
+    onRestore(resume)
+  }
+
+  const navigate = async (open: () => Promise<OpenDocumentResult | null>): Promise<void> => {
+    const generation = ++navigation.current
+    setBusy(true)
+    try {
+      await beforeLeave.current?.()
+      if (generation !== navigation.current) return
+      const result = await open()
+      if (result && generation === navigation.current) await applyResult(result, generation)
+    } catch (error) { if (generation === navigation.current) showError(error) }
+    finally { if (generation === navigation.current) setBusy(false) }
+  }
+  const loadResult = (result: OpenDocumentResult): Promise<void> => navigate(async () => result)
+
+  const initialize = async (status: WorkspaceStatus, documents: DocumentRecord[]): Promise<void> => {
+    workspaceRef.current = status
+    setWorkspace(status)
+    setDocuments(documents)
+    const saved = status.path ? readDocumentTabs(localStorage, status.path, documents.map(document => document.id)) : undefined
+    const legacy = status.path ? readReadingResume(localStorage, status.path) : undefined
+    const next = saved ?? (legacy && documents.some(document => document.id === legacy.documentId) ? { ids: [legacy.documentId], activeId: legacy.documentId } : { ids: [] })
+    updateTabs(next, status.path)
+    if (next.activeId) await navigate(() => window.knowex.document.openRecent(next.activeId!))
+    else onRestore()
   }
 
   const chooseWorkspace = async (): Promise<void> => {
     try {
+      await beforeLeave.current?.()
+      ++navigation.current
       const status = await window.knowex.workspace.choose()
-      if (status.path !== workspace.path) {
+      if (status.path !== workspaceRef.current.path) {
         // A different workspace must never inherit this document's resume record.
         setCurrent(null)
         setRegions([])
         setTrash([])
         setActiveRegionId(undefined)
+        await initialize(status, await window.knowex.document.list())
       }
-      setWorkspace(status)
-      setDocuments(await window.knowex.document.list())
       if (status.ready) flash('success', t('notice.workspaceReady'))
     } catch (error) { showError(error) }
   }
 
-  const openLocal = async (): Promise<void> => {
-    setBusy(true)
-    try {
-      const result = await window.knowex.document.open()
-      if (result) await loadResult(result)
-    } catch (error) { showError(error) } finally { setBusy(false) }
-  }
+  const openLocal = (): Promise<void> => navigate(() => window.knowex.document.open())
 
   const openRecent = async (documentId: string): Promise<void> => {
-    setBusy(true)
-    try { await loadResult(await window.knowex.document.openRecent(documentId)) }
-    catch (error) { showError(error) }
-    finally { setBusy(false) }
+    await navigate(() => window.knowex.document.openRecent(documentId))
+  }
+  const selectTab = async (documentId: string): Promise<void> => {
+    if (documentId === current?.document.id) { ++navigation.current; setBusy(false); return }
+    await openRecent(documentId)
+  }
+  const openFolderDocument = (input: LocalFolderLocationInput): Promise<void> => navigate(() => window.knowex.folders.open(input))
+  const reloadCurrent = (): Promise<void> => current ? navigate(() => window.knowex.document.openRecent(current.document.id)) : Promise.resolve()
+  const closeTab = async (documentId: string): Promise<void> => {
+    try {
+      ++navigation.current
+      setBusy(false)
+      await beforeLeave.current?.()
+      const next = closeDocumentTab(tabsRef.current, documentId)
+      const activeClosed = tabsRef.current.activeId === documentId
+      if (activeClosed) {
+        setCurrent(null); setRegions([]); setTrash([]); setActiveRegionId(undefined); setBusy(false)
+      }
+      updateTabs(next)
+      if (activeClosed && next.activeId) await navigate(() => window.knowex.document.openRecent(next.activeId!))
+      else if (activeClosed) onRestore()
+    } catch (error) { showError(error) }
   }
 
   const capture = async (pageNumber: number, rect: NormalizedRect, pngDataUrl: string): Promise<RegionRecord | undefined> => {
@@ -118,8 +176,10 @@ export function useDocumentSession({ flash, showError }: Options) {
   // Serialize mutations so a delayed autosave cannot overwrite a newer AI turn.
   const pendingSave = useRef<Promise<void>>(Promise.resolve())
   const saveRegion = async (region: RegionRecord, draft: RegionDraft, options: SaveRegionOptions = {}): Promise<void> => {
+    const ownerPath = current?.workspacePath ?? workspace.path
     if (!options.silent) setBusy(true)
     const operation = pendingSave.current.catch(() => undefined).then(async () => {
+      if (!ownerPath || (await window.knowex.workspace.get()).path !== ownerPath) throw new Error('Workspace changed before the note could be saved. / 工作区已切换，笔记未写入其他工作区。')
       const updated = await window.knowex.region.update({
         regionId: region.note.id,
         title: draft.title,
@@ -186,6 +246,7 @@ export function useDocumentSession({ flash, showError }: Options) {
   }
 
   return {
+    tabs, initialize, closeTab, selectTab, openFolderDocument, reloadCurrent, beforeLeave,
     workspace, setWorkspace, documents, setDocuments, current, regions, trash, activeRegionId, setActiveRegionId,
     page, setPage, totalPages, setTotalPages, scale, setScale, activeTool, setActiveTool, busy, setBusy,
     loadResult, refreshRegions, chooseWorkspace, openLocal, openRecent, capture, createMarkup, saveRegion, deleteRegion, restoreRegion, purgeRegion, selectRegion, askAI, cancelAI

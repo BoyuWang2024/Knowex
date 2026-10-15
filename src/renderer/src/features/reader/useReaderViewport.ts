@@ -6,6 +6,8 @@ import type { ReadingMode } from '@shared/domain/models'
 import type { FitMode } from './reader-types'
 
 interface Options {
+  onError?(): void
+  preferenceScope?: string
   document: PDFDocumentProxy | null
   page: number
   scale: number
@@ -16,14 +18,16 @@ interface Options {
 
 const clampScale = (scale: number): number => Math.max(0.45, Math.min(3, scale))
 
-export function useReaderViewport({ document, page, scale, mode, onPageChange, onScaleChange }: Options) {
+export function useReaderViewport({ preferenceScope, document, page, scale, mode, onError, onPageChange, onScaleChange }: Options) {
   const scrollRef = useRef<HTMLDivElement>(null)
   const pageElements = useRef(new Map<number, HTMLDivElement>())
   const lastReportedPage = useRef(page)
   const scrolledDocument = useRef<PDFDocumentProxy | null>(null)
   const scrollFrame = useRef<number | undefined>(undefined)
   const fitRequest = useRef(0)
-  const [initialFit] = useState<FitMode>(() => { try { const saved = localStorage.getItem('knowex:fit-mode'); return saved === 'none' || saved === 'height' ? saved : 'width' } catch { return 'width' } })
+  useEffect(() => () => { ++fitRequest.current }, [document])
+  const fitKey = preferenceScope ? `knowex:fit-mode:${encodeURIComponent(preferenceScope)}` : 'knowex:fit-mode'
+  const [initialFit] = useState<FitMode>(() => { try { const saved = localStorage.getItem(fitKey) ?? localStorage.getItem('knowex:fit-mode'); return saved === 'none' || saved === 'height' ? saved : 'width' } catch { return 'width' } })
   const fitModeRef = useRef<FitMode>(initialFit)
   const zoomTarget = useRef(scale)
   const visualScaleRef = useRef(scale)
@@ -33,27 +37,31 @@ export function useReaderViewport({ document, page, scale, mode, onPageChange, o
   const [visualScale, setVisualScale] = useState(scale)
 
   const setFitMode = useCallback((next: FitMode): void => {
-    try { localStorage.setItem('knowex:fit-mode', next) } catch { /* Zoom still works if UI preference storage is unavailable. */ }
+    try { localStorage.setItem(fitKey, next) } catch { /* Zoom still works if UI preference storage is unavailable. */ }
     fitModeRef.current = next
     if (next === 'none') fitRequest.current += 1
     setFitModeState(next)
-  }, [])
+  }, [fitKey])
 
   const fitWidth = useCallback(async (): Promise<void> => {
     if (!document || !scrollRef.current) return
     const request = ++fitRequest.current
-    const natural = (await document.getPage(Math.min(document.numPages, Math.max(1, page)))).getViewport({ scale: 1 })
-    const available = Math.max(280, scrollRef.current.clientWidth - 48)
-    if (request === fitRequest.current && fitModeRef.current === 'width') onScaleChange(clampScale(available / natural.width))
-  }, [document, page, onScaleChange])
+    try {
+      const natural = (await document.getPage(Math.min(document.numPages, Math.max(1, page)))).getViewport({ scale: 1 })
+      const available = Math.max(280, (scrollRef.current?.clientWidth ?? 0) - 48)
+      if (request === fitRequest.current && fitModeRef.current === 'width') onScaleChange(clampScale(available / natural.width))
+    } catch { if (request === fitRequest.current) onError?.() }
+  }, [document, page, onScaleChange, onError])
 
   const fitHeight = useCallback(async (): Promise<void> => {
     if (!document || !scrollRef.current) return
     const request = ++fitRequest.current
-    const natural = (await document.getPage(Math.min(document.numPages, Math.max(1, page)))).getViewport({ scale: 1 })
-    const available = Math.max(300, scrollRef.current.clientHeight - 36)
-    if (request === fitRequest.current && fitModeRef.current === 'height') onScaleChange(clampScale(available / natural.height))
-  }, [document, page, onScaleChange])
+    try {
+      const natural = (await document.getPage(Math.min(document.numPages, Math.max(1, page)))).getViewport({ scale: 1 })
+      const available = Math.max(300, (scrollRef.current?.clientHeight ?? 0) - 36)
+      if (request === fitRequest.current && fitModeRef.current === 'height') onScaleChange(clampScale(available / natural.height))
+    } catch { if (request === fitRequest.current) onError?.() }
+  }, [document, page, onScaleChange, onError])
 
   useEffect(() => {
     if (zoomCommit.current !== undefined) return
@@ -163,7 +171,11 @@ export function useReaderViewport({ document, page, scale, mode, onPageChange, o
     // Initial metadata load must scroll too: the saved page already equals the state.
     scrolledDocument.current = document
     lastReportedPage.current = page
-    pageElements.current.get(page)?.scrollIntoView({ block: 'start' })
+    const element = pageElements.current.get(page)
+    const container = scrollRef.current
+    // scrollIntoView also scrolls every clipping ancestor, which can move the
+    // reader toolbar above the split pane when restoring a saved note.
+    if (element && container) container.scrollTop += element.getBoundingClientRect().top - container.getBoundingClientRect().top
   }, [document, mode, page])
 
   return { scrollRef, fitMode, visualScale, setFitMode, fitWidth, fitHeight, setManualScale, goToPage, registerPage, reportVisiblePage }

@@ -3,11 +3,13 @@ import { BookOpen, Bot, Brain, CheckCircle2, FileText, FolderOpen, Scan, Setting
 import { useEffect, useRef, useState } from 'react'
 import type { AIProviderPresetPublic, AISettingsPublic, AppSettingsPublic, RegionRecord, ZoteroWebSettingsPublic } from '@shared/domain/models'
 import { ApplicationMenu } from '../components/ApplicationMenu'
-import { readReadingResume, saveReadingResume } from './reading-resume'
+import { saveReadingResume } from './reading-resume'
 import { ResearchWorkspace, type WorkspaceView } from '../components/ResearchWorkspace'
 import { RegionPanel } from '../features/annotations/RegionPanel'
 import { DeleteAnnotationDialog } from '../features/annotations/DeleteAnnotationDialog'
 import { LibraryPanel } from '../features/library/LibraryPanel'
+import { LocalFolderTree } from '../features/library/LocalFolderTree'
+import { DocumentTabs } from '../features/library/DocumentTabs'
 import { ZoteroDialog } from '../features/library/ZoteroDialog'
 import { ZoteroSyncDialog } from '../features/library/ZoteroSyncDialog'
 import { OnboardingDialog } from '../features/onboarding/OnboardingDialog'
@@ -58,13 +60,16 @@ export function App(): React.JSX.Element {
   const [storagePathsOpen, setStoragePathsOpen] = useState(false)
   const [trashDialogOpen, setTrashDialogOpen] = useState(false)
   const [onboardingOpen, setOnboardingOpen] = useState(false)
-  const [transientImages, setTransientImages] = useState<TransientChatImage[]>([])
+  const [documentImages, setDocumentImages] = useState<Record<string, TransientChatImage[]>>({})
   const [deleteCandidate, setDeleteCandidate] = useState<RegionRecord>()
   const [aiSettings, setAISettings] = useState(DEFAULT_AI)
   const [providerPresets, setProviderPresets] = useState(DEFAULT_PROVIDER_PRESETS)
   const [zoteroWebSettings, setZoteroWebSettings] = useState(DEFAULT_ZOTERO_WEB)
   const [appSettings, setAppSettings] = useState(DEFAULT_APP_SETTINGS)
-  const session = useDocumentSession({ flash, showError })
+  const session = useDocumentSession({ flash, showError, onRestore: resume => { restoringSelection.current = Boolean(resume?.activeRegionId); setView(resume?.view ?? 'reader') } })
+  const imageScope = `${session.workspace.path ?? ''}:${session.current?.document.id ?? ''}`
+  const transientImages = documentImages[imageScope] ?? []
+  const setTransientImages = (update: (images: TransientChatImage[]) => TransientChatImage[]): void => { setDocumentImages(current => ({ ...current, [imageScope]: update(current[imageScope] ?? []) })) }
   const memory = useMemory()
   const video = useVideoSession({ flash, showError })
   const zotero = useZoteroIntegration({ webSettings: zoteroWebSettings, loadResult: session.loadResult, flash, autoSync: appSettings.zoteroAutoSync })
@@ -86,7 +91,7 @@ export function App(): React.JSX.Element {
 
   const openLocalOrChooseWorkspace = (): void => {
     setContentMode('documents')
-    if (session.workspace.ready) void session.openLocal().then(() => setView('reader'))
+    if (session.workspace.ready) void session.openLocal()
     else void session.chooseWorkspace()
   }
 
@@ -100,24 +105,12 @@ export function App(): React.JSX.Element {
       window.knowex.preferences.get(),
       window.knowex.onboarding.get()
     ]).then(async ([workspace, documents, ai, presets, zoteroSettings, preferences, onboarding]) => {
-      session.setWorkspace(workspace)
-      session.setDocuments(documents)
       setAISettings(ai)
       setProviderPresets(presets)
       setZoteroWebSettings(zoteroSettings)
       setAppSettings(preferences)
       setOnboardingOpen(!onboarding.completed)
-      const resume = workspace.ready && workspace.path ? readReadingResume(localStorage, workspace.path) : undefined
-      if (resume && documents.some(document => document.id === resume.documentId)) {
-        try {
-          const result = await window.knowex.document.openRecent(resume.documentId)
-          await session.loadResult(result)
-          const activeExists = result.regions.some(region => region.note.id === resume.activeRegionId)
-          restoringSelection.current = activeExists
-          session.setActiveRegionId(activeExists ? resume.activeRegionId : undefined)
-          setView(resume.view)
-        } catch (error) { showError(error) }
-      }
+      await session.initialize(workspace, documents)
       resumeInitialized.current = true
     }).catch(error => { resumeInitialized.current = true; showError(error) })
   }, [])
@@ -134,7 +127,7 @@ export function App(): React.JSX.Element {
   useEffect(() => {
     if (restoringSelection.current) { restoringSelection.current = false; return }
     if (session.activeRegionId) setView(current => current === 'reader' || current === 'library' ? 'notes' : current)
-  }, [session.activeRegionId])
+  }, [session.activeRegionId, session.current?.document.id])
 
   useEffect(() => window.knowex.clipboard.onImage((dataUrl) => {
     setTransientImages((current) => {
@@ -146,7 +139,7 @@ export function App(): React.JSX.Element {
       window.setTimeout(() => flash('success', t('notice.systemScreenshotAdded', { count: current.length + 1 })), 0)
       return [...current, { id: crypto.randomUUID(), dataUrl }]
     })
-  }), [flash, t])
+  }), [flash, t, imageScope])
 
   const finishOnboarding = async (): Promise<void> => {
     await window.knowex.onboarding.complete()
@@ -202,6 +195,12 @@ export function App(): React.JSX.Element {
   }
 
   useEffect(() => window.knowex.menu.onCommand((command) => {
+    if (command === 'close-document' && contentMode === 'documents' && session.tabs.activeId) void session.closeTab(session.tabs.activeId)
+    if ((command === 'next-document' || command === 'previous-document') && contentMode === 'documents' && session.tabs.ids.length) {
+      const index = session.tabs.ids.indexOf(session.tabs.activeId ?? '')
+      const next = (index + (command === 'next-document' ? 1 : -1) + session.tabs.ids.length) % session.tabs.ids.length
+      void session.openRecent(session.tabs.ids[next])
+    }
     if (command === 'open-file') openLocalOrChooseWorkspace()
     if (command === 'open-zotero') showZoteroInDocuments()
     if (command === 'open-exa') setExaOpen(true)
@@ -222,11 +221,13 @@ export function App(): React.JSX.Element {
     if (command === 'previous-page' && contentMode === 'documents') session.setPage((value) => Math.max(1, value - 1))
     if (command === 'next-page' && contentMode === 'documents') session.setPage((value) => Math.min(session.totalPages, value + 1))
     if (command === 'toggle-right-sidebar') setRightOpen((value) => !value)
-  }), [contentMode, session.current, session.busy, session.totalPages, zoteroWebSettings.configured, language])
+  }), [contentMode, session.current, session.busy, session.totalPages, session.tabs, zoteroWebSettings.configured, language])
 
   const documentCenter = session.current ? (
     <PdfReader
-      key={session.current.document.id}
+      onRetry={() => { void session.reloadCurrent() }}
+      preferenceScope={`${session.workspace.path}:${session.current.document.id}`}
+      key={`${session.workspace.path}:${session.current.document.id}`}
       bytes={session.current.bytes}
       page={Math.min(session.page, session.totalPages)}
       scale={session.scale}
@@ -260,7 +261,7 @@ export function App(): React.JSX.Element {
     </div>
   )
 
-  const documentRight = <RegionPanel onConfigureAI={() => openSettings('ai')} aiLabel={activeAIConnection ? `${activeAIConnection.name} / ${activeAIConnection.model ?? activeAIConnection.transport}` : undefined} section={researchView === 'ask' ? 'ai' : researchView === 'search' ? 'exa' : 'notes'} onReturnSource={() => setView('reader')} regions={session.regions} trash={session.trash} transientImages={transientImages} activeRegionId={session.activeRegionId} toolRequest={annotationToolRequest} busy={session.busy} memoryEnabled={memory.settings.enabled} aiTransport={activeAIConnection?.transport} onSelect={session.selectRegion} onCloseEditor={() => session.setActiveRegionId(undefined)} onConfigureExa={() => openSettings('exa')} onSave={session.saveRegion} onDelete={async (region) => requestDelete(region)} onRestore={session.restoreRegion} onPurge={session.purgeRegion} onRemoveTransientImage={(id) => setTransientImages((value) => value.filter((image) => image.id !== id))} onAsk={session.askAI} onCancelAsk={session.cancelAI} onMemoryChanged={() => void memory.refresh()} onMemoryError={showError} />
+  const documentRight = <RegionPanel key={session.workspace.path ?? 'none'} beforeLeave={session.beforeLeave} draftScope={session.workspace.path ?? ''} onConfigureAI={() => openSettings('ai')} aiLabel={activeAIConnection ? `${activeAIConnection.name} / ${activeAIConnection.model ?? activeAIConnection.transport}` : undefined} section={researchView === 'ask' ? 'ai' : researchView === 'search' ? 'exa' : 'notes'} onReturnSource={() => setView('reader')} regions={session.regions} trash={session.trash} transientImages={transientImages} activeRegionId={session.activeRegionId} toolRequest={annotationToolRequest} busy={session.busy} memoryEnabled={memory.settings.enabled} aiTransport={activeAIConnection?.transport} onSelect={session.selectRegion} onCloseEditor={() => session.setActiveRegionId(undefined)} onConfigureExa={() => openSettings('exa')} onSave={session.saveRegion} onDelete={async (region) => requestDelete(region)} onRestore={session.restoreRegion} onPurge={session.purgeRegion} onRemoveTransientImage={(id) => setTransientImages((value) => value.filter((image) => image.id !== id))} onAsk={session.askAI} onCancelAsk={session.cancelAI} onMemoryChanged={() => void memory.refresh()} onMemoryError={showError} />
 
   const videoCenter = <VideoViewer video={video.current} seekRequest={video.seekRequest} timestampSeconds={video.timestampSeconds} roi={video.roi} capturedFrame={video.capturedFrame} busy={video.busy} onTimestampChange={video.setTimestampSeconds} onPersistTimestamp={(seconds) => video.updatePosition(seconds)} onRoiChange={(roi) => void video.updatePosition(video.timestampSeconds, roi, !roi)} onCapture={video.captureFrame} />
   const videoRight = <VideoContextPanel ocrText={video.ocrText} onOcrText={video.setOcrText} onConfigureAI={() => openSettings('ai')} section={researchView === 'ask' ? 'chat' : researchView === 'notes' ? 'records' : 'context'} video={video.current} timestampSeconds={video.timestampSeconds} transcript={video.transcript} capturedFrame={video.capturedFrame} knowledge={video.knowledge} busy={video.busy} aiTransport={activeAIConnection?.transport} onAsk={video.ask} onStartAgentAsk={video.startAgentAsk} onUpdateKnowledge={video.updateKnowledge} onJump={video.jump} />
@@ -288,13 +289,14 @@ export function App(): React.JSX.Element {
 
       <ResearchWorkspace
         view={view} onView={setView} appearance={appearanceTokens(appSettings.appearance)}
+        documentTabs={contentMode === 'documents' ? <DocumentTabs documents={session.tabs.ids.map(id => session.documents.find(document => document.id === id)).filter((document): document is NonNullable<typeof document> => Boolean(document))} activeId={session.tabs.activeId} onSelect={id => { void session.selectTab(id) }} onClose={id => { void session.closeTab(id) }} /> : undefined}
         navigationHost={navigationHost}
         navigationActions={<>
           <button type="button" className="button" onClick={openLocalOrChooseWorkspace} disabled={session.busy}><FolderOpen size={16} />{session.workspace.ready ? t('app.openFile') : t('app.chooseWorkspace')}</button>
           {contentMode === 'documents' && view === 'reader' && <button type="button" className={`button capture-button ${session.activeTool === 'capture' ? 'active' : ''}`} disabled={!session.current || session.busy} onClick={() => session.setActiveTool((value) => value === 'capture' ? 'none' : 'capture')}><Scan size={16} />{session.activeTool === 'capture' ? t('app.cancelCapture') : t('app.capture')}</button>}
         </>}
         title={contentMode === 'documents' ? session.current?.document.title ?? '' : video.current?.title ?? video.current?.videoId ?? ''}
-        library={contentMode === 'documents' ? <LibraryPanel documents={session.documents} zoteroAttachments={zotero.attachments} activeDocumentId={session.current?.document.id} onOpen={(id) => { setContentMode('documents'); void session.openRecent(id).then(() => setView('reader')) }} onOpenZotero={showZoteroInDocuments} onOpenZoteroAttachment={(attachment) => { setContentMode('documents'); void zotero.prepare(attachment) }} onConfigureZoteroAttachment={(attachment) => void zotero.configure(attachment)} /> : <VideoLibraryPanel videos={video.videos} activeVideoId={video.current?.videoId} busy={video.busy} onOpen={async (...args) => { const opened = await video.open(...args); if (opened) setView('reader'); return opened }} onOpenLocal={async () => { await video.openLocal(); setView('reader') }} onOpenRecent={async (...args) => { await video.openRecent(...args); setView('reader') }} />}
+        library={contentMode === 'documents' ? <LibraryPanel folders={<LocalFolderTree key={session.workspace.path ?? 'none'} workspacePath={session.workspace.path} onOpen={input => { void session.openFolderDocument(input) }} onError={showError} />} documents={session.documents} zoteroAttachments={zotero.attachments} activeDocumentId={session.current?.document.id} onOpen={(id) => { setContentMode('documents'); void session.openRecent(id) }} onOpenZotero={showZoteroInDocuments} onOpenZoteroAttachment={(attachment) => { setContentMode('documents'); void zotero.prepare(attachment) }} onConfigureZoteroAttachment={(attachment) => void zotero.configure(attachment)} /> : <VideoLibraryPanel videos={video.videos} activeVideoId={video.current?.videoId} busy={video.busy} onOpen={async (...args) => { const opened = await video.open(...args); if (opened) setView('reader'); return opened }} onOpenLocal={async () => { await video.openLocal(); setView('reader') }} onOpenRecent={async (...args) => { await video.openRecent(...args); setView('reader') }} />}
         reader={contentMode === 'documents' ? documentCenter : videoCenter}
         research={contentMode === 'documents' ? documentRight : videoRight}
       />

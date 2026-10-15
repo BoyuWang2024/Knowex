@@ -7,6 +7,7 @@ import { useI18n } from '../i18n/I18nProvider'
 
 export type WorkspaceView = 'reader' | 'library' | 'notes' | 'ask' | 'search'
 interface Props {
+  documentTabs?: ReactNode
   view: WorkspaceView
   onView(view: WorkspaceView): void
   title: string
@@ -17,7 +18,7 @@ interface Props {
   navigationHost: HTMLElement | null
   navigationActions: ReactNode
 }
-export function ResearchWorkspace({ view, onView, title, reader, library, research, appearance, navigationHost, navigationActions }: Props): React.JSX.Element {
+export function ResearchWorkspace({ documentTabs, view, onView, title, reader, library, research, appearance, navigationHost, navigationActions }: Props): React.JSX.Element {
   const { language } = useI18n()
   const en = language === 'en-US'
   const labels = { reader: en ? 'Read / watch' : '阅读 / 观看', library: en ? 'Library' : '资料库', notes: en ? 'Notes' : '笔记', ask: en ? 'Ask' : '问答', search: en ? 'Search' : '检索' }
@@ -59,6 +60,7 @@ export function ResearchWorkspace({ view, onView, title, reader, library, resear
       </div>
     </nav>
   return <div className="research-workspace">
+    {documentTabs}
     {navigationHost && createPortal(navigation, navigationHost)}
     {windowError && <p role="alert">{en ? 'Could not open a separate window. Please try again.' : '独立窗口未能打开，请重试。'}</p>}
     <LibrarySidebar library={library} reveal={view === 'library'}>

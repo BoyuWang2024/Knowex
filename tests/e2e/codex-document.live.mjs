@@ -57,10 +57,9 @@ test('Codex answers document evidence, persists the turn, and cancels a follow-u
   await expect.poll(async () => (await readConversation()).at(-1)?.status, { timeout: 15_000 }).toBe('cancelled')
   const cancelled = await readConversation(); expect(cancelled).toHaveLength(4)
   await page.reload()
-  await page.locator('.document-item').filter({ hasText: 'codex-evidence' }).click()
-  await page.locator('.workspace-tabs').getByRole('button', { name: '笔记', exact: true }).click()
-  await page.locator('.saved-region-card').click()
-  await page.locator('.workspace-tabs').getByRole('button', { name: '问答', exact: true }).click()
+  // The tab session now restores the selected evidence and Ask view directly.
+  await expect(page.locator('.document-tabs').getByRole('tab', { name: 'codex-evidence', exact: true })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.locator('.chat-input textarea')).toBeVisible()
   await expect(page.locator('article.chat-message.assistant')).toHaveCount(2)
   expect(await readConversation()).toEqual(cancelled)
   await page.screenshot({ path: testInfo.outputPath('codex-reopened.png') })

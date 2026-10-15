@@ -26,6 +26,8 @@ export interface MarkupRequest {
 }
 
 interface Props {
+  onRetry?(): void
+  preferenceScope?: string
   bytes: Uint8Array
   page: number
   scale: number
@@ -46,9 +48,12 @@ interface Props {
 interface ContextState { x: number; y: number; text: string }
 
 export function PdfReader(props: Props): React.JSX.Element {
-  const { t } = useI18n()
+  const { t, language } = useI18n()
   const secondaryScrollRef = useRef<HTMLDivElement>(null)
   const [document, setDocument] = useState<pdfjs.PDFDocumentProxy | null>(null)
+  const [loadError, setLoadError] = useState(false)
+  const [retry, setRetry] = useState(0)
+  const onLoadError = useCallback(() => setLoadError(true), [])
   const [renderingPages, setRenderingPages] = useState<Set<number>>(() => new Set())
   const [mode, setMode] = useState<ReadingMode>(() => localStorage.getItem('knowex:reading-mode') === 'single' ? 'single' : 'continuous')
   const [navigatorOpen, setNavigatorOpen] = useState(false)
@@ -58,23 +63,24 @@ export function PdfReader(props: Props): React.JSX.Element {
   const [secondaryPage, setSecondaryPage] = useState(1)
   const [context, setContext] = useState<ContextState | null>(null)
   const [searchMatches, setSearchMatches] = useState<Record<number, string[]>>({})
-  const viewport = useReaderViewport({ document, page: props.page, scale: props.scale, mode, onPageChange: props.onPageChange, onScaleChange: props.onScaleChange })
+  const viewport = useReaderViewport({ preferenceScope: props.preferenceScope, document, page: props.page, scale: props.scale, mode, onError: onLoadError, onPageChange: props.onPageChange, onScaleChange: props.onScaleChange })
 
   useEffect(() => {
     let cancelled = false
+    setLoadError(false)
     const task = pdfjs.getDocument({ data: props.bytes.slice() })
     void task.promise.then((loaded) => {
       if (cancelled) return
       setDocument(loaded)
       setSecondaryPage(Math.min(loaded.numPages, Math.max(1, props.page + 1)))
       props.onReady(loaded.numPages)
-    })
+    }).catch(() => { if (!cancelled) setLoadError(true) })
     return () => {
       cancelled = true
-      void task.destroy()
+      void task.destroy().catch(() => undefined)
       setDocument(null)
     }
-  }, [props.bytes])
+  }, [props.bytes, retry])
 
   useEffect(() => {
     localStorage.setItem('knowex:reader-theme', theme)
@@ -112,6 +118,8 @@ export function PdfReader(props: Props): React.JSX.Element {
   const pageNumbers = document ? (mode === 'continuous' ? Array.from({ length: document.numPages }, (_, index) => index + 1) : [props.page]) : []
   const regionsFor = (page: number): RegionRecord[] => props.regions.filter((region) => region.asset.anchor.pageOrSlide === page)
   const createTextMarkup = (kind: 'highlight' | 'underline', page: number, rect: NormalizedRect, rects: NormalizedRect[], text: string, color: AnnotationColor, tool?: EvidenceTool): void => props.onCreateMarkup({ kind, page, rect, rects, selectedText: text, color }, tool)
+
+  if (loadError) return <div className="welcome" role="alert"><h2>{language === 'en-US' ? 'Could not read this document' : '无法读取这份文献'}</h2><p>{language === 'en-US' ? 'Check that the file is complete and not password protected, then open it again. Your saved notes are retained.' : '请检查文件是否完整或有密码保护，再重新打开。已有笔记仍保留。'}</p><button type="button" className="button" onClick={() => props.onRetry ? props.onRetry() : setRetry(value => value + 1)}>{language === 'en-US' ? 'Retry' : '重试'}</button></div>
 
   return (
     <section className={`reader-shell theme-${theme}`} onContextMenu={(event) => {
@@ -151,6 +159,7 @@ export function PdfReader(props: Props): React.JSX.Element {
                 onClearRegionSelection={props.onClearRegionSelection}
                 onElement={viewport.registerPage}
                 onRenderingChange={updateRendering}
+                onError={onLoadError}
                 searchTerms={searchMatches[pageNumber] ?? []}
               />)}
             </div>
@@ -181,6 +190,7 @@ export function PdfReader(props: Props): React.JSX.Element {
                 onClearRegionSelection={props.onClearRegionSelection}
                 onElement={() => undefined}
                 onRenderingChange={updateRendering}
+                onError={onLoadError}
                 searchTerms={searchMatches[secondaryPage] ?? []}
               /></div>
             </div>

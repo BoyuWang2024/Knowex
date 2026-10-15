@@ -1,0 +1,14 @@
+/* Tab and folder surfaces inherit appearance tokens in both color themes. */
+.document-tabs{display:flex;flex:0 0 auto;gap:4px;min-width:0;overflow-x:auto;padding:6px 12px;background:var(--surface-2);border-bottom:1px solid var(--line)}
+.document-tab{display:flex;flex:0 0 auto;max-width:280px;min-width:120px;align-items:center;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--surface-2);color:var(--muted)}
+.document-tab[data-active=true]{background:var(--surface);color:var(--ink);border-bottom:3px solid var(--accent-label)}
+.document-tab button{display:flex;align-items:center;gap:6px;min-height:32px;border:0;background:transparent;color:inherit;cursor:pointer;padding:6px 8px}
+.document-tab [role=tab]{min-width:0;flex:1}.document-tab [role=tab] span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.document-tab svg{flex-shrink:0}
+.document-tab button:hover{background:var(--surface-3)}.document-tab button:focus-visible{outline:2px solid var(--accent-label);outline-offset:-2px}
+.local-folders{margin-block:12px;color:var(--ink)}.local-folder-actions{display:flex;gap:6px;align-items:center}.local-folder-actions .source-action{flex:1;min-width:0}
+.local-folder-root{position:relative;margin-block:6px}.local-folder-root>.local-folder-branch>summary{padding-right:34px}.local-folder-remove{position:absolute;right:0;top:0;width:28px;height:28px}
+.local-folder-branch{min-width:0}.local-folder-branch summary{cursor:pointer;padding:6px 4px;overflow-wrap:anywhere;font-size:var(--text-control);border-radius:var(--radius-sm)}
+.local-folder-children{padding-left:10px;border-left:1px solid var(--line);margin-left:4px;overflow-wrap:anywhere}
+.local-folder-file{display:flex;align-items:center;gap:6px;width:100%;min-width:0;padding:6px 4px;text-align:left;border:0;border-radius:var(--radius-sm);background:transparent;color:var(--ink);cursor:pointer;font-size:var(--text-control)}
+.local-folder-file svg{flex-shrink:0}.local-folder-file span{overflow-wrap:anywhere;min-width:0}.local-folder-file:hover,.local-folder-branch summary:hover{background:var(--surface-3)}
+.local-folder-children p{font-size:var(--text-secondary);color:var(--muted)}.local-folder-children [role=alert] p{color:var(--danger)}

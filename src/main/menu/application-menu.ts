@@ -44,7 +44,8 @@ export function installApplicationMenu({ window, language, onLanguageChange }: M
         { label: t.exportZotero, click: () => send('export-zotero') },
         { label: t.workspace, click: () => send('choose-workspace') },
         { type: 'separator' },
-        { label: t.close, role: 'close' },
+        { label: language === 'en-US' ? 'Close Document Tab' : '关闭文献标签', accelerator: 'CmdOrCtrl+W', click: () => send('close-document') },
+        { label: t.close, role: 'close', accelerator: 'CmdOrCtrl+Shift+W' },
         { label: t.quit, role: 'quit' }
       ]
     },
@@ -55,6 +56,8 @@ export function installApplicationMenu({ window, language, onLanguageChange }: M
         { label: t.right, accelerator: 'CmdOrCtrl+Shift+R', click: () => send('toggle-right-sidebar') },
         { label: t.previous, accelerator: 'Alt+Left', click: () => send('previous-page') },
         { label: t.next, accelerator: 'Alt+Right', click: () => send('next-page') },
+        { label: language === 'en-US' ? 'Next Document Tab' : '下一文献标签', accelerator: 'Ctrl+Tab', click: () => send('next-document') },
+        { label: language === 'en-US' ? 'Previous Document Tab' : '上一文献标签', accelerator: 'Ctrl+Shift+Tab', click: () => send('previous-document') },
         { type: 'separator' },
         { label: t.reload, role: 'reload' }, { label: t.devtools, role: 'toggleDevTools' },
         { type: 'separator' }, { label: t.actualSize, role: 'resetZoom' }, { label: t.zoomIn, role: 'zoomIn' }, { label: t.zoomOut, role: 'zoomOut' },

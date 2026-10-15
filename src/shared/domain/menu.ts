@@ -5,6 +5,9 @@ export interface OpenMenuInput { group: MenuGroup; x: number; y: number }
 
 export type MenuCommand =
   | 'open-file'
+  | 'close-document'
+  | 'next-document'
+  | 'previous-document'
   | 'open-zotero'
   | 'export-zotero'
   | 'open-exa'

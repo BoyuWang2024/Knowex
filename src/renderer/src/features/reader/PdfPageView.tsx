@@ -18,6 +18,7 @@ interface TextSelection {
 }
 
 interface Props {
+  onError?(): void
   document: pdfjs.PDFDocumentProxy
   pageNumber: number
   scale: number
@@ -55,7 +56,7 @@ export function PdfPageView(props: Props): React.JSX.Element {
     let cancelled = false
     void props.document.getPage(props.pageNumber).then((page) => {
       if (!cancelled) setPdfPage(page)
-    })
+    }).catch(() => { if (!cancelled) props.onError?.() })
     return () => { cancelled = true }
   }, [props.document, props.pageNumber])
 
@@ -122,7 +123,7 @@ export function PdfPageView(props: Props): React.JSX.Element {
         }
       })
       .catch((error: unknown) => {
-        if (!cancelled && !(error instanceof pdfjs.RenderingCancelledException)) console.error(error)
+        if (!cancelled && !(error instanceof pdfjs.RenderingCancelledException)) props.onError?.()
       })
       .finally(() => {
         if (!cancelled) props.onRenderingChange(props.pageNumber, false)

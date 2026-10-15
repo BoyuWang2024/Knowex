@@ -4,7 +4,7 @@
  * drafts isolated and exposes visible plus contextual actions for each record.
  */
 import { ArrowLeft, BookOpen, Bot, Brain, ChevronRight, FileText, Highlighter, Image, MapPin, NotebookPen, Pencil, RotateCcw, Save, Trash2, XCircle } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { annotationKind, type AITransport, type AnnotationColor, type ChatMessage, type RegionRecord, type TrashedRegionRecord } from '@shared/domain/models'
 import { useI18n } from '../../i18n/I18nProvider'
 import { ContextActionMenu } from '../../components/ContextActionMenu'
@@ -33,6 +33,8 @@ export interface SaveRegionOptions {
 }
 
 interface Props {
+  beforeLeave?: RefObject<(() => Promise<void>) | undefined>
+  draftScope?: string
   onConfigureAI(): void
   section?: 'notes' | 'exa' | 'ai'
   onReturnSource?(): void
@@ -59,7 +61,7 @@ interface Props {
   onMemoryError(error: unknown): void
 }
 
-export function RegionPanel({ onConfigureAI, section, onReturnSource, aiLabel, regions, trash, transientImages, activeRegionId, toolRequest, busy, memoryEnabled, aiTransport, onSelect, onCloseEditor, onConfigureExa, onSave, onDelete, onRestore, onPurge, onRemoveTransientImage, onAsk, onCancelAsk, onMemoryChanged, onMemoryError }: Props): React.JSX.Element {
+export function RegionPanel({ beforeLeave, draftScope, onConfigureAI, section, onReturnSource, aiLabel, regions, trash, transientImages, activeRegionId, toolRequest, busy, memoryEnabled, aiTransport, onSelect, onCloseEditor, onConfigureExa, onSave, onDelete, onRestore, onPurge, onRemoveTransientImage, onAsk, onCancelAsk, onMemoryChanged, onMemoryError }: Props): React.JSX.Element {
   const { t, language } = useI18n()
   const memoryText = MEMORY_TEXT[language]
   const active = useMemo(() => regions.find((region) => region.note.id === activeRegionId), [regions, activeRegionId])
@@ -76,13 +78,22 @@ export function RegionPanel({ onConfigureAI, section, onReturnSource, aiLabel, r
   const [openSection, setOpenSection] = useState<'notes' | 'exa' | 'ai' | null>('notes')
   const editRef = useRef<{ region: RegionRecord; draft: RegionDraft; saved: string } | undefined>(undefined)
 
-  const savePending = (): void => {
+  const saveRef = useRef(onSave)
+  saveRef.current = onSave
+  const savePending = async (propagate = false): Promise<void> => {
     const editing = editRef.current
     if (!editing) return
     const snapshot = serializeDraft(editing.draft)
     if (snapshot === editing.saved) return
-    void onSave(editing.region, editing.draft, { closeEditor: false, silent: true }).then(() => { editing.saved = snapshot }).catch(onMemoryError)
+    try { await saveRef.current(editing.region, editing.draft, { closeEditor: false, silent: true }); editing.saved = snapshot }
+    catch (error) { if (propagate) throw error; onMemoryError(error) }
   }
+  useEffect(() => {
+    if (!beforeLeave) return
+    const flush = () => savePending(true)
+    beforeLeave.current = flush
+    return () => { if (beforeLeave.current === flush) beforeLeave.current = undefined }
+  })
 
   const updateDraft = (change: (current: RegionDraft) => RegionDraft): void => {
     setDraft((current) => {
@@ -115,7 +126,7 @@ export function RegionPanel({ onConfigureAI, section, onReturnSource, aiLabel, r
     if (active && toolRequest?.regionId === active.note.id) setOpenSection(toolRequest.tool)
   }, [active?.note.id, toolRequest?.requestId])
 
-  useEffect(() => () => savePending(), [])
+  useEffect(() => () => { void savePending() }, [])
   useEffect(() => { const timer = window.setTimeout(savePending, 800); return () => window.clearTimeout(timer) }, [draft])
 
   useEffect(() => { if (section) setOpenSection(section); setTrashOpen(false) }, [section, active?.note.id])
@@ -221,7 +232,7 @@ export function RegionPanel({ onConfigureAI, section, onReturnSource, aiLabel, r
               <ExaSearchPanel key={active.note.id} context={exaContext} compact onConfigure={onConfigureExa} />
             </AnnotationToolAccordion>
             <AnnotationToolAccordion title={t('region.aiResearch')} icon={<Bot size={17} />} open={openSection === 'ai'} onToggle={() => setOpenSection((value) => value === 'ai' ? null : 'ai')}>
-              <AnnotationChat aiLabel={aiLabel} key={active.note.id} onExcerpt={(message) => updateDraft(value => ({ ...value, annotation: value.annotation + `\n\n[AI ${message.id}]\n${message.content}` }))} region={active} annotationContext={draft.annotation} conversation={draft.conversation} transientImages={transientImages} questionRequest={toolRequest?.regionId === active.note.id && toolRequest.tool === 'ai' ? { id: toolRequest.requestId, question: toolRequest.initialQuestion ?? '' } : undefined} aiTransport={aiTransport} onRemoveTransientImage={onRemoveTransientImage} onConversationChange={(conversation) => { const editing = editRef.current; const current = editing?.region.note.id === active.note.id; const next = { ...(current ? editing.draft : draft), conversation }; if (current) updateDraft(() => next); void onSave(active, next, { closeEditor: false, silent: true }).catch(onMemoryError) }} onAsk={onAsk} onCancelAsk={onCancelAsk} onError={onMemoryError} />
+              <AnnotationChat draftScope={draftScope} aiLabel={aiLabel} key={active.note.id} onExcerpt={(message) => updateDraft(value => ({ ...value, annotation: value.annotation + `\n\n[AI ${message.id}]\n${message.content}` }))} region={active} annotationContext={draft.annotation} conversation={draft.conversation} transientImages={transientImages} questionRequest={toolRequest?.regionId === active.note.id && toolRequest.tool === 'ai' ? { id: toolRequest.requestId, question: toolRequest.initialQuestion ?? '' } : undefined} aiTransport={aiTransport} onRemoveTransientImage={onRemoveTransientImage} onConversationChange={(conversation) => { const editing = editRef.current; const current = editing?.region.note.id === active.note.id; const next = { ...(current ? editing.draft : draft), conversation }; if (current) updateDraft(() => next); void onSave(active, next, { closeEditor: false, silent: true }).catch(onMemoryError) }} onAsk={onAsk} onCancelAsk={onCancelAsk} onError={onMemoryError} />
             </AnnotationToolAccordion>
           </div>
           {section !== 'ai' && <><details className="note-revisions"><summary>{language === 'en-US' ? 'Note revisions' : '笔记修订记录'}</summary>{active.note.revisions?.map((revision, index) => <article key={index}><strong>v{index + 1} · {revision.updatedAt}</strong><p>{revision.title}</p><pre>{revision.annotation}</pre></article>) ?? <p>{language === 'en-US' ? 'No earlier revisions' : '暂无旧版本'}</p>}</details>

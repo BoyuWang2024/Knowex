@@ -16,6 +16,7 @@ export class DocumentService {
   ) {}
 
   async openFromDialog(): Promise<OpenDocumentResult | null> {
+    const workspacePath = await this.repository.ensureWorkspace()
     const language = await this.config.getLanguage()
     const selection = await dialog.showOpenDialog({
       title: language === 'zh-CN' ? '打开科研文献' : 'Open a Research Document',
@@ -27,7 +28,7 @@ export class DocumentService {
       ]
     })
     if (selection.canceled || !selection.filePaths[0]) return null
-    return this.openLocal(selection.filePaths[0])
+    return this.openLocal(selection.filePaths[0], workspacePath)
   }
 
   async openLocal(sourcePath: string, expectedWorkspacePath?: string): Promise<OpenDocumentResult> {
@@ -50,7 +51,7 @@ export class DocumentService {
       sourceName: basename(sourcePath),
       openedAt: new Date().toISOString()
     }
-    const bytes = await readFile(readablePath)
+    const bytes = await this.readDocumentFile(readablePath)
     await this.repository.upsertDocument(document, workspacePath)
     return this.result(document, bytes, workspacePath)
   }
@@ -60,7 +61,7 @@ export class DocumentService {
     const document = await this.repository.getDocument(documentId, workspacePath)
     if (!document.sourcePath) throw new Error('The local copy for this document is unavailable. Open it from its source again.')
     const reopened = { ...document, openedAt: new Date().toISOString() }
-    const bytes = await readFile(document.sourcePath)
+    const bytes = await this.readDocumentFile(document.sourcePath)
     await this.repository.upsertDocument(reopened, workspacePath)
     return this.result(reopened, bytes, workspacePath)
   }
@@ -95,6 +96,16 @@ export class DocumentService {
     }
     await this.repository.upsertDocument(document, workspacePath)
     return this.result(document, options.bytes, workspacePath)
+  }
+
+  private async readDocumentFile(path: string): Promise<Uint8Array> {
+    try { return await readFile(path) }
+    catch (error) {
+      const code = (error as NodeJS.ErrnoException).code
+      if (code !== 'ENOENT' && code !== 'EACCES' && code !== 'EPERM') throw error
+      const en = await this.config.getLanguage() === 'en-US'
+      throw new Error(en ? `Cannot open “${basename(path)}”. Check its location and access, then open it again. Existing notes are retained.` : `无法打开“${basename(path)}”。请检查文件是否移动或无权访问，再从当前位置打开。已有笔记仍保留。`)
+    }
   }
 
   private async result(document: DocumentRecord, bytes: Uint8Array, workspacePath: string): Promise<OpenDocumentResult> {

@@ -15,6 +15,7 @@ import { useI18n } from '../../i18n/I18nProvider'
 import { buildAnnotationAgentStartInput, completedAgentConversation, createBufferedAgentEventRouter, isLocalAgentStreamingTransport, type BufferedAgentEventRouter } from './annotation-streaming'
 
 interface Props {
+  draftScope?: string
   region: RegionRecord
   annotationContext: string
   conversation: ChatMessage[]
@@ -35,13 +36,19 @@ export interface TransientChatImage {
   dataUrl: string
 }
 
-export function AnnotationChat({ region, annotationContext, conversation, transientImages, questionRequest, onRemoveTransientImage, onConversationChange, onAsk, onCancelAsk, onError, aiTransport, aiLabel, onExcerpt }: Props): React.JSX.Element {
+// Unsent questions survive tab switches during this app session. This bounded
+// cache is scoped by workspace and note; no draft is implicitly sent or saved.
+const composerDrafts = new Map<string, { question: string; quote?: string; imageAttached: boolean; head?: string | null; appliedRequestId?: string }>()
+
+export function AnnotationChat({ draftScope = '', region, annotationContext, conversation, transientImages, questionRequest, onRemoveTransientImage, onConversationChange, onAsk, onCancelAsk, onError, aiTransport, aiLabel, onExcerpt }: Props): React.JSX.Element {
   const { t, language } = useI18n()
-  const [head, setHead] = useState<string | null | undefined>()
+  const draftKey = `${draftScope}:${region.note.id}`
+  const savedComposer = composerDrafts.get(draftKey)
+  const [head, setHead] = useState<string | null | undefined>(savedComposer?.head)
   const visible = conversationPath(conversation, head === undefined ? conversation.at(-1)?.id : head)
   const history = conversationHistory(visible)
-  const [question, setQuestion] = useState('')
-  const [quote, setQuote] = useState<string>()
+  const [question, setQuestion] = useState(savedComposer?.question ?? '')
+  const [quote, setQuote] = useState<string | undefined>(savedComposer?.quote)
   const [asking, setAsking] = useState(false)
   const [stopping, setStopping] = useState(false)
   const [streamingAssistant, setStreamingAssistant] = useState<ChatMessage>()
@@ -56,19 +63,22 @@ export function AnnotationChat({ region, annotationContext, conversation, transi
   const persistInterrupted = useRef<(() => void) | undefined>(undefined)
   const questionRef = useRef<HTMLTextAreaElement>(null)
   const isSnapshot = annotationKind(region) === 'snapshot'
-  const [imageAttached, setImageAttached] = useState(isSnapshot)
+  const [imageAttached, setImageAttached] = useState(savedComposer?.imageAttached ?? isSnapshot)
+  const [appliedRequestId, setAppliedRequestId] = useState(savedComposer?.appliedRequestId)
+  useEffect(() => {
+    composerDrafts.delete(draftKey)
+    composerDrafts.set(draftKey, { question, quote, imageAttached, head, appliedRequestId })
+    if (composerDrafts.size > 100) composerDrafts.delete(composerDrafts.keys().next().value!)
+  }, [draftKey, question, quote, imageAttached, head, appliedRequestId])
 
   useEffect(() => {
     cancelOwnedAgentRequest(true)
-    setQuestion('')
-    setQuote(undefined)
-    setHead(undefined)
-    setImageAttached(annotationKind(region) === 'snapshot')
     return () => cancelOwnedAgentRequest(false)
   }, [region.note.id])
 
   useEffect(() => {
-    if (!questionRequest) return
+    if (!questionRequest || questionRequest.id === appliedRequestId) return
+    setAppliedRequestId(questionRequest.id)
     setQuote(undefined)
     setQuestion(questionRequest.question)
     window.requestAnimationFrame(() => questionRef.current?.focus())
