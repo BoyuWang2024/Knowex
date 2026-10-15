@@ -45,7 +45,7 @@
 .chat-message.user { margin-left: 24px; background: var(--green-soft); }
 .chat-message.assistant { margin-right: 18px; }
 .chat-message.pending { opacity: .65; }
-.chat-message span { color: var(--muted); font-size: var(--text-meta); font-weight: 800; text-transform: uppercase; }
+.chat-message > span { color: var(--muted); font-size: var(--text-meta); font-weight: 800; text-transform: uppercase; }
 .chat-message p { margin: 3px 0 0; white-space: pre-wrap; }
 .chat-input { display: grid; grid-template-columns: 1fr 34px; align-items: end; gap: 6px; margin-top: 8px; }
 .chat-attachment-strip { display: flex; gap: 7px; margin-top: 8px; padding: 8px; overflow-x: auto; border: 1px solid #c9d4cd; border-radius: 12px; background: #f1f4f2; }

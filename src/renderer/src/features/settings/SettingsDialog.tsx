@@ -12,6 +12,8 @@ import { ExaSettingsPanel } from '../exa/ExaSettingsPanel'
 import { MarkdownPreview } from './MarkdownPreview'
 import { AIConnectionsPanel } from './ai/AIConnectionsPanel'
 import { MemorySettingsPanel } from './MemorySettingsPanel'
+import { AppearanceSettingsPanel } from './AppearanceSettingsPanel'
+import { appearanceColorIssue, normalizeAppearance } from '@shared/domain/appearance'
 
 interface Props {
   open: boolean
@@ -30,7 +32,7 @@ interface Props {
   onError(error: unknown): void
 }
 
-export type SettingsSection = 'general' | 'ai' | 'exa' | 'memory' | 'zotero' | 'help'
+export type SettingsSection = 'general' | 'appearance' | 'ai' | 'exa' | 'memory' | 'zotero' | 'help'
 type SaveReceipt = 'general' | 'zotero'
 
 export function SettingsDialog({ open, initialSection = 'general', settings, providerPresets, memorySettings, zoteroSettings, appSettings, onClose, onAISettingsChanged, onMemorySettingsChanged, onSaveZotero, onSaveApp, onShowGettingStarted, onError }: Props): React.JSX.Element | null {
@@ -45,6 +47,8 @@ export function SettingsDialog({ open, initialSection = 'general', settings, pro
   const [cleanupTempOnExit, setCleanupTempOnExit] = useState(appSettings.cleanupTempOnExit)
   const [zoteroAutoSync, setZoteroAutoSync] = useState(appSettings.zoteroAutoSync)
   const [confirmAnnotationDelete, setConfirmAnnotationDelete] = useState(appSettings.confirmAnnotationDelete)
+  // Keep appearance with General's draft, so visiting another category never resets it.
+  const [appearance, setAppearance] = useState(() => normalizeAppearance(appSettings.appearance))
   const [guideText, setGuideText] = useState('')
   const [guideLoading, setGuideLoading] = useState(false)
   const [guideError, setGuideError] = useState<string>()
@@ -59,6 +63,7 @@ export function SettingsDialog({ open, initialSection = 'general', settings, pro
     setCleanupTempOnExit(appSettings.cleanupTempOnExit)
     setZoteroAutoSync(appSettings.zoteroAutoSync)
     setConfirmAnnotationDelete(appSettings.confirmAnnotationDelete)
+    setAppearance(normalizeAppearance(appSettings.appearance))
     setReceipt(undefined)
     // Only initialize on open; successful saves update parent props while this dialog must keep its receipt visible.
   }, [open, initialSection])
@@ -78,8 +83,10 @@ export function SettingsDialog({ open, initialSection = 'general', settings, pro
   const saveGeneral = async (): Promise<void> => {
     setSaving(true)
     try {
-      await onSaveApp({ captureShortcut, cleanupTempOnExit, zoteroAutoSync, confirmAnnotationDelete })
+      await onSaveApp({ ...appSettings, captureShortcut, cleanupTempOnExit, zoteroAutoSync, confirmAnnotationDelete, appearance })
       setReceipt('general')
+    } catch {
+      // App reports the error; keep all draft fields available for a retry.
     } finally {
       setSaving(false)
     }
@@ -100,13 +107,14 @@ export function SettingsDialog({ open, initialSection = 'general', settings, pro
     <div className="dialog-backdrop" role="presentation" onMouseDown={onClose}>
       <section className="dialog settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settings-title" onMouseDown={(event) => event.stopPropagation()}>
         <header className="settings-header">
-          <div><span>{text.preferences}</span><h2 id="settings-title">{t('settings.title')}</h2><p>{text.subtitle}</p></div>
+          <div><span>{text.preferences}</span><h2 id="settings-title">{t('settings.title')}</h2></div>
           <button type="button" className="icon-button" aria-label={t('common.close')} onClick={onClose}><X size={18} /></button>
         </header>
 
         <div className="settings-layout">
           <nav className="settings-nav" aria-label={text.navigation}>
             <SettingsNavButton active={section === 'general'} icon={<SlidersHorizontal size={17} />} label={text.general} detail={text.generalDetail} onClick={() => setSection('general')} />
+            <SettingsNavButton active={section === 'appearance'} icon={<SlidersHorizontal size={17} />} label={language === 'en-US' ? 'Appearance' : '外观'} detail={language === 'en-US' ? 'Theme, fonts and colors' : '主题、字体与颜色'} onClick={() => setSection('appearance')} />
             <SettingsNavButton active={section === 'ai'} icon={<Bot size={17} />} label={text.ai} detail={configuredAI ? text.connections(configuredAI) : text.notConfigured} ready={configuredAI > 0} onClick={() => setSection('ai')} />
             <SettingsNavButton active={section === 'exa'} icon={<Search size={17} />} label={text.exa} detail={text.searchDetail} onClick={() => setSection('exa')} />
             <SettingsNavButton active={section === 'memory'} icon={<Brain size={17} />} label={text.memory} detail={memorySettings.enabled ? text.memoryEnabled : text.memoryDisabled} ready={memorySettings.enabled} onClick={() => setSection('memory')} />
@@ -117,13 +125,14 @@ export function SettingsDialog({ open, initialSection = 'general', settings, pro
 
           <main className="settings-content">
             {section === 'general' && (
-              <SettingsPane title={text.general} description={text.generalDescription}>
+              <SettingsPane title={text.general}>
+                <fieldset className="general-settings-fields" disabled={saving}>
                 <div className="settings-card">
-                  <div className="settings-card-heading"><div><h3>{t('settings.interface')}</h3><p>{text.interfaceDescription}</p></div></div>
+                  <div className="settings-card-heading"><div><h3>{t('settings.interface')}</h3></div></div>
                   <label className="field settings-control"><span>{t('settings.language')}</span><select value={language} onChange={(event) => void setLanguage(event.target.value as AppLanguage)}><option value="zh-CN">{t('settings.chinese')}</option><option value="en-US">{t('settings.english')}</option></select></label>
                 </div>
                 <div className="settings-card">
-                  <div className="settings-card-heading"><div><h3>{t('settings.capture')}</h3><p>{text.captureDescription}</p></div></div>
+                  <div className="settings-card-heading"><div><h3>{t('settings.capture')}</h3></div></div>
                   <label className="field settings-control"><span>{t('settings.captureShortcut')}</span><input value={captureShortcut} placeholder="CommandOrControl+Alt+K" onChange={(event) => { setCaptureShortcut(event.target.value); setReceipt(undefined) }} /></label>
                   <p className="settings-help">{t('settings.captureShortcutHint')}</p>
                   <div className="settings-toggle-list">
@@ -132,22 +141,20 @@ export function SettingsDialog({ open, initialSection = 'general', settings, pro
                     <label className="checkbox-field"><input type="checkbox" checked={confirmAnnotationDelete} onChange={(event) => { setConfirmAnnotationDelete(event.target.checked); setReceipt(undefined) }} /><span>{t('settings.confirmAnnotationDelete')}</span></label>
                   </div>
                 </div>
-                <PaneActions saved={receipt === 'general'} savedText={text.saved} saving={saving} disabled={!captureShortcut.trim()} saveText={t('settings.save')} onSave={() => void saveGeneral()} />
+
+                </fieldset>
+                <PaneActions saved={receipt === 'general'} savedText={text.saved} saving={saving} disabled={!captureShortcut.trim() || Boolean(appearanceColorIssue(appearance))} saveText={t('settings.save')} onSave={() => void saveGeneral()} />
               </SettingsPane>
             )}
 
+            {section === 'appearance' && <SettingsPane title={language === 'en-US' ? 'Appearance' : '外观'} description={language === 'en-US' ? 'Preview, then save. PDF typography stays unchanged.' : '预览后保存，PDF 原页字体与版式保持独立。'}><fieldset className="general-settings-fields" disabled={saving}><AppearanceSettingsPanel value={appearance} onChange={(next) => { setAppearance(next); setReceipt(undefined) }} language={language} updatedAt={appSettings.appearanceUpdatedAt} /></fieldset><PaneActions saved={receipt === 'general'} savedText={text.saved} saving={saving} disabled={Boolean(appearanceColorIssue(appearance))} saveText={t('settings.save')} onSave={() => void saveGeneral()} /></SettingsPane>}
             {section === 'ai' && (
-              <SettingsPane title={text.ai} description={text.aiDescription}>
-                <div className="settings-steps" aria-label={text.setupGuide}>
-                  <span><b>1</b>{text.stepProvider}</span><i />
-                  <span><b>2</b>{text.stepSave}</span><i />
-                  <span><b>3</b>{text.stepTest}</span>
-                </div>
+              <SettingsPane title={text.ai}>
                 <AIConnectionsPanel settings={settings} presets={providerPresets} onSettingsChanged={onAISettingsChanged} onError={onError} />
               </SettingsPane>
             )}
 
-            {section === 'exa' && <SettingsPane title={text.exa} description={text.exaDescription}><ExaSettingsPanel onError={onError} /></SettingsPane>}
+            {section === 'exa' && <SettingsPane title={text.exa}><ExaSettingsPanel onError={onError} /></SettingsPane>}
 
             {section === 'memory' && <SettingsPane title={text.memory} description={text.memoryDescription}><MemorySettingsPanel settings={memorySettings} connections={settings.connections} onSaved={onMemorySettingsChanged} onError={onError} /></SettingsPane>}
 
@@ -165,14 +172,14 @@ export function SettingsDialog({ open, initialSection = 'general', settings, pro
             )}
 
             {section === 'help' && (
-              <SettingsPane title={text.help} description={text.helpDescription}>
+              <SettingsPane title={text.help}>
                 <div className="help-actions">
                   <button type="button" className="button" onClick={() => { setSection('help'); void window.knowex.help.getUserGuide(language).then(setGuideText).catch((error: unknown) => setGuideError(error instanceof Error ? error.message : String(error))) }}><FileText size={16} />{text.userGuide}</button>
                   <button type="button" className="button" onClick={onShowGettingStarted}><PlayCircle size={16} />{text.showGettingStarted}</button>
                   <button type="button" className="button" onClick={() => void window.knowex.help.showAbout()}><Info size={16} />{text.aboutKnowex}</button>
                 </div>
                 <div className="settings-card user-guide-card">
-                  <div className="settings-card-heading"><div><h3>{text.userGuide}</h3><p>{text.userGuideDescription}</p></div></div>
+                  <div className="settings-card-heading"><div><h3>{text.userGuide}</h3></div></div>
                   {guideLoading && <div className="help-loading">{text.loadingGuide}</div>}
                   {guideError && <div className="inline-error">{text.guideError}: {guideError}</div>}
                   {!guideLoading && !guideError && guideText && <MarkdownPreview markdown={guideText} />}
@@ -190,8 +197,8 @@ function SettingsNavButton({ active, icon, label, detail, ready, onClick }: { ac
   return <button type="button" className={`settings-nav-item ${active ? 'active' : ''}`} aria-current={active ? 'page' : undefined} onClick={onClick}><span className="settings-nav-icon">{icon}</span><span><strong>{label}</strong><small>{detail}</small></span>{ready && <CheckCircle2 className="settings-nav-ready" size={14} />}</button>
 }
 
-function SettingsPane({ title, description, children }: { title: string; description: string; children: React.ReactNode }): React.JSX.Element {
-  return <section className="settings-pane"><div className="settings-pane-header"><h2>{title}</h2><p>{description}</p></div>{children}</section>
+function SettingsPane({ title, description, children }: { title: string; description?: string; children: React.ReactNode }): React.JSX.Element {
+  return <section className="settings-pane"><div className="settings-pane-header"><h2>{title}</h2>{description && <p>{description}</p>}</div>{children}</section>
 }
 
 function PaneActions({ saved, savedText, saving, disabled, saveText, onSave }: { saved: boolean; savedText: string; saving: boolean; disabled: boolean; saveText: string; onSave(): void }): React.JSX.Element {
@@ -210,27 +217,19 @@ function formatTimestamp(value: string, language: AppLanguage): string {
 
 function copy(language: AppLanguage) {
   if (language === 'en-US') return {
-    preferences: 'KNOWEX PREFERENCES', subtitle: 'Choose a category. Changes and connection records stay visible where they belong.', navigation: 'Settings categories',
-    general: 'General', generalDetail: 'Language, capture & behavior', generalDescription: 'Keep everyday behavior predictable and easy to adjust.', interfaceDescription: 'Choose the language used throughout Knowex.', captureDescription: 'Configure capture and background behavior.',
-    ai: 'AI connections', aiDescription: 'Connect cloud APIs or local CLI tools. Saved credentials and test history are shown per connection.', connections: (count: number) => `${count} configured`,
-    exa: 'Exa search', searchDetail: 'Academic web search', exaDescription: 'Configure the independent academic search service and verify it explicitly.',
-    memory: 'Memory', memoryEnabled: 'Local Memory enabled', memoryDisabled: 'Disabled by default', memoryDescription: 'Control local Markdown Memory, AI recall, and optional background extraction separately.',
+    preferences: 'KNOWEX PREFERENCES', navigation: 'Settings categories',
+    general: 'General', generalDetail: 'Language, capture & behavior', ai: 'AI connections', connections: (count: number) => `${count} configured`,
+    exa: 'Exa search', searchDetail: 'Academic web search', memory: 'Memory', memoryEnabled: 'Local Memory enabled', memoryDisabled: 'Disabled by default', memoryDescription: 'Control local Markdown Memory, AI recall, and optional background extraction separately.',
     zotero: 'Zotero', zoteroDescription: 'Configure only the Web API credential used for explicit write-back. Local reading remains separate.',
-    help: 'Help', helpDetail: 'Guide and getting started', helpDescription: 'Read the bundled guide, reopen the first-use tour, or view app information.',
-    userGuide: 'User Guide', showGettingStarted: 'Show Getting Started', aboutKnowex: 'About Knowex', userGuideDescription: 'Bundled local documentation. It is read from the application resources and is not copied into your Workspace.', loadingGuide: 'Loading guide...', guideError: 'Could not load the User Guide',
-    notConfigured: 'Needs configuration', savedLocally: 'Credential stored', security: 'API keys are encrypted locally and never displayed again.', setupGuide: 'Connection setup guide', stepProvider: 'Choose provider', stepSave: 'Save securely', stepTest: 'Run a test',
-    saved: 'Saved locally', credentialSaved: 'Credential securely stored', credentialMissing: 'Write-back not configured', leaveBlank: 'Leave blank to keep saved key', enterKey: 'Enter API key', saveZotero: 'Save Zotero credential'
+    help: 'Help', helpDetail: 'Guide and getting started', userGuide: 'User Guide', showGettingStarted: 'Show Getting Started', aboutKnowex: 'About Knowex', loadingGuide: 'Loading guide...', guideError: 'Could not load the User Guide',
+    notConfigured: 'Needs configuration', savedLocally: 'Credential stored', security: 'API keys are encrypted locally and never displayed again.', saved: 'Saved locally', credentialSaved: 'Credential securely stored', credentialMissing: 'Write-back not configured', leaveBlank: 'Leave blank to keep saved key', enterKey: 'Enter API key', saveZotero: 'Save Zotero credential'
   }
   return {
-    preferences: 'KNOWEX 偏好设置', subtitle: '按类别设置；保存状态和连接记录会留在对应页面中。', navigation: '设置分类',
-    general: '通用', generalDetail: '语言、截屏与使用习惯', generalDescription: '管理日常使用行为，让操作保持可预期。', interfaceDescription: '选择 Knowex 全局使用的界面语言。', captureDescription: '设置截屏入口、临时文件和自动检查行为。',
-    ai: 'AI 连接', aiDescription: '连接云端 API 或本机 CLI；每条连接都会显示密钥状态、更新时间与测试记录。', connections: (count: number) => `已配置 ${count} 个`,
-    exa: 'Exa 搜索', searchDetail: '独立的学术网页检索', exaDescription: '配置独立的学术搜索服务；只有明确点击时才会保存或测试。',
-    memory: '记忆', memoryEnabled: '本地记忆已启用', memoryDisabled: '默认关闭', memoryDescription: '分别管理本地 Markdown 记忆、AI 召回和可选后台提取。',
+    preferences: 'KNOWEX 偏好设置', navigation: '设置分类',
+    general: '通用', generalDetail: '语言、截屏与使用习惯', ai: 'AI 连接', connections: (count: number) => `已配置 ${count} 个`,
+    exa: 'Exa 搜索', searchDetail: '独立的学术网页检索', memory: '记忆', memoryEnabled: '本地记忆已启用', memoryDisabled: '默认关闭', memoryDescription: '分别管理本地 Markdown 记忆、AI 召回和可选后台提取。',
     zotero: 'Zotero', zoteroDescription: '这里只配置显式回写所需的 Web API 凭据；本地只读访问与它相互独立。',
-    help: '帮助', helpDetail: '指南与新手引导', helpDescription: '阅读应用自带指南、重新打开首次使用引导，或查看应用信息。',
-    userGuide: '用户指南', showGettingStarted: '显示新手引导', aboutKnowex: '关于 Knowex', userGuideDescription: '随应用打包的本地文档。它从应用资源读取，不会复制到你的 Workspace。', loadingGuide: '正在加载指南...', guideError: '无法加载用户指南',
-    notConfigured: '需要配置', savedLocally: '凭据已保存', security: 'API Key 仅在本机加密保存，之后不会回显。', setupGuide: '连接配置指引', stepProvider: '选择服务商', stepSave: '安全保存', stepTest: '执行测试',
-    saved: '已保存到本机', credentialSaved: '凭据已安全保存', credentialMissing: '尚未配置回写', leaveBlank: '留空以保留已保存的 Key', enterKey: '输入 API Key', saveZotero: '保存 Zotero 凭据'
+    help: '帮助', helpDetail: '指南与新手引导', userGuide: '用户指南', showGettingStarted: '显示新手引导', aboutKnowex: '关于 Knowex', loadingGuide: '正在加载指南...', guideError: '无法加载用户指南',
+    notConfigured: '需要配置', savedLocally: '凭据已保存', security: 'API Key 仅在本机加密保存，之后不会回显。', saved: '已保存到本机', credentialSaved: '凭据已安全保存', credentialMissing: '尚未配置回写', leaveBlank: '留空以保留已保存的 Key', enterKey: '输入 API Key', saveZotero: '保存 Zotero 凭据'
   }
 }

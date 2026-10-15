@@ -1,4 +1,5 @@
-/** Capture and annotation overlay; newly framed evidence can route directly to research tools. */
+/** Capture and annotation overlay; forwards saved/new evidence intents to the
+ * reader's application callbacks. Opening a saved snapshot never recaptures it. */
 import { Check, MapPin, RotateCcw, X } from 'lucide-react'
 import { useState, type CSSProperties, type MouseEvent, type PointerEvent as ReactPointerEvent, type RefObject } from 'react'
 import { denormalizeRect, rectFromPoints, type Point } from '@shared/domain/coordinates'
@@ -23,7 +24,7 @@ interface Props {
 }
 
 export function CaptureOverlay({ tool, canvasRef, regions, activeRegionId, onCancel, onConfirm, onCreateNote, onRegionClick }: Props): React.JSX.Element {
-  const { t } = useI18n()
+  const { t, language } = useI18n()
   const [start, setStart] = useState<Point | null>(null)
   const [end, setEnd] = useState<Point | null>(null)
   const [evidenceMenu, setEvidenceMenu] = useState<{ x: number; y: number }>()
@@ -110,6 +111,24 @@ export function CaptureOverlay({ tool, canvasRef, regions, activeRegionId, onCan
               left: `${rect.x * 100}%`, top: `${rect.y * 100}%`, width: `${rect.width * 100}%`, height: `${rect.height * 100}%`,
               '--highlight-alpha': kind === 'highlight' ? highlightAlpha(rect, regions) : undefined
             } as CSSProperties
+            if (kind === 'snapshot') {
+              const label = language === 'en-US'
+                ? `Open screenshot note: ${region.note.title || region.asset.id} (double-click or Enter)`
+                : `打开截图笔记：${region.note.title || region.asset.id}（双击或按 Enter）`
+              // A mouse single click must not change layout before dblclick arrives.
+              // Native button activation (detail=0) keeps Enter/Space accessible.
+              return <button
+                type="button"
+                key={`${region.note.id}-${index}`}
+                className="region-marker"
+                style={{ ...style, pointerEvents: tool === 'none' ? 'auto' : 'none' }}
+                tabIndex={tool === 'none' ? 0 : -1}
+                aria-label={label}
+                title={label}
+                onClick={(event) => { event.stopPropagation(); if (tool === 'none' && event.detail === 0) onRegionClick(region.note.id) }}
+                onDoubleClick={(event) => { event.preventDefault(); event.stopPropagation(); if (tool === 'none') onRegionClick(region.note.id) }}
+              />
+            }
             return <span
             key={`${region.note.id}-${index}`}
             className={`${kind === 'highlight' ? 'text-highlight-marker' : kind === 'underline' ? 'text-underline-marker' : 'region-marker'} color-${region.asset.color ?? 'yellow'}`}

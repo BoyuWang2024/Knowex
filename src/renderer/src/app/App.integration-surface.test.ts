@@ -1,4 +1,4 @@
-/** Stage 5 renderer integration guardrails; keeps product convergence additive instead of replacing the 0.7 shell. */
+/** Renderer integration guardrails: the single-canvas workspace retains global Memory and both content modes. */
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -12,7 +12,8 @@ describe('App product convergence surface', () => {
     expect(appSource).toContain("type ContentMode = 'documents' | 'video'")
     expect(appSource).toContain('MemoryCenterDialog')
     expect(appSource).toContain("setMemoryOpen(true)")
-    expect(appSource.indexOf('<MemoryCenterDialog')).toBeGreaterThan(appSource.indexOf('<ResizableLayout'))
+    expect(appSource).toContain('<ResearchWorkspace')
+    expect(appSource.indexOf('<MemoryCenterDialog')).toBeGreaterThan(appSource.indexOf('<ResearchWorkspace'))
     expect(appSource).not.toContain("type ContentMode = 'documents' | 'video' | 'memory'")
   })
 

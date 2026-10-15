@@ -1,0 +1,26 @@
+/* Offline font faces and appearance surfaces. Public fonts are packaged/unpacked
+ * with their OFL licenses; PDF text layers and annotation colors are not restyled. */
+@font-face { font-family: 'Knowex Noto Sans SC'; src: url('/fonts/NotoSansSC.ttf') format('truetype'); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: 'Knowex Noto Serif SC'; src: url('/fonts/NotoSerifSC.ttf') format('truetype'); font-weight: 200 900; font-display: swap; }
+@font-face { font-family: 'Knowex Inter'; src: url('/fonts/Inter.ttf') format('truetype'); font-weight: 100 900; font-display: swap; }
+.app-shell { font-family: var(--font-sans); }
+.app-shell :is(button, input, textarea, select):focus-visible { outline-color: var(--green); }
+.app-shell :is(h1, h2, h3, h4) { font-family: var(--font-sans); }
+.app-shell :is(.chat-message, .region-editor .field textarea, .video-record-card p, .video-record-card textarea) { font-family: var(--font-reading); color: var(--reading-color); background: var(--reading-background); }
+.app-shell .chat-message > span { color: inherit; }
+.appearance-settings { --appearance-gap: 12px; --appearance-text: 14px; --appearance-body: 16px; --appearance-leading: 1.75; }
+.appearance-settings .settings-card-heading h3 { font-size: var(--text-heading); }
+.appearance-settings .field > span, .appearance-settings select { font-size: var(--appearance-text); }
+.appearance-description, .appearance-footer, .appearance-settings summary { font-size: var(--appearance-text); color: var(--muted); line-height: var(--appearance-leading); overflow-wrap: anywhere; }
+.appearance-colors { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--appearance-gap); }
+.appearance-colors input[type=color] { width: 100%; min-height: var(--control-height); padding: 3px; cursor: pointer; }
+.appearance-colors .appearance-hex { font: var(--appearance-text) var(--font-mono); font-weight: 400; }
+.appearance-presets, .appearance-footer { display: flex; flex-wrap: wrap; align-items: center; gap: var(--appearance-gap); margin-top: var(--appearance-gap); }
+.appearance-preview { padding: var(--appearance-gap); border: 1px solid var(--line); border-radius: var(--radius-md); }
+.appearance-preview-action { display: inline-block; margin: 0 var(--appearance-gap); padding: 6px var(--appearance-gap); border-radius: var(--radius-sm); background: var(--green); color: white; font-size: var(--appearance-text); }
+.appearance-preview p { margin-bottom: 0; padding: var(--appearance-gap); border-radius: var(--radius-sm); font-size: var(--appearance-body); line-height: var(--appearance-leading); }
+.appearance-settings details { margin-top: var(--appearance-gap); }
+.general-settings-fields { min-width: 0; margin: 0; padding: 0; border: 0; }
+/* Keep every settings category reachable in the existing horizontal mobile nav. */
+@media (max-width: 760px) { .settings-nav-item { width: auto; } }
+@media (max-width: 500px) { .appearance-colors { grid-template-columns: 1fr; } }

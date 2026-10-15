@@ -7,7 +7,7 @@ const settingsSource = readFileSync(resolve('src/renderer/src/features/settings/
 
 describe('SettingsDialog Memory integration', () => {
   it('adds Memory without removing AI, Exa, or Zotero panes', () => {
-    expect(settingsSource).toContain("export type SettingsSection = 'general' | 'ai' | 'exa' | 'memory' | 'zotero' | 'help'")
+    expect(settingsSource).toContain("export type SettingsSection = 'general' | 'appearance' | 'ai' | 'exa' | 'memory' | 'zotero' | 'help'")
     expect(settingsSource).toContain('AIConnectionsPanel')
     expect(settingsSource).toContain('ExaSettingsPanel')
     expect(settingsSource).toContain('MemorySettingsPanel')

@@ -1,8 +1,13 @@
 /** Video right panel; shows timestamp context, transcript, Ask UI, and persisted Video knowledge records. */
 import { Bot, Check, Circle, Image, Save, Send, Square, Star, XCircle } from 'lucide-react'
+import { QuoteDraft } from '../chat/QuoteDraft'
+import { composeQuotedQuestion } from '../chat/message-markdown'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { AITransport, AskVideoResult, CapturedFrame, ChatMessage, TranscriptSegment, VideoKnowledgeItem, VideoRecord } from '@shared/domain/models'
 import { formatTimestamp } from '@shared/video/transcript'
+import { conversationHistory } from '@shared/domain/conversation'
+import { ReadingAnswer } from '../chat/ReadingAnswer'
+import { ConversationMessage } from '../chat/ConversationMessage'
 import { useI18n } from '../../i18n/I18nProvider'
 import { createBufferedAgentEventRouter, finalAgentAnswer, isLocalAgentStreamingTransport, startBufferedAgentStream, type BufferedAgentEventRouter } from '../ai/agent-stream-router'
 import { cancelledVideoConversation, completedVideoConversation, failedVideoConversation, type VideoChatMessage } from './video-streaming'
@@ -14,6 +19,7 @@ interface VideoAgentAskSession {
 }
 
 interface Props {
+  section?: 'context' | 'chat' | 'records'
   video: VideoRecord | null
   timestampSeconds: number
   transcript: TranscriptSegment[]
@@ -27,12 +33,23 @@ interface Props {
   onJump(seconds: number): void
 }
 
-export function VideoContextPanel({ video, timestampSeconds, transcript, capturedFrame, knowledge, busy, aiTransport, onAsk, onStartAgentAsk, onUpdateKnowledge, onJump }: Props): React.JSX.Element {
+export function VideoContextPanel({ section, video, timestampSeconds, transcript, capturedFrame, knowledge, busy, aiTransport, onAsk, onStartAgentAsk, onUpdateKnowledge, onJump }: Props): React.JSX.Element {
   const { language } = useI18n()
   const text = VIDEO_CONTEXT_TEXT[language]
   const [tab, setTab] = useState<'context' | 'chat' | 'records'>('context')
+  useEffect(() => { if (section) setTab(section) }, [section])
   const [question, setQuestion] = useState('')
-  const [conversation, setConversation] = useState<VideoChatMessage[]>([])
+  const [quote, setQuote] = useState<string>()
+  const questionRef = useRef<HTMLTextAreaElement>(null)
+  const [conversation, setConversationState] = useState<VideoChatMessage[]>([])
+  const conversationRef = useRef<VideoChatMessage[]>([])
+  const [saveError, setSaveError] = useState('')
+  const setConversation = (next: VideoChatMessage[] | ((current: VideoChatMessage[]) => VideoChatMessage[])): void => {
+    const messages = typeof next === 'function' ? next(conversationRef.current) : next
+    conversationRef.current = messages
+    setConversationState(messages)
+    if (video) void window.knowex.video.saveConversation({ videoId: video.videoId, conversation: messages }).then(() => setSaveError('')).catch(error => setSaveError(String(error)))
+  }
   const [asking, setAsking] = useState(false)
   const [stopping, setStopping] = useState(false)
   const [streamingAssistant, setStreamingAssistant] = useState<ChatMessage>()
@@ -48,8 +65,10 @@ export function VideoContextPanel({ video, timestampSeconds, transcript, capture
   useEffect(() => {
     cancelOwnedAgentRequest(true)
     currentVideoId.current = video?.videoId ?? null
-    setConversation([])
+    conversationRef.current = video?.conversation ?? []
+    setConversationState(conversationRef.current)
     setQuestion('')
+    setQuote(undefined)
     setAsking(false)
     return () => cancelOwnedAgentRequest(false)
   }, [video?.videoId])
@@ -57,15 +76,16 @@ export function VideoContextPanel({ video, timestampSeconds, transcript, capture
 
   const ask = async (): Promise<void> => {
     const requestVideoId = video?.videoId
-    if (!requestVideoId || !question.trim() || asking || activeMode.current) return
-    const prompt = question.trim()
-    const history = conversation
-    const user: ChatMessage = { id: crypto.randomUUID(), role: 'user', content: prompt, createdAt: new Date().toISOString() }
-    const assistant: ChatMessage = { id: crypto.randomUUID(), role: 'assistant', content: '', createdAt: new Date().toISOString() }
+    if (!requestVideoId || !question.trim() || asking || activeMode.current || conversation.length > 998) return
+    const prompt = composeQuotedQuestion(question, quote)
+    const history = conversationHistory(conversation)
+    const user: ChatMessage = { id: crypto.randomUUID(), role: 'user', trace: { sourceId: `${video!.videoId} @ ${formatTimestamp(timestampSeconds)}`, page: 1, evidence: transcriptText, annotation: '', noteUpdatedAt: new Date().toISOString(), transport: aiTransport, imageCount: includeImage && capturedFrame ? 1 : 0, historyIds: history.map(message => message.id) }, content: prompt, createdAt: new Date().toISOString() }
+    const assistant: ChatMessage = { id: crypto.randomUUID(), role: 'assistant', parentId: user.id, trace: user.trace, content: '', createdAt: new Date().toISOString() }
     const generation = activeGeneration.current + 1
     activeGeneration.current = generation
     stopRequested.current = false
     setQuestion('')
+    setQuote(undefined)
     setAsking(true)
     setStopping(false)
     if (isLocalAgentStreamingTransport(aiTransport)) {
@@ -79,10 +99,10 @@ export function VideoContextPanel({ video, timestampSeconds, transcript, capture
       const answer = await onAsk(prompt, history, includeImage && Boolean(capturedFrame))
       if (activeGeneration.current !== generation || currentVideoId.current !== requestVideoId) return
       setConversation((items) => [...items, { ...assistant, content: answer }])
-      setTab('records')
+      setTab('chat')
     } catch (error) {
       if (activeGeneration.current !== generation || currentVideoId.current !== requestVideoId) return
-      setConversation((items) => [...items, { ...assistant, content: error instanceof Error ? error.message : text.askFailed }])
+      setConversation((items) => [...items, { ...assistant, status: 'failed', content: error instanceof Error ? error.message : text.askFailed }])
     } finally {
       if (activeGeneration.current === generation) {
         if (currentVideoId.current === requestVideoId) setAsking(false)
@@ -124,7 +144,7 @@ export function VideoContextPanel({ video, timestampSeconds, transcript, capture
         await agentAsk.complete(answer)
         if (activeGeneration.current !== generation || currentVideoId.current !== requestVideoId) return
         setConversation(completedVideoConversation(conversation, user, assistant, answer))
-        setTab('records')
+        setTab('chat')
       } catch (error) {
         if (activeGeneration.current === generation && currentVideoId.current === requestVideoId) setConversation(failedVideoConversation(conversation, user, assistant, error, text.askFailed))
       } finally {
@@ -181,6 +201,7 @@ export function VideoContextPanel({ video, timestampSeconds, transcript, capture
 
   return (
     <div className="video-context-panel">
+      {saveError && <p className="inline-error" role="alert">{saveError}<button className="button" onClick={() => setConversation(conversationRef.current)}>{language === 'en-US' ? 'Retry save' : '重试保存'}</button></p>}
       <div className="video-tabs">
         {(['context', 'chat', 'records'] as const).map((item) => <button type="button" key={item} className={tab === item ? 'active' : ''} onClick={() => setTab(item)}>{text.tabs[item]}</button>)}
       </div>
@@ -199,18 +220,18 @@ export function VideoContextPanel({ video, timestampSeconds, transcript, capture
       {tab === 'chat' && (
         <div className="video-chat-view">
           <div className="chat-messages">
-            {conversation.length === 0 && <p className="empty-copy">{text.chatEmpty}</p>}
-            {conversation.map((message) => <div key={message.id} className={`chat-message ${message.role}`}><span>{message.role === 'user' ? text.you : 'AI'}</span><p>{message.content}</p></div>)}
-            {streamingAssistant && <div className="chat-message assistant pending"><span>AI</span><p>{streamingAssistant.content}<span aria-hidden="true">▌</span></p></div>}
+            {conversation.map((message) => <ConversationMessage key={message.id} message={message} onQuote={(value) => { setQuote(value); questionRef.current?.focus() }} />)}
+            {streamingAssistant && <div className="chat-message assistant pending"><span>AI</span><ReadingAnswer content={streamingAssistant.content} /><span aria-hidden="true">▌</span></div>}
             {asking && !streamingAssistant && <div className="chat-message assistant pending"><span>AI</span><p>{text.asking}</p></div>}
           </div>
           {capturedFrame && <button type="button" className={`chat-attach-button ${includeImage ? 'active' : ''}`} disabled={asking} onClick={() => setIncludeImage((value) => !value)}><Image size={14} />{includeImage ? text.imageIncluded : text.imageExcluded}</button>}
-          <div className="chat-input">
-            <textarea rows={2} value={question} placeholder={text.questionPlaceholder} onChange={(event) => setQuestion(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void ask() } }} />
+          {conversation.length > 998 && <p role="status">{language === 'en-US' ? 'This video has reached its 1000-message limit. Existing history is retained.' : '此视频已达到 1000 条消息上限，已有历史完整保留。'}</p>}
+          <>{quote && <QuoteDraft text={quote} onRemove={() => setQuote(undefined)} />}<div className="chat-input">
+            <textarea ref={questionRef} rows={2} value={question} placeholder={text.questionPlaceholder} onChange={(event) => setQuestion(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); void ask() } }} />
             {asking && activeMode.current === 'agent'
               ? <button type="button" className="icon-button" disabled={stopping} title={text.stop} aria-label={text.stop} onClick={() => void cancel()}><Square size={15} /></button>
-              : <button type="button" className="icon-button primary" disabled={busy || asking || !question.trim()} onClick={() => void ask()}><Send size={16} /></button>}
-          </div>
+              : <button type="button" className="icon-button primary" aria-label={language === 'en-US' ? 'Send' : '发送'} disabled={busy || asking || !question.trim() || conversation.length > 998} onClick={() => void ask()}><Send size={16} /></button>}
+          </div></>
         </div>
       )}
       {tab === 'records' && (
@@ -255,7 +276,7 @@ function VideoRecordCard({ item, onJump, onUpdate }: { item: VideoKnowledgeItem;
         <button type="button" title={text.dismissed} className={item.status === 'dismissed' ? 'active' : ''} onClick={() => void onUpdate({ id: item.id, status: 'dismissed' })}><XCircle size={14} /></button>
       </div>
       <strong>{item.question}</strong>
-      <p>{item.answer}</p>
+      <ReadingAnswer content={item.answer ?? ''} />
       <label className="field"><span>{text.myUnderstanding}</span><textarea rows={3} value={understanding} onChange={(event) => setUnderstanding(event.target.value)} /></label>
       <button type="button" className="button" onClick={() => void onUpdate({ id: item.id, userUnderstanding: understanding })}><Save size={14} />{text.save}</button>
     </div>

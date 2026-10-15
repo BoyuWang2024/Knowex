@@ -1,6 +1,6 @@
 /** Video IPC schemas keep renderer input bounded before main-process capture, storage, or AI calls run. */
 import { z } from 'zod'
-import { normalizedRectSchema } from './annotation'
+import { normalizedRectSchema, chatMessageSchema } from './annotation'
 
 export const openVideoInputSchema = z.object({
   url: z.string().trim().min(1).max(2048),
@@ -84,3 +84,7 @@ export const updateVideoKnowledgeInputSchema = z.object({
 })
 
 export type UpdateVideoKnowledgeInput = z.infer<typeof updateVideoKnowledgeInputSchema>
+
+/** Append-only turn log; importing old videos does not require conversation data. */
+export const saveVideoConversationInputSchema = z.object({ videoId: z.string().min(11).max(32), conversation: z.array(chatMessageSchema).max(1000) })
+export type SaveVideoConversationInput = z.infer<typeof saveVideoConversationInputSchema>

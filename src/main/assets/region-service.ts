@@ -101,6 +101,8 @@ export class RegionService {
       asset: { ...region.asset, color: input.color ?? region.asset.color },
       note: {
         ...region.note,
+        revisions: region.note.annotation !== input.annotation.trim() || region.note.title !== input.title.trim() || region.note.tags.join(',') !== input.tags.join(',')
+          ? [...(region.note.revisions ?? []), { title: region.note.title, annotation: region.note.annotation, tags: region.note.tags, updatedAt: region.note.updatedAt }] : region.note.revisions,
         title: input.title.trim(),
         annotation: input.annotation.trim(),
         tags: [...new Set(input.tags.map((tag) => tag.trim().replace(/^#/, '')).filter(Boolean))],

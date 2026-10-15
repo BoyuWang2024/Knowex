@@ -1,3 +1,4 @@
+/** Tests video evidence snapshots and durable failure states used by the chat and IPC. */
 import { describe, expect, it } from 'vitest'
 import type { CapturedFrame, ChatMessage, TranscriptSegment } from '@shared/domain/models'
 import { buildVideoAskSnapshot, cancelledVideoConversation, completedVideoConversation, failedVideoConversation } from './video-streaming'
@@ -96,7 +97,7 @@ describe('video streaming helpers', () => {
 
     expect(failedVideoConversation([], user, assistant, new Error('failed'), 'fallback')).toEqual([
       user,
-      { ...assistant, content: 'failed', localOnly: true }
+      { ...assistant, content: 'failed', status: 'failed', localOnly: true }
     ])
   })
 })

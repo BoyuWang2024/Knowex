@@ -1,6 +1,6 @@
 /** Video IPC registrar; validates renderer input, trusts only app frames, and delegates all work to VideoService. */
 import { z } from 'zod'
-import { askVideoInputSchema, captureVideoFrameInputSchema, completeVideoAgentAskInputSchema, importTranscriptInputSchema, openVideoInputSchema, updateVideoKnowledgeInputSchema, updateVideoPositionInputSchema, videoAgentAskInputSchema } from '../../shared/contracts/ipc'
+import { saveVideoConversationInputSchema, askVideoInputSchema, captureVideoFrameInputSchema, completeVideoAgentAskInputSchema, importTranscriptInputSchema, openVideoInputSchema, updateVideoKnowledgeInputSchema, updateVideoPositionInputSchema, videoAgentAskInputSchema } from '../../shared/contracts/ipc'
 import { IPC_CHANNELS } from '../../shared/contracts/channels'
 import type { AppServices } from '../app-services'
 import { registerTrustedHandler } from './trusted-ipc-sender'
@@ -27,6 +27,7 @@ export function registerVideoHandlers({ video, agentSessions }: AppServices): vo
     return video.cancel(requestId)
   })
   registerTrustedHandler(IPC_CHANNELS.videoKnowledgeList, (_, videoId: unknown) => video.listKnowledge(z.string().trim().min(11).max(32).parse(videoId)))
+  registerTrustedHandler(IPC_CHANNELS.videoConversationSave, (_, input: unknown) => video.saveConversation(saveVideoConversationInputSchema.parse(input)))
   registerTrustedHandler(IPC_CHANNELS.videoKnowledgeUpdate, (_, input: unknown) => video.updateKnowledge(updateVideoKnowledgeInputSchema.parse(input)))
   registerTrustedHandler(IPC_CHANNELS.videoTranscriptImport, (_, input: unknown) => video.importTranscript(importTranscriptInputSchema.parse(input)))
   registerTrustedHandler(IPC_CHANNELS.videoTranscriptWindow, (_, input: unknown) => {

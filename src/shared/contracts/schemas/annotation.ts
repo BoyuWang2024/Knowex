@@ -1,3 +1,4 @@
+/** Annotation IPC keeps optional provenance and branch links while accepting pre-redesign messages. */
 import { z } from 'zod'
 import type { AnnotationColor } from '../../domain/models'
 
@@ -31,18 +32,26 @@ export const createMarkupInputSchema = z.object({
 
 export type CreateMarkupInput = z.infer<typeof createMarkupInputSchema>
 
+/** Shared persisted turn format for document and video conversations. */
+export const chatMessageSchema = z.object({
+  id: z.string().min(1),
+  readingContent: z.string().max(100_000).optional(),
+  readingUpdatedAt: z.string().optional(),
+  parentId: z.string().min(1).nullable().optional(),
+  status: z.enum(['pending', 'complete', 'failed', 'cancelled']).optional(),
+  trace: z.object({ sourceId: z.string().max(300), page: z.number().int().positive(), evidence: z.string().max(50000), annotation: z.string().max(20000), noteUpdatedAt: z.string(), transport: z.string().max(200).optional(), imageCount: z.number().int().min(0).max(11), historyIds: z.array(z.string()).max(1000) }).optional(),
+  role: z.enum(['user', 'assistant']),
+  content: z.string().min(1).max(100_000),
+  createdAt: z.string().min(1)
+})
+
 export const updateRegionInputSchema = z.object({
   regionId: z.string().min(1),
   title: z.string().max(200),
   annotation: z.string().max(20_000),
   tags: z.array(z.string().min(1).max(64)).max(32),
   color: z.enum(['yellow', 'red', 'green', 'blue', 'purple', 'magenta', 'orange', 'gray']).optional(),
-  conversation: z.array(z.object({
-    id: z.string().min(1),
-    role: z.enum(['user', 'assistant']),
-    content: z.string().min(1).max(100_000),
-    createdAt: z.string().min(1)
-  })).max(100)
+  conversation: z.array(chatMessageSchema).max(1000)
 })
 
 export type UpdateRegionInput = z.infer<typeof updateRegionInputSchema>

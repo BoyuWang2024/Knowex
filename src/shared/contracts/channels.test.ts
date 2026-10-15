@@ -1,3 +1,4 @@
+/** IPC exposure regression tests; video adds only a validated conversation write. */
 import { describe, expect, it } from 'vitest'
 import { IPC_CHANNELS } from './channels'
 
@@ -35,6 +36,7 @@ describe('Video IPC channels', () => {
       'video:agent-ask-complete',
       'video:cancel-ask',
       'video:knowledge-list',
+      'video:conversation-save',
       'video:knowledge-update',
       'video:transcript-import',
       'video:transcript-window'

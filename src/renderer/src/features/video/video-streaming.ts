@@ -1,3 +1,5 @@
+/** Shared video stream snapshots and terminal records. Failed answers retain a
+ * durable status because renderer-only localOnly flags are not persisted by IPC. */
 import type { AskVideoInput } from '@shared/contracts/ipc'
 import type { CapturedFrame, ChatMessage, NormalizedRect, TranscriptSegment } from '@shared/domain/models'
 import { formatTimestamp } from '@shared/video/transcript'
@@ -50,5 +52,5 @@ export function failedVideoConversation(
   fallback: string
 ): VideoChatMessage[] {
   const content = error instanceof Error ? error.message : typeof error === 'string' && error.trim() ? error : fallback
-  return [...conversation, user, { ...assistant, content, localOnly: true }]
+  return [...conversation, user, { ...assistant, content, status: 'failed', localOnly: true }]
 }

@@ -108,7 +108,11 @@ function createWindow(): BrowserWindow {
         })
     })
   }
-  window.webContents.setWindowOpenHandler(({ url }) => {
+  window.webContents.setWindowOpenHandler(({ url, frameName }) => {
+    // A blank, sandboxed portal window holds existing React DOM only. Never grant
+    // the app preload to external pages or allow the portal to navigate away.
+    if (url === 'about:blank' && frameName === 'knowex-research') return { action: 'allow', overrideBrowserWindowOptions: { width: 1050, height: 850, minWidth: 600, webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, preload: undefined } } }
+
     try {
       const parsed = new URL(url)
       if (parsed.protocol === 'https:') void shell.openExternal(parsed.toString())
@@ -116,6 +120,11 @@ function createWindow(): BrowserWindow {
       // Ignore malformed renderer navigation targets.
     }
     return { action: 'deny' }
+  })
+  window.webContents.on('did-create-window', (child) => {
+    child.webContents.on('will-navigate', (event) => event.preventDefault())
+    child.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    window.once('closed', () => { if (!child.isDestroyed()) child.close() })
   })
   window.webContents.on('will-navigate', (event, url) => {
     if (!isTrustedRendererUrl(url)) event.preventDefault()

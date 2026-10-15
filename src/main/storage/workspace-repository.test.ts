@@ -184,3 +184,18 @@ describe('workspace lifecycle', () => {
     await expect(repository.readIndex()).rejects.toThrow('damaged or unreadable')
   })
 })
+
+// Concurrent viewport saves must preserve the separately persisted conversation.
+describe('video conversation compatibility', () => {
+  it('retains turns when an older position snapshot is saved and the workspace reopens', async () => {
+    const { repository, path } = await makeRepository()
+    const now = new Date().toISOString()
+    const video: VideoRecord = { id: 'v', videoId: 'abcdefghijk', platform: 'youtube', sourceUrl: 'https://youtube.com/watch?v=abcdefghijk', canonicalUrl: 'https://youtube.com/watch?v=abcdefghijk', lastPositionSeconds: 0, createdAt: now, openedAt: now }
+    await repository.upsertVideo(video)
+    await repository.saveVideoConversation(video.videoId, [{ id: 'q', role: 'user', content: 'A question', createdAt: now }])
+    await repository.upsertVideo({ ...video, lastPositionSeconds: 42 })
+    const reopened = new WorkspaceRepository({ getWorkspacePath: async () => path } as unknown as ConfigStore)
+    expect((await reopened.getVideo(video.videoId)).conversation?.[0].content).toBe('A question')
+    expect((await reopened.getVideo(video.videoId)).lastPositionSeconds).toBe(42)
+  })
+})

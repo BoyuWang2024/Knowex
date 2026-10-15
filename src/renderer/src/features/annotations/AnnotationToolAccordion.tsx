@@ -7,20 +7,19 @@ import type { ReactNode } from 'react'
 
 interface Props {
   title: string
-  description: string
   icon: ReactNode
   open: boolean
   onToggle(): void
   children: ReactNode
 }
 
-export function AnnotationToolAccordion({ title, description, icon, open, onToggle, children }: Props): React.JSX.Element {
+export function AnnotationToolAccordion({ title, icon, open, onToggle, children }: Props): React.JSX.Element {
   return <section className={`annotation-tool-section ${open ? 'open' : ''}`}>
     <button type="button" className="annotation-tool-heading" aria-expanded={open} onClick={onToggle}>
       <span className="annotation-tool-icon">{icon}</span>
-      <span><strong>{title}</strong><small>{description}</small></span>
+      <span><strong>{title}</strong></span>
       <ChevronDown size={16} />
     </button>
-    {open && <div className="annotation-tool-content">{children}</div>}
+    <div className="annotation-tool-content" hidden={!open}>{children}</div>
   </section>
 }

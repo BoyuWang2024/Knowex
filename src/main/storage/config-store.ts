@@ -4,6 +4,7 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import type { SaveAppSettingsInput, SaveZoteroSettingsInput } from '../../shared/contracts/ipc'
 import { memorySettingsSchema } from '../../shared/contracts/schemas/memory'
+import { normalizeAppearance } from '../../shared/domain/appearance'
 import { DEFAULT_MEMORY_SETTINGS, isBrainId, type MemorySettings } from '../../shared/domain/memory'
 import type { AICapabilities, AIConnectionTestPublic, AIProvider, AISettingsPublic, AITransport, AppLanguage, AppSettingsPublic, CapabilityVerificationPublic, LocalToolStatus, SaveZoteroSyncPreferenceInput, ZoteroOpenOptions, ZoteroSyncPreference, ZoteroWebSettingsPublic } from '../../shared/domain/models'
 import type { CredentialDestinationFingerprint } from '../ai/credential-destination'
@@ -122,12 +123,21 @@ export class ConfigStore {
   }
 
   async getAppSettings(): Promise<AppSettingsPublic> {
-    return { ...DEFAULT_APP, ...(await this.read()).app }
+    const stored = (await this.read()).app
+    return { ...DEFAULT_APP, ...stored, appearance: normalizeAppearance(stored?.appearance) }
   }
 
   async saveAppSettings(input: SaveAppSettingsInput): Promise<AppSettingsPublic> {
     const config = await this.read()
-    config.app = { ...input, captureShortcut: input.captureShortcut.trim() }
+    // Legacy callers omit appearance. Merge instead of replacing their newer preferences.
+    const previous = config.app
+    const appearance = normalizeAppearance(input.appearance ?? previous?.appearance)
+    const changed = input.appearance && JSON.stringify(appearance) !== JSON.stringify(normalizeAppearance(previous?.appearance))
+    config.app = {
+      ...DEFAULT_APP, ...previous, ...input, captureShortcut: input.captureShortcut.trim(), appearance,
+      appearanceUpdatedAt: changed || (input.appearance && !previous?.appearanceUpdatedAt)
+        ? new Date().toISOString() : previous?.appearanceUpdatedAt
+    }
     await this.write(config)
     return this.getAppSettings()
   }

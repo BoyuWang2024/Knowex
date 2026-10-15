@@ -21,10 +21,43 @@ vi.mock('electron', () => ({
 }))
 
 const { ConfigStore } = await import('./config-store')
+const { DEFAULT_APPEARANCE } = await import('../../shared/domain/appearance')
 const { CredentialStore } = await import('./credential-store')
 const { AIConnectionService } = await import('../ai/ai-connection-service')
 
 const tempDirs: string[] = []
+
+describe('appearance preference compatibility', () => {
+  it('reads old settings, reopens saved appearance, and preserves credentials and unrelated preferences', async () => {
+    const { store, configPath } = await makeStore()
+    const legacy = { captureShortcut: 'Alt+Shift+S', cleanupTempOnExit: false, zoteroAutoSync: false, confirmAnnotationDelete: false }
+    await store.saveAppSettings(legacy)
+    await store.setWorkspacePath('D:\\Research')
+    await store.setLanguage('en-US')
+    const raw = JSON.parse(await readFile(configPath, 'utf8'))
+    raw.zotero = { userId: '123', encryptedApiKey: 'keep-cipher', updatedAt: '2026-01-01T00:00:00Z' }
+    raw.ai.encryptedSecrets = { test: 'keep-ai-cipher' }
+    // Reproduce a pre-appearance config, not just a fresh default object.
+    raw.app = legacy
+    await writeFile(configPath, JSON.stringify(raw))
+    expect(await store.getAppSettings()).toMatchObject({ ...legacy, appearance: DEFAULT_APPEARANCE })
+    const appearance = { ...DEFAULT_APPEARANCE, readingFont: 'noto-serif-sc' as const, accentColor: '#245c91' }
+    const saved = await store.saveAppSettings({ ...legacy, appearance })
+    expect(saved.appearanceUpdatedAt).toBeTruthy()
+    const reopened = new ConfigStore()
+    expect(await reopened.getAppSettings()).toEqual(saved)
+    // A legacy caller changing behavior must not discard newer appearance fields.
+    await reopened.saveAppSettings({ ...legacy, confirmAnnotationDelete: true })
+    expect(await reopened.getAppSettings()).toMatchObject({ appearance, appearanceUpdatedAt: saved.appearanceUpdatedAt, confirmAnnotationDelete: true })
+    const persisted = JSON.parse(await readFile(configPath, 'utf8'))
+    expect(persisted.workspacePath).toBe('D:\\Research')
+    expect(persisted.language).toBe('en-US')
+    expect(persisted.zotero).toEqual(raw.zotero)
+    expect(persisted.ai.encryptedSecrets).toEqual(raw.ai.encryptedSecrets)
+    expect(persisted.memory).toEqual(raw.memory)
+    expect(JSON.stringify(await reopened.getAppSettings())).not.toContain('cipher')
+  })
+})
 
 async function makeStore(): Promise<{ dir: string; store: InstanceType<typeof ConfigStore>; configPath: string }> {
   const dir = await mkdtemp(join(tmpdir(), 'knowex-config-'))

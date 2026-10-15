@@ -23,11 +23,16 @@
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.5.6",
+    "katex": "^0.19.0",
     "lucide-react": "^1.24.0",
     "pdfjs-dist": "^6.1.200",
     "react": "^19.2.7",
     "react-dom": "^19.2.7",
+    "react-markdown": "^10.1.0",
     "react-resizable-panels": "^4.12.2",
+    "rehype-katex": "^7.0.1",
+    "remark-gfm": "^4.0.1",
+    "remark-math": "^6.0.0",
     "zod": "^4.4.3"
   },
   "devDependencies": {
@@ -63,7 +68,8 @@
       }
     ],
     "asarUnpack": [
-      "node_modules/@electric-sql/pglite/**/*"
+      "node_modules/@electric-sql/pglite/**/*",
+      "out/renderer/fonts/**/*"
     ],
     "win": {
       "target": "nsis"

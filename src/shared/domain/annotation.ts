@@ -1,3 +1,4 @@
+/** Evidence and additive conversation metadata; old records remain readable without fabricated history. */
 export type AnnotationKind = 'snapshot' | 'highlight' | 'underline' | 'note' | 'zotero'
 export type AnnotationColor = 'yellow' | 'red' | 'green' | 'blue' | 'purple' | 'magenta' | 'orange' | 'gray'
 
@@ -33,6 +34,11 @@ export interface RegionAsset {
 
 export interface ChatMessage {
   id: string
+  readingContent?: string
+  readingUpdatedAt?: string
+  parentId?: string | null
+  status?: 'pending' | 'complete' | 'failed' | 'cancelled'
+  trace?: { sourceId: string; page: number; evidence: string; annotation: string; noteUpdatedAt: string; transport?: string; imageCount: number; historyIds: string[] }
   role: 'user' | 'assistant'
   content: string
   createdAt: string
@@ -41,6 +47,7 @@ export interface ChatMessage {
 export interface RegionNote {
   id: string
   assetId: string
+  revisions?: Array<{ title: string; annotation: string; tags: string[]; updatedAt: string }>
   title: string
   annotation: string
   tags: string[]

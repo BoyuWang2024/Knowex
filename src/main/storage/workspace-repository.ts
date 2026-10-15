@@ -108,6 +108,18 @@ export class WorkspaceRepository {
     await this.mutate((index) => { index.regions.push(...regions) })
   }
 
+  /** Merge by message ID inside the repository mutation queue; position writes
+   * cannot replace an independently saved video conversation. */
+  async saveVideoConversation(videoId: string, messages: import('../../shared/domain/annotation').ChatMessage[]): Promise<void> {
+    await this.mutate((index) => {
+      const video = index.videos?.find(item => item.videoId === videoId)
+      if (!video) throw new Error('Video no longer exists.')
+      const merged = new Map((video.conversation ?? []).map(message => [message.id, message]))
+      messages.forEach(message => merged.set(message.id, message))
+      video.conversation = [...merged.values()]
+    })
+  }
+
   async updateRegion(region: RegionRecord): Promise<void> {
     await this.mutate((index) => {
       const position = index.regions.findIndex((item) => item.note.id === region.note.id)
@@ -193,7 +205,7 @@ export class WorkspaceRepository {
 
   async upsertVideo(video: VideoRecord): Promise<void> {
     await this.mutate((index) => {
-      index.videos = [video, ...index.videos.filter((item) => item.videoId !== video.videoId)]
+      index.videos = [{ ...video, conversation: index.videos.find(item => item.videoId === video.videoId)?.conversation ?? video.conversation }, ...index.videos.filter((item) => item.videoId !== video.videoId)]
     })
   }
 

@@ -1,10 +1,12 @@
 /** Document-session state and persistence workflows; UI intents may consume returned regions. */
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { DocumentRecord, NormalizedRect, OpenDocumentResult, RegionRecord, TrashedRegionRecord, WorkspaceStatus } from '@shared/domain/models'
+import { parseTags } from '../../features/annotations/note-discovery'
 import type { RegionDraft, SaveRegionOptions } from '../../features/annotations/RegionPanel'
 import type { ReaderTool } from '../../features/capture/CaptureOverlay'
 import type { MarkupRequest } from '../../features/reader/PdfReader'
 import { useI18n } from '../../i18n/I18nProvider'
+import { readReadingResume } from '../reading-resume'
 import type { AppNotice } from './useNotice'
 
 interface Options {
@@ -40,12 +42,16 @@ export function useDocumentSession({ flash, showError }: Options) {
       window.knowex.region.list(result.document.id),
       window.knowex.region.listTrash(result.document.id)
     ])
+    const status = await window.knowex.workspace.get()
+    const resume = status.path ? readReadingResume(localStorage, status.path, result.document.id) : undefined
     setCurrent({ ...result, bytes: new Uint8Array(result.bytes) })
     setRegions(hydratedRegions)
     setTrash(trashedRegions)
     setActiveRegionId(undefined)
-    setPage(1)
-    setTotalPages(1)
+    setPage(resume?.page ?? 1)
+    setScale(resume?.scale ?? 1.15)
+    // Keep the restored page until PDF metadata can clamp it to the real page count.
+    setTotalPages(resume?.page ?? 1)
     setActiveTool('none')
     await refreshDocuments()
   }
@@ -53,6 +59,13 @@ export function useDocumentSession({ flash, showError }: Options) {
   const chooseWorkspace = async (): Promise<void> => {
     try {
       const status = await window.knowex.workspace.choose()
+      if (status.path !== workspace.path) {
+        // A different workspace must never inherit this document's resume record.
+        setCurrent(null)
+        setRegions([])
+        setTrash([])
+        setActiveRegionId(undefined)
+      }
       setWorkspace(status)
       setDocuments(await window.knowex.document.list())
       if (status.ready) flash('success', t('notice.workspaceReady'))
@@ -102,21 +115,25 @@ export function useDocumentSession({ flash, showError }: Options) {
     } catch (error) { showError(error) } finally { setBusy(false) }
   }
 
+  // Serialize mutations so a delayed autosave cannot overwrite a newer AI turn.
+  const pendingSave = useRef<Promise<void>>(Promise.resolve())
   const saveRegion = async (region: RegionRecord, draft: RegionDraft, options: SaveRegionOptions = {}): Promise<void> => {
     if (!options.silent) setBusy(true)
-    try {
+    const operation = pendingSave.current.catch(() => undefined).then(async () => {
       const updated = await window.knowex.region.update({
         regionId: region.note.id,
         title: draft.title,
         annotation: draft.annotation,
-        tags: draft.tags.split(/[,，]/).map((tag) => tag.trim()).filter(Boolean),
+        tags: parseTags(draft.tags),
         color: draft.color,
         conversation: draft.conversation
       })
       setRegions((value) => value.map((item) => item.note.id === updated.note.id ? updated : item))
       if (options.closeEditor !== false) setActiveRegionId(undefined)
       if (!options.silent) flash('success', t('notice.noteSaved'))
-    } catch (error) { showError(error) } finally { if (!options.silent) setBusy(false) }
+    })
+    pendingSave.current = operation
+    try { await operation } catch (error) { showError(error); throw error } finally { if (!options.silent) setBusy(false) }
   }
 
   const deleteRegion = async (region: RegionRecord): Promise<void> => {

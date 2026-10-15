@@ -51,7 +51,7 @@ export function PdfReader(props: Props): React.JSX.Element {
   const [document, setDocument] = useState<pdfjs.PDFDocumentProxy | null>(null)
   const [renderingPages, setRenderingPages] = useState<Set<number>>(() => new Set())
   const [mode, setMode] = useState<ReadingMode>(() => localStorage.getItem('knowex:reading-mode') === 'single' ? 'single' : 'continuous')
-  const [navigatorOpen, setNavigatorOpen] = useState(true)
+  const [navigatorOpen, setNavigatorOpen] = useState(false)
   const [lockedColor, setLockedColor] = useState<AnnotationColor>('yellow')
   const [theme, setTheme] = useState<ReaderTheme>(() => (localStorage.getItem('knowex:reader-theme') as ReaderTheme) || 'light')
   const [split, setSplit] = useState<SplitMode>('none')

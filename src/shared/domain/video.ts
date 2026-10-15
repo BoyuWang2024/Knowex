@@ -1,6 +1,6 @@
 /** Video domain entities shared by main, preload, and future renderer UI without importing Electron or React. */
 import type { MemoryUseTrace } from './memory'
-import type { NormalizedRect } from './annotation'
+import type { ChatMessage, NormalizedRect } from './annotation'
 
 export type SourceMode = 'document' | 'video'
 export type VideoPlatform = 'youtube'
@@ -19,6 +19,7 @@ export interface NormalizedYouTubeUrl {
 }
 
 export interface VideoRecord {
+  conversation?: ChatMessage[]
   id: string
   platform: VideoPlatform
   videoId: string

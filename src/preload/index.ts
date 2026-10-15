@@ -75,6 +75,7 @@ const api: KnowexApi = {
     completeAgentAsk: (input) => ipcRenderer.invoke(IPC_CHANNELS.videoAgentAskComplete, input),
     cancel: (requestId) => ipcRenderer.invoke(IPC_CHANNELS.videoCancelAsk, { requestId }),
     listKnowledge: (videoId) => ipcRenderer.invoke(IPC_CHANNELS.videoKnowledgeList, videoId),
+    saveConversation: (input) => ipcRenderer.invoke(IPC_CHANNELS.videoConversationSave, input),
     updateKnowledge: (input) => ipcRenderer.invoke(IPC_CHANNELS.videoKnowledgeUpdate, input),
     importTranscript: (input) => ipcRenderer.invoke(IPC_CHANNELS.videoTranscriptImport, input),
     transcriptWindow: (input) => ipcRenderer.invoke(IPC_CHANNELS.videoTranscriptWindow, input)

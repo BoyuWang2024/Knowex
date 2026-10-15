@@ -42,8 +42,13 @@ export function renderManagedRegions(regions: RegionRecord[], assetHref: (relati
     const fallback = kind === 'highlight' ? `文字高亮 ${asset.id}` : kind === 'underline' ? `文字下划线 ${asset.id}` : kind === 'note' ? `页面标签 ${asset.id}` : kind === 'zotero' ? `Zotero 批注 ${asset.id}` : `截图 ${asset.id}`
     const heading = note.title.trim() || fallback
     const tags = note.tags.map((tag) => `#${tag.replace(/^#/, '').replaceAll(' ', '-')}`).join(' ')
+    // Keep every branch and original answer in the portable projection. JSON
+    // strings prevent evidence newlines from breaking the fenced trace object.
     const conversation = note.conversation.map((message) =>
-      `#### ${message.role === 'user' ? '提问' : 'AI 回答'}\n\n${message.content.trim()}\n`
+      `#### ${message.role === 'user' ? '提问' : 'AI 回答'}\n\n${message.content.trim()}\n` +
+      `\n消息 ID：${message.id} · ${message.createdAt}\n` +
+      (message.readingContent ? `\n##### 整理阅读版\n\n${message.readingContent}\n` : '') +
+      `\n\`\`\`json\n${JSON.stringify({ parentId: message.parentId, status: message.status, trace: message.trace }).replaceAll('`', '\\u0060')}\n\`\`\`\n`
     ).join('\n')
     const evidence = kind === 'snapshot' && asset.relativePath
       ? `![${escapeAlt(heading)}](${assetHref(asset.relativePath)})\n\n`

@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { WebContents } from 'electron'
-import type { AskVideoInput, CaptureVideoFrameInput, CompleteVideoAgentAskInput, ImportTranscriptInput, OpenVideoInput, UpdateVideoKnowledgeInput, UpdateVideoPositionInput, VideoAgentAskInput } from '../../shared/contracts/ipc'
+import type { SaveVideoConversationInput, AskVideoInput, CaptureVideoFrameInput, CompleteVideoAgentAskInput, ImportTranscriptInput, OpenVideoInput, UpdateVideoKnowledgeInput, UpdateVideoPositionInput, VideoAgentAskInput } from '../../shared/contracts/ipc'
 import type { AskVideoResult, CapturedFrame, TranscriptSegment, VideoKnowledgeItem, VideoRecord } from '../../shared/domain/models'
 import type { MemoryUseTrace } from '../../shared/domain/memory'
 import { clampNormalizedRect, normalizedToPixels } from '../../shared/video/capture-geometry'
@@ -47,12 +47,17 @@ export class VideoService {
       playlistIndex: normalized.playlistIndex,
       lastPositionSeconds: normalized.startTimeSeconds || existing?.lastPositionSeconds || 0,
       roi: existing?.roi,
+      conversation: existing?.conversation,
       createdAt: existing?.createdAt ?? now,
       openedAt: now
     }
     await this.repository.upsertVideo(record)
     await this.syncVideoNote(record.videoId)
     return record
+  }
+
+  async saveConversation(input: SaveVideoConversationInput): Promise<void> {
+    await this.repository.saveVideoConversation(input.videoId, input.conversation)
   }
 
   list(): Promise<VideoRecord[]> {

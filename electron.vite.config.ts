@@ -1,3 +1,4 @@
+/** Builds main, preload and renderer entries; sandboxed preload dependencies must be bundled. */
 import { resolve } from 'node:path'
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite'
 import react from '@vitejs/plugin-react'
@@ -12,7 +13,8 @@ export default defineConfig({
     }
   },
   preload: {
-    plugins: [externalizeDepsPlugin()],
+    // The sandbox cannot require third-party packages; bundle shared schema validation.
+    plugins: [externalizeDepsPlugin({ exclude: ['zod'] })],
     build: {
       rollupOptions: {
         output: {

@@ -1,4 +1,5 @@
 /** Renderer-safe settings entities; credentials never cross this domain boundary. */
+import type { AppearanceSettings } from './appearance'
 export type AppLanguage = 'zh-CN' | 'en-US'
 
 export type AIProvider = 'openai' | 'anthropic' | 'deepseek' | 'kimi' | 'minimax' | 'glm' | 'custom' | 'codex' | 'claude-code'
@@ -222,4 +223,7 @@ export interface AppSettingsPublic {
   cleanupTempOnExit: boolean
   zoteroAutoSync: boolean
   confirmAnnotationDelete: boolean
+  /** Optional for older clients; storage supplies defaults without changing existing fields. */
+  appearance?: AppearanceSettings
+  appearanceUpdatedAt?: string
 }

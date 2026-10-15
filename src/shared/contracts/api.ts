@@ -43,7 +43,7 @@ import type { GetExaContentInput, OpenExaSourceInput, SaveExaSettingsInput, Sear
 import type { GetUserGuideInput } from './schemas/help'
 import type { SaveZoteroSettingsInput } from './schemas/zotero'
 import type { SaveAppSettingsInput } from './schemas/settings'
-import type { AskVideoInput, CaptureVideoFrameInput, CompleteVideoAgentAskInput, ImportTranscriptInput, OpenVideoInput, UpdateVideoKnowledgeInput, UpdateVideoPositionInput, VideoAgentAskInput } from './schemas/video'
+import type { SaveVideoConversationInput, AskVideoInput, CaptureVideoFrameInput, CompleteVideoAgentAskInput, ImportTranscriptInput, OpenVideoInput, UpdateVideoKnowledgeInput, UpdateVideoPositionInput, VideoAgentAskInput } from './schemas/video'
 
 export interface KnowexApi {
   workspace: {
@@ -108,6 +108,7 @@ export interface KnowexApi {
     completeAgentAsk(input: CompleteVideoAgentAskInput): Promise<AskVideoResult>
     cancel(requestId: CancelAIRequestInput['requestId']): Promise<{ cancelled: boolean }>
     listKnowledge(videoId: string): Promise<VideoKnowledgeItem[]>
+    saveConversation(input: SaveVideoConversationInput): Promise<void>
     updateKnowledge(input: UpdateVideoKnowledgeInput): Promise<VideoKnowledgeItem>
     importTranscript(input: ImportTranscriptInput): Promise<number>
     transcriptWindow(input: { videoId: string; timestampSeconds: number }): Promise<TranscriptSegment[]>

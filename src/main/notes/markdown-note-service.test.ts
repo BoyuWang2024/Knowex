@@ -48,6 +48,17 @@ function region(id: string): RegionRecord {
 }
 
 describe('Markdown note renderer', () => {
+  it('exports original and reading answers with recoverable branch metadata', () => {
+    const record = region('traced')
+    record.note.conversation = [{ id: 'a1', parentId: 'q1', role: 'assistant', content: '原始回答', readingContent: '## 阅读回答', status: 'complete', createdAt: record.note.createdAt, trace: { sourceId: 'H-traced', page: 2, evidence: '```原始依据', annotation: '当时的批注', noteUpdatedAt: record.note.updatedAt, imageCount: 0, historyIds: ['q0', 'a0'] } }]
+    const markdown = renderManagedRegions([record])
+    expect(markdown).toContain('原始回答')
+    expect(markdown).toContain('## 阅读回答')
+    const metadata = JSON.parse(markdown.match(/```json\n([^\n]+)\n```/)![1])
+    expect(metadata.parentId).toBe('q1')
+    expect(metadata.trace.evidence).toBe('```原始依据')
+    expect(metadata.trace.historyIds).toEqual(['q0', 'a0'])
+  })
   it('keeps portable relative image links and anchors', () => {
     const markdown = renderManagedRegions([{
       asset: {

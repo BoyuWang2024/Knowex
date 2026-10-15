@@ -5,6 +5,7 @@
 import { BookOpen, ExternalLink, LoaderCircle, Quote, Search, Settings, SlidersHorizontal } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { ExaContentPublic, ExaLanguage, ExaSearchMode, ExaSearchPublic, ExaSourcePublic } from '@shared/domain/models'
+import { ReadingAnswer } from '../chat/ReadingAnswer'
 import { useI18n } from '../../i18n/I18nProvider'
 
 interface Props {
@@ -17,7 +18,7 @@ interface Props {
 const CURRENT_YEAR = new Date().getFullYear()
 
 export function ExaSearchPanel({ context, initialQuery, compact = false, onConfigure }: Props): React.JSX.Element {
-  const { t } = useI18n()
+  const { t, language: uiLanguage } = useI18n()
   const [configured, setConfigured] = useState<boolean>()
   const [query, setQuery] = useState(initialQuery?.trim().slice(0, 2_000) ?? '')
   const [mode, setMode] = useState<ExaSearchMode>('academic')
@@ -65,6 +66,8 @@ export function ExaSearchPanel({ context, initialQuery, compact = false, onConfi
   }
 
   if (configured === false) return <div className="exa-inline-setup"><Settings size={18} /><span>{t('exa.notConfigured')}</span><button type="button" className="button" onClick={onConfigure}>{t('exa.configure')}</button><button type="button" className="button" onClick={refreshConfiguration}>{t('exa.refreshConfiguration')}</button></div>
+
+  if (expandedUrl && contents[expandedUrl]) return <div className="exa-source-page"><button className="button" onClick={() => setExpandedUrl(undefined)}>{uiLanguage === 'en-US' ? 'Back to results' : '返回检索结果'}</button><h2>{result?.results.find(source => source.url === expandedUrl)?.title}</h2><p>{expandedUrl}</p><ReadingAnswer content={contents[expandedUrl].text} /><button className="button" onClick={() => void window.knowex.exa.openSource(expandedUrl).catch(reason => setError(messageOf(reason)))}>{t('exa.openOriginal')}</button></div>
 
   return <div className={`exa-search-panel ${compact ? 'compact' : ''}`}>
     {context && <div className="exa-context-chip"><Quote size={13} /><span>{t('exa.usingCurrentEvidence')}</span></div>}

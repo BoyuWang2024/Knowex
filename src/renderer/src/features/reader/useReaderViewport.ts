@@ -1,3 +1,5 @@
+/** Reader viewport geometry and zoom; UI fit preference survives restarts while
+ * document page/scale restoration remains owned by the application session. */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import type { ReadingMode } from '@shared/domain/models'
@@ -18,17 +20,20 @@ export function useReaderViewport({ document, page, scale, mode, onPageChange, o
   const scrollRef = useRef<HTMLDivElement>(null)
   const pageElements = useRef(new Map<number, HTMLDivElement>())
   const lastReportedPage = useRef(page)
+  const scrolledDocument = useRef<PDFDocumentProxy | null>(null)
   const scrollFrame = useRef<number | undefined>(undefined)
   const fitRequest = useRef(0)
-  const fitModeRef = useRef<FitMode>('width')
+  const [initialFit] = useState<FitMode>(() => { try { const saved = localStorage.getItem('knowex:fit-mode'); return saved === 'none' || saved === 'height' ? saved : 'width' } catch { return 'width' } })
+  const fitModeRef = useRef<FitMode>(initialFit)
   const zoomTarget = useRef(scale)
   const visualScaleRef = useRef(scale)
   const zoomFrame = useRef<number | undefined>(undefined)
   const zoomCommit = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  const [fitMode, setFitModeState] = useState<FitMode>('width')
+  const [fitMode, setFitModeState] = useState<FitMode>(initialFit)
   const [visualScale, setVisualScale] = useState(scale)
 
   const setFitMode = useCallback((next: FitMode): void => {
+    try { localStorage.setItem('knowex:fit-mode', next) } catch { /* Zoom still works if UI preference storage is unavailable. */ }
     fitModeRef.current = next
     if (next === 'none') fitRequest.current += 1
     setFitModeState(next)
@@ -37,7 +42,7 @@ export function useReaderViewport({ document, page, scale, mode, onPageChange, o
   const fitWidth = useCallback(async (): Promise<void> => {
     if (!document || !scrollRef.current) return
     const request = ++fitRequest.current
-    const natural = (await document.getPage(page)).getViewport({ scale: 1 })
+    const natural = (await document.getPage(Math.min(document.numPages, Math.max(1, page)))).getViewport({ scale: 1 })
     const available = Math.max(280, scrollRef.current.clientWidth - 48)
     if (request === fitRequest.current && fitModeRef.current === 'width') onScaleChange(clampScale(available / natural.width))
   }, [document, page, onScaleChange])
@@ -45,7 +50,7 @@ export function useReaderViewport({ document, page, scale, mode, onPageChange, o
   const fitHeight = useCallback(async (): Promise<void> => {
     if (!document || !scrollRef.current) return
     const request = ++fitRequest.current
-    const natural = (await document.getPage(page)).getViewport({ scale: 1 })
+    const natural = (await document.getPage(Math.min(document.numPages, Math.max(1, page)))).getViewport({ scale: 1 })
     const available = Math.max(300, scrollRef.current.clientHeight - 36)
     if (request === fitRequest.current && fitModeRef.current === 'height') onScaleChange(clampScale(available / natural.height))
   }, [document, page, onScaleChange])
@@ -153,10 +158,13 @@ export function useReaderViewport({ document, page, scale, mode, onPageChange, o
   }
 
   useEffect(() => {
-    if (mode !== 'continuous' || page === lastReportedPage.current) return
+    if (!document || mode !== 'continuous') return
+    if (scrolledDocument.current === document && page === lastReportedPage.current) return
+    // Initial metadata load must scroll too: the saved page already equals the state.
+    scrolledDocument.current = document
     lastReportedPage.current = page
     pageElements.current.get(page)?.scrollIntoView({ block: 'start' })
-  }, [mode, page])
+  }, [document, mode, page])
 
   return { scrollRef, fitMode, visualScale, setFitMode, fitWidth, fitHeight, setManualScale, goToPage, registerPage, reportVisiblePage }
 }
