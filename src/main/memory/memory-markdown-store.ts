@@ -60,7 +60,7 @@ export class MemoryMarkdownStore {
     }
     // Dedup under the canonical file lock, after resolving the current source.
     // Equal claims from another paper, workspace or evidence region stay distinct.
-    const projectionReady = await this.writeFacts(route.root, route.filePath, (facts) => {
+    const projectionReady = await this.writeFacts(route.root, route.filePath, route.sourceId, (facts) => {
       const duplicate = facts.find(existing => existing.state === 'active'
         && existing.sourceId === fact.sourceId && existing.layer === fact.layer
         && existing.documentId === fact.documentId && existing.provenance.regionId === fact.provenance.regionId
@@ -101,7 +101,7 @@ export class MemoryMarkdownStore {
   async purge(input: PurgeMemoryInput): Promise<MemoryMutationResult> {
     const found = await this.findFact(input.factId)
     if (!found) throw new Error('Memory fact not found.')
-    const projectionReady = await this.writeFacts(found.root, found.filePath, (facts) => facts.filter((fact) => fact.id !== input.factId))
+    const projectionReady = await this.writeFacts(found.root, found.filePath, found.fact.sourceId, (facts) => facts.filter((fact) => fact.id !== input.factId))
     this.factPaths.delete(input.factId)
     try {
       await this.options.index?.deleteFact(input.factId)
@@ -127,7 +127,7 @@ export class MemoryMarkdownStore {
     const found = await this.findFact(factId)
     if (!found) throw new Error('Memory fact not found.')
     let updated: MemoryFact | undefined
-    const projectionReady = await this.writeFacts(found.root, found.filePath, (facts) => facts.map((fact) => {
+    const projectionReady = await this.writeFacts(found.root, found.filePath, found.fact.sourceId, (facts) => facts.map((fact) => {
       if (fact.id !== factId) return fact
       updated = mutate(fact)
       return updated
@@ -138,7 +138,7 @@ export class MemoryMarkdownStore {
 
   /** Commit canonical text first. A false result means only the disposable
    * projection needs repair; callers must not misreport the saved fact as lost. */
-  private async writeFacts(root: string, filePath: string, mutate: (facts: MemoryFact[]) => MemoryFact[]): Promise<boolean> {
+  private async writeFacts(root: string, filePath: string, sourceId: string, mutate: (facts: MemoryFact[]) => MemoryFact[]): Promise<boolean> {
     await this.editorFor(root).update({
       root,
       targetPath: filePath,
@@ -148,21 +148,18 @@ export class MemoryMarkdownStore {
       }
     })
     this.knownPaths.set(filePath, root)
-    const markdown = await readTextIfExists(filePath)
-    const parsed = parseFactsFence(markdown)
-    const sourceId = parsed.facts[0]?.sourceId
-    const layer = parsed.facts[0]?.layer
-    if (sourceId && layer) {
-      await this.options.sourceRegistry?.register({
-        sourceId,
-        root,
-        filePath,
+    try {
+      const markdown = await readTextIfExists(filePath)
+      const parsed = parseFactsFence(markdown)
+      const layer = parsed.facts[0]?.layer
+      if (layer) await this.options.sourceRegistry?.register({
+        sourceId, root, filePath,
         kind: layer === 'profile' ? 'profile' : layer === 'workspace' ? 'workspace' : 'research',
         documentId: parsed.facts[0]?.documentId
       })
-    }
-    try {
-      if (sourceId) await this.options.index?.replaceFileProjection?.({
+      // Keep the resolved identity even when the last fact was removed: an
+      // empty canonical fence must replace all previous projections as well.
+      await this.options.index?.replaceFileProjection?.({
         sourceId,
         filePath,
         fileSha256: sha256Markdown(markdown),

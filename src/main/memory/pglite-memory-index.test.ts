@@ -40,6 +40,25 @@ const fact: MemoryFact = {
 }
 
 describe('PgliteMemoryIndex', () => {
+  it('removes deleted fact snippets and entity references while retaining unrelated facts', async () => {
+    await withTempDir(async dir => {
+      const dataDir = join(dir, 'pglite')
+      const index = new PgliteMemoryIndex({ dataDir, brainId: 'brain_123e4567-e89b-12d3-a456-426614174000' })
+      const other = { ...fact, id: 'mem_123e4567-e89b-12d3-a456-426614174001', entitySlugs: ['other'] }
+      try {
+        await index.replaceFileProjection({ sourceId: fact.sourceId, filePath: join(dir, 'memory.md'), fileSha256: 'b'.repeat(64), fenceVersion: 1, facts: [fact, other], snippets: [{ id: 'deleted-snippet', text: 'Deleted fact evidence.', terms: ['deleted'], factId: fact.id }] })
+        await index.deleteFact(fact.id)
+        expect((await index.listFacts()).map(value => value.id)).toEqual([other.id])
+      } finally { await index.close() }
+      const db = await openPglite(dataDir)
+      try {
+        expect((await db.query('SELECT * FROM memory_snippets')).rows).toEqual([])
+        expect((await db.query<{ entity_slug: string }>('SELECT entity_slug FROM memory_entities')).rows).toEqual([{ entity_slug: 'other' }])
+        expect((await db.query<{ alias: string }>('SELECT alias FROM memory_aliases')).rows).toEqual([{ alias: 'other' }])
+      } finally { await db.close() }
+    })
+  }, 60_000)
+
   it('deletes only search projections while retaining persisted extraction jobs', async () => {
     await withTempDir(async dir => {
       const options = { dataDir: join(dir, 'pglite'), brainId: 'brain_123e4567-e89b-12d3-a456-426614174000' }

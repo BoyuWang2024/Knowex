@@ -44,6 +44,9 @@ describe('MemoryReconciler', () => {
       const index = new PgliteMemoryIndex({ dataDir: join(root, 'pglite'), brainId: 'brain_123e4567-e89b-12d3-a456-426614174000' })
       await index.replaceFileProjection(projectMemoryMarkdownFile({ sourceId: fact.sourceId, filePath, markdown }))
       const registry = new MemorySourceRegistry()
+      // A registered sibling may be removed after discovery. It must not hide
+      // a surviving document's freshness in the same workspace.
+      await registry.register({ sourceId: fact.sourceId, root, filePath: join(root, 'not-created.md'), kind: 'workspace' })
       await registry.register({ sourceId: fact.sourceId, root, filePath, kind: 'workspace' })
       const reconciler = new MemoryReconciler({ registry, index })
 

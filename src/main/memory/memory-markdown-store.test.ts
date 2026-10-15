@@ -35,6 +35,18 @@ function makeStore(root: string, index?: MemoryIndexPort): MemoryMarkdownStore {
 }
 
 describe('MemoryMarkdownStore', () => {
+  it('replaces the last fact with an empty projection using its known source identity', async () => {
+    await withTempDir(async root => {
+      const replaceFileProjection = vi.fn(async () => {})
+      const store = makeStore(root, { replaceFileProjection, upsertFact: vi.fn(), deleteFact: vi.fn() })
+      const result = await store.remember({ layer: 'workspace', claim: 'Last fact in this source.', kind: 'fact' })
+      await store.purge({ factId: result.factId, confirm: true })
+      expect(replaceFileProjection).toHaveBeenCalledTimes(2)
+      expect(replaceFileProjection).toHaveBeenLastCalledWith(expect.objectContaining({ sourceId: 'ws_123e4567-e89b-12d3-a456-426614174000', facts: [], snippets: [] }))
+      expect(parseFactsFence(await readFile(join(root, 'memory', 'workspace.md'), 'utf8')).facts).toEqual([])
+    })
+  })
+
   it('reports committed Markdown as pending when full-file projection fails', async () => {
     await withTempDir(async (root) => {
       const store = makeStore(root, {

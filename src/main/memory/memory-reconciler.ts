@@ -65,7 +65,9 @@ export class MemoryReconciler {
         const currentSha = sha256Text(markdown)
         if (await this.options.index.isFresh?.({ factId: input.factId, fileSha256: currentSha })) return true
       } catch {
-        return false
+        // A registered sibling may have been removed externally. It must not
+        // hide a valid indexed document in the same workspace.
+        continue
       }
     }
     return false

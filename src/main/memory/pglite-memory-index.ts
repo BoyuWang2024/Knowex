@@ -42,7 +42,17 @@ export class PgliteMemoryIndex implements MemoryIndexPort {
 
   async deleteFact(factId: string): Promise<void> {
     const db = await this.requireDb()
-    await db.query('DELETE FROM memory_facts WHERE brain_id = $1 AND fact_id = $2', [await this.brainId(), factId])
+    const brainId = await this.brainId()
+    await db.transaction(async tx => {
+      const deleted = await tx.query<{ source_id: string }>('DELETE FROM memory_facts WHERE brain_id = $1 AND fact_id = $2 RETURNING source_id', [brainId, factId])
+      await tx.query('DELETE FROM memory_snippets WHERE brain_id = $1 AND fact_id = $2', [brainId, factId])
+      const generation = await this.nextGeneration(tx, brainId)
+      for (const sourceId of new Set(deleted.rows.map(row => row.source_id))) {
+        await tx.query('DELETE FROM memory_entities WHERE brain_id = $1 AND source_id = $2', [brainId, sourceId])
+        await tx.query('DELETE FROM memory_aliases WHERE brain_id = $1 AND source_id = $2', [brainId, sourceId])
+        await this.rebuildEntities(tx, brainId, sourceId, generation)
+      }
+    })
   }
 
   async replaceFileProjection(input: MemoryFileProjection): Promise<void> {
