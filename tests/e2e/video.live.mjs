@@ -21,7 +21,10 @@ test('live YouTube and Bilibili embeds report their actual playback state', asyn
     try {
       const media = frame.locator('video, bwp-video').first()
       await media.waitFor({ state: 'attached', timeout: 15000 })
-      await media.evaluate(async video => {
+      if (name === 'youtube') {
+        await media.evaluate(video => { video.muted = true })
+        await page.getByRole('button', { name: '播放视频', exact: true }).click()
+      } else await media.evaluate(async video => {
         video.muted = true
         await Promise.race([video.play(), new Promise((_, reject) => setTimeout(() => reject(new Error('Media play did not start within 10 seconds')), 10000))])
       })

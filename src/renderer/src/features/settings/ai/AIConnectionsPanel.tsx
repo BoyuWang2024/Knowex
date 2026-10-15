@@ -24,7 +24,7 @@ export function AIConnectionsPanel({ settings, presets, onSettingsChanged, onErr
   const { language } = useI18n()
   const text = language === 'en-US'
     ? {
-        title: 'Connection overview', body: 'Each saved connection keeps its configuration time and latest test result.',
+        title: 'Connection overview', body: 'Connections keep their saved time and latest test. Image APIs can also recognize text in document snapshots and video frames.',
         add: 'Add connection', localTitle: 'Local tool detection', detect: 'Re-detect', addTool: 'Add',
         unavailable: 'Unavailable',
         security: 'Knowex runs local tools in isolated temporary folders. CLI sign-in stays managed by the CLI; Knowex does not read or save CLI tokens.',
@@ -40,7 +40,7 @@ export function AIConnectionsPanel({ settings, presets, onSettingsChanged, onErr
         onlyText: 'text only'
       }
     : {
-        title: '连接总览', body: '每条已保存连接都会保留配置时间和最近一次测试结果。',
+        title: '连接总览', body: '已保存连接保留配置时间和最近测试结果。支持图像的 API 也可用于文档截图和视频画面的 OCR。',
         add: '添加连接', localTitle: '本机工具检测', detect: '重新检测', addTool: '添加',
         unavailable: '不可用',
         security: 'Knowex 在隔离临时目录中运行本机工具。CLI 登录状态由 CLI 自身管理；Knowex 不读取或保存 CLI Token。',

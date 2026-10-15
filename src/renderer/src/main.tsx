@@ -7,6 +7,7 @@ import { I18nProvider } from './i18n/I18nProvider'
 import './styles/global.css'
 import './styles/memory.css'
 import './styles/video.css'
+import './styles/ocr.css'
 import './styles/appearance.css'
 import './styles/workspace.css'
 

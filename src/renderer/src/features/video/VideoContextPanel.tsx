@@ -11,6 +11,7 @@ import { ConversationMessage } from '../chat/ConversationMessage'
 import { useI18n } from '../../i18n/I18nProvider'
 import { createBufferedAgentEventRouter, finalAgentAnswer, isLocalAgentStreamingTransport, startBufferedAgentStream, type BufferedAgentEventRouter } from '../ai/agent-stream-router'
 import { cancelledVideoConversation, completedVideoConversation, failedVideoConversation, type VideoChatMessage } from './video-streaming'
+import { ImageOcrPanel } from '../ai/ImageOcrPanel'
 
 interface VideoAgentAskSession {
   requestId: string
@@ -19,6 +20,9 @@ interface VideoAgentAskSession {
 }
 
 interface Props {
+  ocrText: string
+  onOcrText(text: string): void
+  onConfigureAI(): void
   section?: 'context' | 'chat' | 'records'
   video: VideoRecord | null
   timestampSeconds: number
@@ -33,7 +37,7 @@ interface Props {
   onJump(seconds: number): void
 }
 
-export function VideoContextPanel({ section, video, timestampSeconds, transcript, capturedFrame, knowledge, busy, aiTransport, onAsk, onStartAgentAsk, onUpdateKnowledge, onJump }: Props): React.JSX.Element {
+export function VideoContextPanel({ ocrText, onOcrText, onConfigureAI, section, video, timestampSeconds, transcript, capturedFrame, knowledge, busy, aiTransport, onAsk, onStartAgentAsk, onUpdateKnowledge, onJump }: Props): React.JSX.Element {
   const { language } = useI18n()
   const text = VIDEO_CONTEXT_TEXT[language]
   const [tab, setTab] = useState<'context' | 'chat' | 'records'>('context')
@@ -213,7 +217,8 @@ export function VideoContextPanel({ section, video, timestampSeconds, transcript
             <pre className="video-transcript-preview">{transcriptText || text.transcriptUnavailable}</pre>
             <div className="context-row"><strong>{text.currentFrame}</strong><span>{capturedFrame ? `${capturedFrame.width}x${capturedFrame.height}` : text.notCaptured}</span></div>
             {capturedFrame && <img className="video-context-image" src={capturedFrame.dataUrl} alt={text.currentFrameAlt} />}
-            <div className="context-row"><strong>OCR</strong><span>{text.ocrDeferred}</span></div>
+            {capturedFrame && <ImageOcrPanel key={capturedFrame.id} imageDataUrl={capturedFrame.dataUrl} applyLabel={language === 'en-US' ? 'Use as question context' : '用作提问依据'} onApply={onOcrText} onConfigure={onConfigureAI} />}
+            {ocrText && <div className="video-ocr-evidence"><label className="field"><span>{language === 'en-US' ? 'OCR context' : 'OCR 提问依据'}</span><textarea rows={4} value={ocrText} maxLength={40000} onChange={event => onOcrText(event.target.value)} /></label><button className="button" onClick={() => onOcrText('')}>{language === 'en-US' ? 'Remove OCR context' : '移除 OCR 依据'}</button></div>}
           </>}
         </div>
       )}
@@ -225,6 +230,7 @@ export function VideoContextPanel({ section, video, timestampSeconds, transcript
             {asking && !streamingAssistant && <div className="chat-message assistant pending"><span>AI</span><p>{text.asking}</p></div>}
           </div>
           {capturedFrame && <button type="button" className={`chat-attach-button ${includeImage ? 'active' : ''}`} disabled={asking} onClick={() => setIncludeImage((value) => !value)}><Image size={14} />{includeImage ? text.imageIncluded : text.imageExcluded}</button>}
+          {capturedFrame && <button className="button" onClick={() => setTab('context')}>{ocrText ? (language === 'en-US' ? 'Review OCR context' : '查看 OCR 依据') : (language === 'en-US' ? 'Recognize frame text' : '识别画面文字')}</button>}
           {conversation.length > 998 && <p role="status">{language === 'en-US' ? 'This video has reached its 1000-message limit. Existing history is retained.' : '此视频已达到 1000 条消息上限，已有历史完整保留。'}</p>}
           <>{quote && <QuoteDraft text={quote} onRemove={() => setQuote(undefined)} />}<div className="chat-input">
             <textarea ref={questionRef} rows={2} value={question} placeholder={text.questionPlaceholder} onChange={(event) => setQuestion(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); void ask() } }} />
@@ -295,7 +301,6 @@ const VIDEO_CONTEXT_TEXT = {
     currentFrame: '当前画面',
     currentFrameAlt: '当前截取画面',
     notCaptured: '未截取',
-    ocrDeferred: '暂缓：Knowex 暂无原生 OCR helper',
     chatEmpty: '围绕当前时间点、字幕或截取画面提问。',
     you: '你',
     asking: '正在读取视频上下文...',
@@ -323,7 +328,6 @@ const VIDEO_CONTEXT_TEXT = {
     currentFrame: 'Current frame',
     currentFrameAlt: 'Current captured frame',
     notCaptured: 'Not captured',
-    ocrDeferred: 'Deferred: no Knowex native OCR helper yet',
     chatEmpty: 'Ask about the current timestamp, transcript, or captured frame.',
     you: 'You',
     asking: 'Reading the video context...',

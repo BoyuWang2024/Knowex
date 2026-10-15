@@ -24,6 +24,7 @@ export function useVideoSession({ flash, showError }: Options) {
   const [timestampSeconds, setTimestampSeconds] = useState(0)
   const [roi, setRoi] = useState<NormalizedRect>()
   const [capturedFrame, setCapturedFrame] = useState<CapturedFrame>()
+  const [ocrText, setOcrText] = useState('')
   const [transcript, setTranscript] = useState<TranscriptSegment[]>([])
   const [knowledge, setKnowledge] = useState<VideoKnowledgeItem[]>([])
   const [busy, setBusy] = useState(false)
@@ -65,6 +66,7 @@ export function useVideoSession({ flash, showError }: Options) {
       setTimestampSeconds(record.lastPositionSeconds)
       setRoi(record.roi)
       setCapturedFrame(undefined)
+      setOcrText('')
       setKnowledge([])
       setTranscript([])
       await refreshVideos()
@@ -116,6 +118,8 @@ export function useVideoSession({ flash, showError }: Options) {
       })
       if (sequence !== captureSequence.current || currentVideoId.current !== videoId) return
       setCapturedFrame({ ...frame, timestampSeconds })
+      setOcrText('')
+      await refreshCurrentContext(videoId, timestampSeconds)
       flash('success', t('notice.videoFrameCaptured', { width: frame.width, height: frame.height }))
     } catch (error) {
       if (sequence === captureSequence.current && currentVideoId.current === videoId) showError(error)
@@ -154,7 +158,7 @@ export function useVideoSession({ flash, showError }: Options) {
   }
 
   return {
-    videos, current, timestampSeconds, setTimestampSeconds, roi, setRoi, capturedFrame, transcript, knowledge, busy, seekRequest,
+    videos, current, timestampSeconds, setTimestampSeconds, roi, setRoi, capturedFrame, transcript, knowledge, busy, seekRequest, ocrText, setOcrText,
     refreshVideos, open, openLocal, openRecent, updatePosition, captureFrame, ask, startAgentAsk, updateKnowledge, jump
   }
 
@@ -167,7 +171,10 @@ export function useVideoSession({ flash, showError }: Options) {
         videoId,
         question,
         timestampSeconds,
-        transcript,
+        // Main resolves stored transcript at the frozen evidence time; UI playback
+        // may have advanced since the last visible transcript window was loaded.
+        transcript: [],
+        ocrText,
         roi,
         capturedFrame,
         includeImage,

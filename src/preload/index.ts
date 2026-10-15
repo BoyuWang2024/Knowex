@@ -97,6 +97,7 @@ const api: KnowexApi = {
     detectLocalTools: (input) => ipcRenderer.invoke(IPC_CHANNELS.aiDetectLocalTools, input),
     testLocalTool: (input) => ipcRenderer.invoke(IPC_CHANNELS.aiTestLocalTool, input),
     ask: (input) => ipcRenderer.invoke(IPC_CHANNELS.aiAsk, input),
+    recognizeImage: (input) => ipcRenderer.invoke(IPC_CHANNELS.aiRecognizeImage, input),
     cancel: (requestId) => ipcRenderer.invoke(IPC_CHANNELS.aiCancel, { requestId }),
     agent: {
       start: (input) => ipcRenderer.invoke(IPC_CHANNELS.aiAgentStart, input),

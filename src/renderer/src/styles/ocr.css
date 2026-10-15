@@ -1,0 +1,7 @@
+/* OCR uses existing form and theme tokens in both document and video workspaces. */
+.image-ocr-panel { border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 10px; background: var(--surface); color: var(--ink); font-size: var(--text-body); }
+.image-ocr-panel summary { cursor: pointer; font-weight: 650; }
+.image-ocr-body { display: flex; flex-direction: column; gap: 10px; padding-top: 10px; }
+.image-ocr-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.image-ocr-panel select, .image-ocr-panel textarea { background: var(--surface); color: var(--ink); }
+.video-ocr-evidence { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }

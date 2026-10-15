@@ -17,6 +17,7 @@ import { ExaSearchPanel } from '../exa/ExaSearchPanel'
 import { EvidenceImage } from '../../components/EvidenceImage'
 import { findNotes, frequentTags, parseTags, parseSuggestedTags, TAG_SUGGESTION_PROMPT } from './note-discovery'
 import { AnnotationToolAccordion } from './AnnotationToolAccordion'
+import { ImageOcrPanel } from '../ai/ImageOcrPanel'
 
 export interface RegionDraft {
   title: string
@@ -32,6 +33,7 @@ export interface SaveRegionOptions {
 }
 
 interface Props {
+  onConfigureAI(): void
   section?: 'notes' | 'exa' | 'ai'
   onReturnSource?(): void
   aiLabel?: string
@@ -57,7 +59,7 @@ interface Props {
   onMemoryError(error: unknown): void
 }
 
-export function RegionPanel({ section, onReturnSource, aiLabel, regions, trash, transientImages, activeRegionId, toolRequest, busy, memoryEnabled, aiTransport, onSelect, onCloseEditor, onConfigureExa, onSave, onDelete, onRestore, onPurge, onRemoveTransientImage, onAsk, onCancelAsk, onMemoryChanged, onMemoryError }: Props): React.JSX.Element {
+export function RegionPanel({ onConfigureAI, section, onReturnSource, aiLabel, regions, trash, transientImages, activeRegionId, toolRequest, busy, memoryEnabled, aiTransport, onSelect, onCloseEditor, onConfigureExa, onSave, onDelete, onRestore, onPurge, onRemoveTransientImage, onAsk, onCancelAsk, onMemoryChanged, onMemoryError }: Props): React.JSX.Element {
   const { t, language } = useI18n()
   const memoryText = MEMORY_TEXT[language]
   const active = useMemo(() => regions.find((region) => region.note.id === activeRegionId), [regions, activeRegionId])
@@ -204,6 +206,7 @@ export function RegionPanel({ section, onReturnSource, aiLabel, regions, trash, 
             <AnnotationToolAccordion title={t('region.learningNotes')} icon={<NotebookPen size={17} />} open={openSection === 'notes'} onToggle={() => setOpenSection((value) => value === 'notes' ? null : 'notes')}>
               <label className="field"><span>{t('region.titleField')}</span><input value={draft.title} placeholder={t('region.titlePlaceholder')} onChange={(event) => updateDraft((value) => ({ ...value, title: event.target.value }))} /></label>
               <label className="field"><span>{t('region.annotation')}</span><textarea rows={4} value={draft.annotation} placeholder={t('region.annotationPlaceholder')} onChange={(event) => updateDraft((value) => ({ ...value, annotation: event.target.value }))} /></label>
+              {activeKind === 'snapshot' && active.asset.previewDataUrl && <ImageOcrPanel key={active.note.id} imageDataUrl={active.asset.previewDataUrl} onConfigure={onConfigureAI} applyLabel={language === 'en-US' ? 'Append to note' : '追加到笔记'} onApply={text => updateDraft(value => ({ ...value, annotation: [value.annotation, `### OCR\n\n${text}`].filter(Boolean).join('\n\n') }))} />}
               <label className="field"><span>{t('region.tags')}</span><input value={draft.tags} placeholder={language === 'en-US' ? 'Methods, experimental data' : '实验方法，实验数据'} onChange={(event) => updateDraft((value) => ({ ...value, tags: event.target.value }))} /></label>
               <div className="tag-suggestions" aria-busy={tagStatus === 'loading'}>
                 <button type="button" className="button" disabled={tagStatus === 'loading' || !aiTransport} onClick={() => void suggestTags()}>{tagStatus === 'loading' ? (language === 'en-US' ? 'Generating…' : '生成中…') : (language === 'en-US' ? 'AI tag suggestions' : 'AI 推荐标签')}</button>

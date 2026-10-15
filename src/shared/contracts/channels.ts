@@ -70,6 +70,7 @@ export const IPC_CHANNELS = {
   aiVerifyImageCapability: 'ai:verify-image-capability',
   aiGetProviderPresets: 'ai:get-provider-presets',
   aiAsk: 'ai:ask',
+  aiRecognizeImage: 'ai:recognize-image',
   aiCancel: 'ai:cancel',
   aiAgentStart: 'ai:agent-start',
   aiAgentCancel: 'ai:agent-cancel',

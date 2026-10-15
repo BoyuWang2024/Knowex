@@ -129,9 +129,9 @@ Background Memory extraction is also separate and disabled by default. If you en
 
 ## 11. Video
 
-Video mode supports YouTube links. You can keep recent videos, track the current timestamp, work with transcript windows, define a region of interest, capture video frames as Evidence, ask about the video, and write video knowledge records to Markdown.
+Video mode supports Bilibili, YouTube and local files. Keep timestamps, regions, frames and Q&A notes. Bilibili uses its official player; enter the current seconds before taking notes. Choose local files with Open local video; they stay in their original location. There is no real-time translation.
 
-Video Ask uses the same AI connection system as document AI. A captured frame is sent only when image evidence is explicitly included.
+Expand Recognize image text (OCR) in a snapshot note or video context to select an existing image API. Review the result before appending it to the note or using it in a video question. Existing notes and the active chat connection are preserved. Only the explicitly recognized or attached image is sent to the selected API.
 
 ## 12. Privacy and Security
 

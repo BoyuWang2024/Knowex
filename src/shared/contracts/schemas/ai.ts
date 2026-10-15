@@ -163,6 +163,15 @@ export const cancelAIRequestInputSchema = z.object({
 
 export type CancelAIRequestInput = z.infer<typeof cancelAIRequestInputSchema>
 
+/** OCR is an explicit image request through a saved connection, not a path or URL fetch. */
+export const recognizeImageInputSchema = z.object({
+  requestId: z.string().trim().min(1).max(120).optional(),
+  connectionId: connectionIdSchema,
+  imageDataUrl: z.string().regex(/^data:image\/png;base64,[A-Za-z0-9+/=]+$/).max(24_000_000)
+}).strict()
+export type RecognizeImageInput = z.infer<typeof recognizeImageInputSchema>
+export interface RecognizeImageResult { text: string }
+
 export const askAIInputSchema = z.object({
   requestId: z.string().trim().min(1).max(120).optional(),
   regionId: z.string().min(1),

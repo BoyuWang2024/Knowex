@@ -12,6 +12,7 @@ interface VideoAskSnapshotInput {
   question: string
   timestampSeconds: number
   transcript: TranscriptSegment[]
+  ocrText?: string
   roi?: NormalizedRect
   capturedFrame?: CapturedFrame
   includeImage: boolean
@@ -22,8 +23,9 @@ export function buildVideoAskSnapshot(input: VideoAskSnapshotInput): VideoAgentA
   return {
     videoId: input.videoId,
     question: input.question,
-    timestampSeconds: input.includeImage ? input.capturedFrame?.timestampSeconds ?? input.timestampSeconds : input.timestampSeconds,
+    timestampSeconds: input.includeImage || input.ocrText ? input.capturedFrame?.timestampSeconds ?? input.timestampSeconds : input.timestampSeconds,
     transcriptText: input.transcript.map((segment) => `${formatTimestamp(segment.startTimeSeconds)} ${segment.text}`).join('\n'),
+    ...(input.ocrText ? { ocrText: input.ocrText } : {}),
     includeImage: input.includeImage,
     imageDataUrl: input.includeImage ? input.capturedFrame?.dataUrl : undefined,
     roi: input.includeImage ? input.capturedFrame?.roi : input.roi,

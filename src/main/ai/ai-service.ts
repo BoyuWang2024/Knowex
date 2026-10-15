@@ -1,6 +1,6 @@
 /** AI question service; composes active connections, optional untrusted Memory context, request budgets, cancellation, and provider connectors. */
 import type { AskAIInput, AskVideoInput } from '../../shared/contracts/ipc'
-import type { AskAIResult } from '../../shared/contracts/schemas/ai'
+import type { AskAIResult, RecognizeImageInput, RecognizeImageResult } from '../../shared/contracts/schemas/ai'
 import type { VideoRecord } from '../../shared/domain/models'
 import type { MemoryUseTrace } from '../../shared/domain/memory'
 import { CredentialStore } from '../storage/credential-store'
@@ -12,6 +12,7 @@ import type { AIRequest } from './ai-types'
 import { PromptBuilder } from './prompt-builder'
 import { ProviderRegistry } from './provider-registry'
 import { assertAIRequestBudget } from './request-budget'
+import { buildImageOcrRequest } from './image-ocr'
 
 export interface PreparedAIAsk {
   connection: StoredAIConnection
@@ -34,6 +35,13 @@ export class AIService {
     return this.execute(input.requestId, () => this.promptBuilder.build(input), input.question, input.useMemory !== false)
   }
 
+  async recognizeImage(input: RecognizeImageInput): Promise<RecognizeImageResult> {
+    const result = await this.execute(input.requestId, async () => buildImageOcrRequest(input.imageDataUrl), '', false, input.connectionId)
+    const text = result.answer.trim()
+    if (!text || text.length > 40_000) throw new AIError('INVALID_RESPONSE', 'OCR 返回为空或过长，请缩小识别区域后重试。 / OCR returned empty or excessive text; try a smaller image region.')
+    return { text }
+  }
+
   async prepareAsk(input: Omit<AskAIInput, 'requestId'>): Promise<PreparedAIAsk> {
     return this.prepareRequest(() => this.promptBuilder.build(input), input.question, input.useMemory !== false)
   }
@@ -53,7 +61,7 @@ export class AIService {
     return { cancelled: true }
   }
 
-  private async execute(requestId: string | undefined, buildRequest: () => Promise<AIRequest>, query: string, useMemory: boolean): Promise<AskAIResult> {
+  private async execute(requestId: string | undefined, buildRequest: () => Promise<AIRequest>, query: string, useMemory: boolean, connectionId?: string): Promise<AskAIResult> {
     if (requestId && this.activeRequests.has(requestId)) {
       throw new AIError('INVALID_CONFIG', 'An AI request with this id is already in progress.')
     }
@@ -65,7 +73,7 @@ export class AIService {
     let timeout = setTimeout(onTimeout, normalizeAIRequestTimeoutMs(undefined))
     if (requestId) this.activeRequests.set(requestId, controller)
     const operation = async (): Promise<AskAIResult> => {
-      const connection = await this.connections.getActiveConnection()
+      const connection = connectionId ? await this.connections.getConnection(connectionId) : await this.connections.getActiveConnection()
       controller.signal.throwIfAborted()
       clearTimeout(timeout)
       const remaining = normalizeAIRequestTimeoutMs(connection.timeoutMs) - (Date.now() - started)
