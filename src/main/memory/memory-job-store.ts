@@ -110,6 +110,19 @@ export class MemoryJobStore {
     return await this.transition(id, 'queued')
   }
 
+  /** Explicit lifecycle recovery only: an ordinary wake must not continuously
+   * retry unavailable providers. Preserve actual failures and batch ownership. */
+  async resumeBlocked(sourceId: string, enabledKinds: readonly MemoryExtractionSignalKind[]): Promise<number> {
+    if (!enabledKinds.length) return 0
+    const result = await (await this.requireDb()).query<{ id: string }>(`UPDATE memory_jobs
+      SET state = 'queued', reason_code = 'extraction_resumed', attempts = GREATEST(0, attempts - 1), locked_at = NULL, updated_at = $1
+      WHERE brain_id = $2 AND source_id = $3 AND kind = ANY($4::text[]) AND state = 'blocked'
+        AND reason_code IN ('extraction_paused','provider_unavailable')
+        AND (batch_id IS NULL OR EXISTS (SELECT 1 FROM memory_backfills b WHERE b.brain_id = memory_jobs.brain_id AND b.id = memory_jobs.batch_id AND b.state = 'running'))
+      RETURNING id`, [this.now(), await this.brainId(), sourceId, [...enabledKinds]])
+    return result.rows.length
+  }
+
   async recoverInterrupted(): Promise<number> {
     const brainId = await this.brainId()
     const db = await this.requireDb()

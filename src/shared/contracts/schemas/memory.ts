@@ -1,6 +1,6 @@
 /** Memory Foundation module ported from the donor line; keep it independent from renderer, IPC, and AI wiring while Markdown remains canonical and PGLite remains derived. */
 import { z } from 'zod'
-import { DEFAULT_MEMORY_SETTINGS, MEMORY_LIMITS } from '../../domain/memory'
+import { DEFAULT_MEMORY_SETTINGS, MEMORY_EXTRACTION_SIGNAL_KINDS, MEMORY_LIMITS } from '../../domain/memory'
 
 const uuidPattern = '[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}'
 const sourceIdPattern = new RegExp(`^(brain|ws)_${uuidPattern}$`, 'i')
@@ -147,7 +147,7 @@ export const synthesizeMemoryInputSchema = z.object({
   providerConnectionId: z.string().trim().min(1).max(120).optional()
 }).strict()
 
-export const memoryExtractionSignalKindSchema = z.enum(['annotation', 'saved_conversation', 'zotero_import'])
+export const memoryExtractionSignalKindSchema = z.enum(MEMORY_EXTRACTION_SIGNAL_KINDS)
 
 export const previewMemoryBackfillInputSchema = z.object({
   sourceKinds: z.array(memoryExtractionSignalKindSchema).max(3).optional(),

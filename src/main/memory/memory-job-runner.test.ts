@@ -5,6 +5,38 @@ import type { MemoryJobRecord } from '../../shared/domain/memory'
 import { MemoryJobRunner, MemoryProviderUnavailableError } from './memory-job-runner'
 
 describe('MemoryJobRunner', () => {
+  it('prepares blocked jobs only on explicit resume, before claiming any work', async () => {
+    const store = fakeStore([])
+    let ready!: () => void
+    const beforeResume = vi.fn(() => new Promise<void>(resolve => { ready = resolve }))
+    const runner = new MemoryJobRunner({ store, beforeResume, processor: { process: vi.fn(async () => {}) } })
+    const pending = runner.resume()
+    await vi.waitFor(() => expect(beforeResume).toHaveBeenCalledOnce())
+    await runner.wake()
+    expect(store.claim).not.toHaveBeenCalled()
+    ready()
+    await pending
+    expect(store.claim).toHaveBeenCalledOnce()
+    await runner.wake()
+    expect(beforeResume).toHaveBeenCalledOnce()
+    await runner.dispose()
+  })
+
+  it('keeps a newer pause effective while resume preparation is still pending', async () => {
+    const store = fakeStore([job('1', 'a')])
+    let ready!: () => void
+    const beforeResume = vi.fn(() => new Promise<void>(resolve => { ready = resolve }))
+    const runner = new MemoryJobRunner({ store, beforeResume, processor: { process: vi.fn(async () => {}) } })
+    const pending = runner.resume()
+    await vi.waitFor(() => expect(beforeResume).toHaveBeenCalledOnce())
+    runner.pause()
+    ready()
+    await pending
+    await runner.wake()
+    expect(store.claim).not.toHaveBeenCalled()
+    await runner.dispose()
+  })
+
   it('suspends one batch even if its provider ignores abort, without stopping ordinary work', async () => {
     const batch = { ...job('batch', 'batch-region'), batchId: 'batch-1' }
     const store = fakeStore([batch, job('ordinary', 'other-region')])
@@ -24,6 +56,35 @@ describe('MemoryJobRunner', () => {
     await runner.dispose()
     expect(store.complete).toHaveBeenCalledWith('ordinary')
     expect(runner.activeCount()).toBe(0)
+  })
+
+  it('keeps recovery failures paused and allows a later explicit resume to retry', async () => {
+    const store = fakeStore([])
+    const beforeResume = vi.fn().mockRejectedValueOnce(new Error('database unavailable')).mockResolvedValueOnce(undefined)
+    const runner = new MemoryJobRunner({ store, beforeResume, processor: { process: vi.fn(async () => {}) } })
+    await expect(runner.resume()).rejects.toThrow('database unavailable')
+    await runner.wake()
+    expect(store.claim).not.toHaveBeenCalled()
+    await runner.resume()
+    expect(store.claim).toHaveBeenCalledOnce()
+    await runner.dispose()
+  })
+
+  it('drains pending recovery before disposal without claiming more work', async () => {
+    const store = fakeStore([])
+    let ready!: () => void
+    const beforeResume = vi.fn(() => new Promise<void>(resolve => { ready = resolve }))
+    const runner = new MemoryJobRunner({ store, beforeResume, processor: { process: vi.fn(async () => {}) } })
+    const pending = runner.resume()
+    await vi.waitFor(() => expect(beforeResume).toHaveBeenCalledOnce())
+    let disposed = false
+    const closing = runner.dispose().then(() => { disposed = true })
+    await Promise.resolve()
+    expect(disposed).toBe(false)
+    ready()
+    await Promise.all([closing, pending])
+    expect(store.claim).not.toHaveBeenCalled()
+    expect(disposed).toBe(true)
   })
 
   it('coalesces simultaneous wake requests instead of overclaiming capacity', async () => {

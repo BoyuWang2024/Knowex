@@ -14,7 +14,7 @@ export class MemoryBackfillQueue {
     const brainId = await this.brain()
     return (await this.database()).transaction(async tx => {
       const active = await tx.query(`SELECT id FROM memory_backfills b WHERE brain_id = $1 AND source_id = $2
-        AND state IN ('running','paused') AND EXISTS (SELECT 1 FROM memory_jobs j WHERE j.brain_id = b.brain_id AND j.batch_id = b.id AND j.state IN ('queued','running','paused'))`, [brainId, input.sourceId])
+        AND state IN ('running','paused') AND EXISTS (SELECT 1 FROM memory_jobs j WHERE j.brain_id = b.brain_id AND j.batch_id = b.id AND j.state IN ('queued','running','paused','blocked'))`, [brainId, input.sourceId])
       if (active.rows.length) throw new Error('已有未结束的回填，请先继续或取消。 / Resume or cancel the existing backfill first.')
       let queued = 0
       for (const job of input.jobs) {
@@ -47,7 +47,7 @@ export class MemoryBackfillQueue {
         await tx.query("UPDATE memory_jobs SET state = 'queued', reason_code = 'backfill_resumed', updated_at = $1 WHERE brain_id = $2 AND source_id = $3 AND batch_id = $4 AND state = 'paused'", [this.now(), brainId, sourceId, id])
       } else {
         await tx.query(`UPDATE memory_jobs SET state = $1, reason_code = $2, locked_at = NULL,
-          attempts = CASE WHEN state = 'running' THEN GREATEST(0, attempts - 1) ELSE attempts END, updated_at = $3
+          attempts = CASE WHEN state = 'running' OR (state = 'blocked' AND reason_code IN ('extraction_paused','provider_unavailable')) THEN GREATEST(0, attempts - 1) ELSE attempts END, updated_at = $3
           WHERE brain_id = $4 AND source_id = $5 AND batch_id = $6 AND state IN ('queued','running','paused','blocked')`, [state, `backfill_${state}`, this.now(), brainId, sourceId, id])
       }
       return this.read(tx, brainId, sourceId, id)
@@ -60,7 +60,8 @@ export class MemoryBackfillQueue {
     if (!batch) return { id: 'backfill_idle', state: 'idle', queued: 0, skipped: 0, counts: {} }
     const jobs = await db.query<{ state: MemoryJobState; count: string }>('SELECT state,count(*) AS count FROM memory_jobs WHERE brain_id = $1 AND source_id = $2 AND batch_id = $3 GROUP BY state', [brainId, sourceId, batch.id])
     const counts = Object.fromEntries(jobs.rows.map(row => [row.state, Number(row.count)])) as Partial<Record<MemoryJobState, number>>
-    const pending = (counts.queued ?? 0) + (counts.running ?? 0) + (counts.paused ?? 0)
+    // A deferred provider/source still owns unfinished work and its controls.
+    const pending = (counts.queued ?? 0) + (counts.running ?? 0) + (counts.paused ?? 0) + (counts.blocked ?? 0)
     return { ...batch, state: batch.state === 'cancelled' ? 'cancelled' : pending ? batch.state : 'completed', counts }
   }
 }

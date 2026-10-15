@@ -18,6 +18,77 @@ afterEach(async () => {
 })
 
 describe('MemoryJobStore', () => {
+  it('keeps a fully blocked backfill active and controllable instead of reporting completion', async () => {
+    await withStore(async store => {
+      await store.backfill.create({ id: 'blocked-batch', sourceId, skipped: 0, jobs: [{ signal: signal(), sourceId, promptVersion: 'extract-v1' }] })
+      const [job] = await store.claim(1, [], sourceId)
+      await store.block(job.id, 'provider_unavailable')
+      expect(await store.backfill.status(sourceId)).toMatchObject({ state: 'running', counts: { blocked: 1 } })
+      await expect(store.backfill.create({ id: 'duplicate-batch', sourceId, skipped: 0, jobs: [] })).rejects.toThrow(/existing backfill/)
+      expect(await store.backfill.control('blocked-batch', sourceId, 'paused')).toMatchObject({ state: 'paused' })
+      expect(await store.get(job.id)).toMatchObject({ attempts: 0 })
+      expect(await store.backfill.control('blocked-batch', sourceId, 'running')).toMatchObject({ state: 'running' })
+      expect(await store.claim(1, [], sourceId)).toMatchObject([{ id: job.id }])
+      await store.block(job.id, 'provider_unavailable')
+      expect(await store.backfill.control('blocked-batch', sourceId, 'cancelled')).toMatchObject({ state: 'cancelled' })
+    })
+  }, 60_000)
+
+  it('recovers blocked running backfill jobs without detaching them from their batch', async () => {
+    await withStore(async store => {
+      await store.backfill.create({ id: 'recoverable-batch', sourceId, skipped: 0, jobs: [{ signal: signal(), sourceId, promptVersion: 'extract-v1' }] })
+      const [job] = await store.claim(1, [], sourceId)
+      await store.block(job.id, 'provider_unavailable')
+      expect(await store.resumeBlocked(sourceId, ['annotation'])).toBe(1)
+      expect(await store.get(job.id)).toMatchObject({ state: 'queued', batchId: 'recoverable-batch', attempts: 0 })
+      await store.backfill.control('recoverable-batch', sourceId, 'cancelled')
+      expect(await store.resumeBlocked(sourceId, ['annotation'])).toBe(0)
+      expect(await store.claim(1, [], sourceId)).toEqual([])
+    })
+  }, 60_000)
+
+  it('resumes only recoverable blocked jobs in enabled sources and running batches', async () => {
+    await withStore(async store => {
+      const add = async (id: string, kind: MemorySignal['kind'] = 'annotation', source = sourceId) =>
+        store.enqueue({ signal: { ...signal(), regionId: id, kind }, sourceId: source, promptVersion: 'extract-v1' })
+      const ordinary = await add('ordinary')
+      const unavailable = await add('unavailable')
+      const unknown = await add('unknown')
+      const disabled = await add('disabled', 'saved_conversation')
+      const foreign = await add('foreign', 'annotation', 'ws_other')
+      const succeeded = await add('succeeded')
+      const exhausted = await add('exhausted')
+      await store.claim(20)
+      await store.retry(ordinary.id, 'processor_error')
+      await store.claim(20)
+      await store.block(ordinary.id, 'extraction_paused')
+      await store.block(unavailable.id, 'provider_unavailable')
+      await store.block(unknown.id, 'unsupported_source')
+      await store.block(disabled.id, 'extraction_paused')
+      await store.block(foreign.id, 'extraction_paused')
+      await store.complete(succeeded.id)
+      for (let attempt = 0; attempt < 3; attempt++) {
+        await store.retry(exhausted.id, 'processor_error')
+        await store.claim(20)
+      }
+      await store.backfill.create({ id: 'paused-batch', sourceId, skipped: 0, jobs: [{ signal: { ...signal(), regionId: 'paused' }, sourceId, promptVersion: 'extract-v1' }] })
+      const [paused] = await store.claim(20)
+      await store.block(paused.id, 'extraction_paused')
+      await store.backfill.control('paused-batch', sourceId, 'paused')
+      expect(await store.resumeBlocked(sourceId, ['annotation'])).toBe(2)
+      expect(await store.get(ordinary.id)).toMatchObject({ state: 'queued', attempts: 1, reasonCode: 'extraction_resumed' })
+      expect(await store.get(unavailable.id)).toMatchObject({ state: 'queued', attempts: 0 })
+      expect(await store.get(unknown.id)).toMatchObject({ state: 'blocked' })
+      expect(await store.get(disabled.id)).toMatchObject({ state: 'blocked' })
+      expect(await store.get(foreign.id)).toMatchObject({ state: 'blocked' })
+      expect(await store.get(succeeded.id)).toMatchObject({ state: 'succeeded' })
+      expect(await store.get(exhausted.id)).toMatchObject({ state: 'dead', attempts: 3 })
+      expect(await store.get(paused.id)).toMatchObject({ state: 'paused' })
+      expect(await store.resumeBlocked(sourceId, ['annotation'])).toBe(0)
+      expect(await store.resumeBlocked(sourceId, [])).toBe(0)
+    })
+  }, 60_000)
+
   it('persists batch controls, skips existing jobs and isolates ordinary jobs and other workspaces', async () => {
     await withStore(async store => {
       const existing = await store.enqueue({ signal: signal(), sourceId, promptVersion: 'extract-v1' })

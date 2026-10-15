@@ -10,7 +10,8 @@ export type MemoryChangeType = 'remembered' | 'corrected' | 'notability_updated'
 export type MemoryJobState = 'queued' | 'running' | 'succeeded' | 'failed' | 'paused' | 'cancelled' | 'blocked' | 'dead'
 export type MemoryActivityKind = 'settings' | 'mutation' | 'extraction' | 'recovery'
 export type MemoryStatus = 'disabled' | 'ready' | 'degraded' | 'unavailable'
-export type MemoryExtractionSignalKind = 'annotation' | 'saved_conversation' | 'zotero_import'
+export const MEMORY_EXTRACTION_SIGNAL_KINDS = ['annotation', 'saved_conversation', 'zotero_import'] as const
+export type MemoryExtractionSignalKind = typeof MEMORY_EXTRACTION_SIGNAL_KINDS[number]
 export type MemoryBackfillState = 'idle' | 'previewed' | 'running' | 'paused' | 'cancelled' | 'completed'
 
 export interface MemoryProvenance {

@@ -21,6 +21,7 @@ export interface MemoryJobRunnerOptions {
   perRegionConcurrency?: number
   drainTimeoutMs?: number
   sourceId?: () => Promise<string | undefined>
+  beforeResume?: () => Promise<void>
 }
 
 export class MemoryProviderUnavailableError extends Error {
@@ -36,6 +37,8 @@ export class MemoryJobRunner {
   private disposed = false
   private pumping?: Promise<void>
   private recovery?: Promise<number>
+  private resuming?: Promise<void>
+  private lifecycleRevision = 0
   private wakeRequested = false
   private readonly suspendedBatches = new Set<string>()
   private readonly active = new Map<string, { job: MemoryJobRecord; controller: AbortController; done: Promise<void> }>()
@@ -47,6 +50,7 @@ export class MemoryJobRunner {
   }
 
   pause(): void {
+    this.lifecycleRevision += 1
     this.paused = true
     for (const entry of this.active.values()) entry.controller.abort(new MemoryExtractionPausedError('Memory extraction paused.'))
   }
@@ -63,6 +67,17 @@ export class MemoryJobRunner {
 
   async resume(): Promise<void> {
     if (this.disposed) return
+    const revision = ++this.lifecycleRevision
+    this.paused = true
+    // Serialize recovery without allowing a late receipt to undo pause/dispose.
+    const previous = this.resuming
+    const preparing = (async () => {
+      await previous?.catch(() => undefined)
+      if (!this.disposed && revision === this.lifecycleRevision) await this.options.beforeResume?.()
+    })()
+    this.resuming = preparing
+    try { await preparing } finally { if (this.resuming === preparing) this.resuming = undefined }
+    if (this.disposed || revision !== this.lifecycleRevision) return
     this.paused = false
     await this.wake()
   }
@@ -99,6 +114,8 @@ export class MemoryJobRunner {
 
   async dispose(): Promise<void> {
     this.disposed = true
+    this.lifecycleRevision += 1
+    await this.resuming?.catch(() => undefined)
     await this.pumping
     const timeoutMs = this.options.drainTimeoutMs ?? 5000
     let timer: ReturnType<typeof setTimeout> | undefined

@@ -1,6 +1,7 @@
 /** Main-process dependency composition; services are constructed once and do not register IPC here. */
 import { app } from 'electron'
 import { join } from 'node:path'
+import { MEMORY_EXTRACTION_SIGNAL_KINDS } from '../shared/domain/memory'
 import { AIConnectionService } from './ai/ai-connection-service'
 import { AIService } from './ai/ai-service'
 import { ClaudeStreamJsonBackend } from './agent/claude/claude-stream-json-backend'
@@ -162,6 +163,12 @@ export function createAppServices(config: ConfigStore): AppServices {
   const memoryJobRunner = new MemoryJobRunner({
     store: memoryJobStore,
     sourceId: async () => repository.getWorkspaceIdentity().then(identity => identity.workspaceId).catch(() => undefined),
+    beforeResume: async () => {
+      const identity = await repository.getWorkspaceIdentity().catch(() => undefined)
+      if (!identity) return
+      const settings = await memorySettings.getSettings()
+      await memoryJobStore.resumeBlocked(identity.workspaceId, MEMORY_EXTRACTION_SIGNAL_KINDS.filter(kind => shouldQueueMemorySignal(settings, kind)))
+    },
     processor: new MemoryExtractionJobProcessor(repository, extraction, memory, memorySettings)
   })
   const currentWorkspaceSourceId = async (): Promise<string> => (await repository.getWorkspaceIdentity()).workspaceId

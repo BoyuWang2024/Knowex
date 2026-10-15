@@ -1,7 +1,7 @@
 /** Read-only previews bind source hashes, workspace and extraction consent.
  * Starting creates one persistent batch; controls never affect ordinary jobs. */
 import type { MemoryBackfillPreview, MemoryBackfillPreviewInput, MemoryBackfillRun, MemoryBackfillStartInput, MemoryExtractionSignalKind, MemorySettings } from '../../shared/domain/memory'
-import { requiresMemoryExtractionConnection } from '../../shared/domain/memory'
+import { MEMORY_EXTRACTION_SIGNAL_KINDS, requiresMemoryExtractionConnection } from '../../shared/domain/memory'
 import type { WorkspaceRepository } from '../storage/workspace-repository'
 import type { MemorySettingsService } from './memory-settings-service'
 import type { MemoryJobStore, EnqueueMemoryJobInput } from './memory-job-store'
@@ -40,7 +40,7 @@ export class MemoryBackfillService {
     const identity = await this.repository.getWorkspaceIdentity()
     const index = await this.repository.readIndex(identity.workspacePath)
     const trashed = new Set((index.trash ?? []).map(entry => entry.region.note.id))
-    const kinds = new Set<MemoryExtractionSignalKind>(input.sourceKinds ?? ['annotation', 'saved_conversation', 'zotero_import'])
+    const kinds = new Set<MemoryExtractionSignalKind>(input.sourceKinds ?? MEMORY_EXTRACTION_SIGNAL_KINDS)
     const hashes = new Map<string, string>()
     const limit = input.limit ?? 200
     for (const region of [...index.regions].sort((a, b) => a.note.id.localeCompare(b.note.id))) {
