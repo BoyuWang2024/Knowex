@@ -1,4 +1,6 @@
-/** Opens selected sources into stable records, binding every result to its workspace. */
+/** Opens selected sources into stable records, binding every result to its workspace.
+ * Presentation caches use the existing document identity, never a shared basename;
+ * reopening preserves index metadata and never changes annotation identity. */
 import { dialog } from 'electron'
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
@@ -39,12 +41,13 @@ export class DocumentService {
     if (!['pdf', 'ppt', 'pptx'].includes(extension)) throw new Error('Knowex supports PDF, PPT, and PPTX files.')
 
     const kind = extension as DocumentKind
+    const id = stableDocumentId(`local:${resolve(sourcePath).toLowerCase()}`)
     const readablePath = kind === 'pdf'
       ? sourcePath
-      : await this.converter.convert(sourcePath, join(workspacePath, '.knowex', 'imports'))
+      : await this.converter.convert(sourcePath, join(workspacePath, '.knowex', 'imports', id))
 
     const document: DocumentRecord = {
-      id: stableDocumentId(`local:${resolve(sourcePath).toLowerCase()}`),
+      id,
       title: basename(sourcePath, extname(sourcePath)),
       kind,
       source: 'local',
@@ -53,8 +56,8 @@ export class DocumentService {
       openedAt: new Date().toISOString()
     }
     const bytes = await this.readDocumentFile(readablePath)
-    await this.repository.upsertDocument(document, workspacePath)
-    return this.result(document, bytes, workspacePath)
+    const saved = await this.repository.editDocument(id, current => ({ ...current, ...document }), workspacePath)
+    return this.result(saved, bytes, workspacePath)
   }
 
   async openRecent(documentId: string): Promise<OpenDocumentResult> {

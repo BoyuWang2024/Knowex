@@ -1,6 +1,6 @@
 /** Synthetic bytes and real temporary indexes verify imported-file ownership
  * and concurrent reopen behavior without Zotero, LibreOffice or user files. */
-import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -68,5 +68,55 @@ describe('Zotero document import persistence', () => {
     expect(saved.title).toBe('Synthetic B')
     expect(await readFile(saved.sourcePath!, 'utf8')).toBe(saved.title)
     expect(await readdir(join(a, '.knowex', 'imports'))).toEqual([`${saved.id}.pdf`])
+  })
+})
+
+describe('local presentation identity', () => {
+  it('keeps same-named presentations from different folders separate when reopening', async () => {
+    const { a, repository } = await fixture()
+    // Simulate only the converter boundary; records and returned PDF bytes use
+    // real files so a shared basename output reproduces the data mix-up.
+    const converter = { convert: async (source: string, directory: string) => {
+      await mkdir(directory, { recursive: true })
+      const path = join(directory, 'deck.pdf')
+      await writeFile(path, `%PDF-1.7\n${source}`)
+      return path
+    } }
+    const service = new DocumentService(repository, converter as never, {} as never)
+    const firstSource = join(a, 'first', 'deck.pptx'), secondSource = join(a, 'second', 'deck.pptx')
+    const first = await service.openLocal(firstSource), second = await service.openLocal(secondSource)
+    expect(first.document.id).not.toBe(second.document.id)
+    expect(first.document.sourcePath).not.toBe(second.document.sourcePath)
+    expect(new TextDecoder().decode((await service.openRecent(first.document.id)).bytes)).toContain(firstSource)
+    expect(new TextDecoder().decode((await service.openRecent(second.document.id)).bytes)).toContain(secondSource)
+  })
+
+  it('preserves existing document metadata when opening its source again', async () => {
+    const { a, repository } = await fixture()
+    const path = join(a, 'source.pdf'); await writeFile(path, '%PDF-1.7\nfixture')
+    const service = new DocumentService(repository, {} as never, {} as never)
+    const first = await service.openLocal(path)
+    await repository.editDocument(first.document.id, current => ({ ...current!, collectionPath: ['Reading group'] }), a)
+    expect((await service.openLocal(path)).document.collectionPath).toEqual(['Reading group'])
+  })
+
+  it('reads a legacy presentation cache and preserves its identity when reconverting', async () => {
+    const { a, repository } = await fixture()
+    const source = join(a, 'deck.pptx'), legacy = join(a, '.knowex', 'imports', 'deck.pdf')
+    const id = stableDocumentId(`local:${source.toLowerCase()}`)
+    await writeFile(legacy, '%PDF-1.7\nlegacy')
+    await repository.upsertDocument({ id, title: 'deck', kind: 'pptx', source: 'local', sourcePath: legacy, sourceName: 'deck.pptx', openedAt: new Date().toISOString(), collectionPath: ['Existing metadata'] }, a)
+    const converter = { convert: async (_source: string, directory: string) => {
+      await mkdir(directory, { recursive: true })
+      const path = join(directory, 'deck.pdf'); await writeFile(path, '%PDF-1.7\nfresh'); return path
+    } }
+    const service = new DocumentService(repository, converter as never, {} as never)
+    expect(new TextDecoder().decode((await service.openRecent(id)).bytes)).toContain('legacy')
+    const fresh = await service.openLocal(source)
+    expect(fresh.document).toMatchObject({ id, collectionPath: ['Existing metadata'] })
+    expect(fresh.document.sourcePath).not.toBe(legacy)
+    expect(await readFile(legacy, 'utf8')).toContain('legacy')
+    expect((await repository.readIndex(a)).documents).toHaveLength(1)
+    expect(new TextDecoder().decode((await service.openRecent(id)).bytes)).toContain('fresh')
   })
 })
