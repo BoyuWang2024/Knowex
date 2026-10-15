@@ -2,6 +2,9 @@
 import { z } from 'zod'
 import { normalizedRectSchema, chatMessageSchema } from './annotation'
 
+// Stable ids also become note/asset path components, so separators are forbidden.
+export const videoIdSchema = z.string().trim().min(11).max(64).regex(/^[A-Za-z0-9_-]+$/)
+
 export const openVideoInputSchema = z.object({
   url: z.string().trim().min(1).max(2048),
   title: z.string().trim().max(200).optional()
@@ -10,7 +13,7 @@ export const openVideoInputSchema = z.object({
 export type OpenVideoInput = z.infer<typeof openVideoInputSchema>
 
 export const updateVideoPositionInputSchema = z.object({
-  videoId: z.string().trim().min(11).max(32),
+  videoId: videoIdSchema,
   lastPositionSeconds: z.number().min(0).max(24 * 60 * 60),
   roi: normalizedRectSchema.optional(),
   clearRoi: z.boolean().optional()
@@ -19,9 +22,9 @@ export const updateVideoPositionInputSchema = z.object({
 export type UpdateVideoPositionInput = z.infer<typeof updateVideoPositionInputSchema>
 
 export const importTranscriptInputSchema = z.object({
-  videoId: z.string().trim().min(11).max(32),
+  videoId: videoIdSchema,
   segments: z.array(z.object({
-    videoId: z.string().trim().min(11).max(32).optional(),
+    videoId: videoIdSchema.optional(),
     startTimeSeconds: z.number().min(0).max(24 * 60 * 60),
     endTimeSeconds: z.number().min(0).max(24 * 60 * 60),
     text: z.string().trim().min(1).max(10_000),
@@ -39,7 +42,7 @@ export const videoCaptureBoundsSchema = z.object({
 })
 
 export const captureVideoFrameInputSchema = z.object({
-  videoId: z.string().trim().min(11).max(32),
+  videoId: videoIdSchema,
   bounds: videoCaptureBoundsSchema,
   roi: normalizedRectSchema.optional(),
   timeoutMs: z.number().int().min(250).max(10_000).optional()
@@ -49,7 +52,7 @@ export type CaptureVideoFrameInput = z.infer<typeof captureVideoFrameInputSchema
 
 export const askVideoInputSchema = z.object({
   requestId: z.string().trim().min(1).max(120).optional(),
-  videoId: z.string().trim().min(11).max(32),
+  videoId: videoIdSchema,
   question: z.string().trim().min(1).max(20_000),
   timestampSeconds: z.number().min(0).max(24 * 60 * 60),
   transcriptText: z.string().max(40_000).optional(),
@@ -86,5 +89,5 @@ export const updateVideoKnowledgeInputSchema = z.object({
 export type UpdateVideoKnowledgeInput = z.infer<typeof updateVideoKnowledgeInputSchema>
 
 /** Append-only turn log; importing old videos does not require conversation data. */
-export const saveVideoConversationInputSchema = z.object({ videoId: z.string().min(11).max(32), conversation: z.array(chatMessageSchema).max(1000) })
+export const saveVideoConversationInputSchema = z.object({ videoId: videoIdSchema, conversation: z.array(chatMessageSchema).max(1000) })
 export type SaveVideoConversationInput = z.infer<typeof saveVideoConversationInputSchema>

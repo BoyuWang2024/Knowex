@@ -1,5 +1,6 @@
 /** Electron main entry point; lifecycle cleanup must close privileged services before the app quits. */
-import { app, BrowserWindow, shell } from 'electron'
+import { app, BrowserWindow, protocol, shell } from 'electron'
+import { serveLocalVideo } from './video/local-video-stream'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { registerIpcHandlers } from './ipc/register-handlers'
@@ -14,6 +15,9 @@ import { isTrustedRendererUrl } from './ipc/trusted-ipc-sender'
 let cleanupBeforeQuit: (() => Promise<void>) | undefined
 let quitAfterCleanup = false
 const smokeTest = process.env.KNOWEX_SMOKE_TEST === '1'
+
+// The media scheme can stream only main-process registered files. It never bypasses CSP.
+protocol.registerSchemesAsPrivileged([{ scheme: 'knowex-media', privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true } }])
 
 if (smokeTest) {
   app.disableHardwareAcceleration()
@@ -169,6 +173,7 @@ app.whenReady().then(async () => {
   }
 
   const services = registerIpcHandlers({ config, onLanguageChanged: applyLanguage, onAppSettingsChanged: applyAppSettings })
+  protocol.handle('knowex-media', request => serveLocalVideo(request, id => services.video.localVideoPath(id)))
   await services.maintenance.start()
   const memorySettings = await services.memorySettings.getSettings().catch(() => undefined)
   if (memorySettings?.enabled && memorySettings.backgroundExtraction.enabled && !memorySettings.backgroundExtraction.paused && memorySettings.extractionConnectionId) {

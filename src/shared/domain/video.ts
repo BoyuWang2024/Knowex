@@ -3,12 +3,12 @@ import type { MemoryUseTrace } from './memory'
 import type { ChatMessage, NormalizedRect } from './annotation'
 
 export type SourceMode = 'document' | 'video'
-export type VideoPlatform = 'youtube'
+export type VideoPlatform = 'youtube' | 'bilibili' | 'local'
 export type VideoKnowledgeStatus = 'unresolved' | 'partially-understood' | 'resolved' | 'dismissed'
 export type CaptureLifecycleState = 'ready' | 'capturing' | 'cancelled' | 'failed' | 'released'
 
 export interface NormalizedYouTubeUrl {
-  platform: VideoPlatform
+  platform: 'youtube'
   videoId: string
   originalUrl: string
   canonicalUrl: string
@@ -19,6 +19,8 @@ export interface NormalizedYouTubeUrl {
 }
 
 export interface VideoRecord {
+  /** Only populated by the main-process file picker; never accepted as an IPC path. */
+  localPath?: string
   conversation?: ChatMessage[]
   id: string
   platform: VideoPlatform

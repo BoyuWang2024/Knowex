@@ -67,6 +67,8 @@ const api: KnowexApi = {
   },
   video: {
     open: (input) => ipcRenderer.invoke(IPC_CHANNELS.videoOpen, input),
+    openLocal: () => ipcRenderer.invoke(IPC_CHANNELS.videoOpenLocal),
+    openRecent: (videoId) => ipcRenderer.invoke(IPC_CHANNELS.videoOpenRecent, videoId),
     list: () => ipcRenderer.invoke(IPC_CHANNELS.videoList),
     updatePosition: (input) => ipcRenderer.invoke(IPC_CHANNELS.videoUpdatePosition, input),
     captureFrame: (input) => ipcRenderer.invoke(IPC_CHANNELS.videoCaptureFrame, input),

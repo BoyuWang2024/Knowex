@@ -1,5 +1,5 @@
 /** Exercises VideoService persistence, canonical Markdown notes, and cleanup around Video Ask evidence. */
-import { access, readFile, readdir, rm } from 'node:fs/promises'
+import { access, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -58,6 +58,30 @@ afterEach(async () => {
 })
 
 describe('VideoService', () => {
+  it('keeps Bilibili parts separate and restores an explicit zero timestamp', async () => {
+    const { service } = makeService()
+    const first = await service.open({ url: 'https://bilibili.com/video/BV1wP4m1x7DQ?p=2&t=5' })
+    await service.updatePosition({ videoId: first.videoId, lastPositionSeconds: 30 })
+    expect((await service.open({ url: 'https://bilibili.com/video/BV1wP4m1x7DQ?p=2' })).lastPositionSeconds).toBe(30)
+    expect((await service.open({ url: 'https://bilibili.com/video/BV1wP4m1x7DQ?p=2&t=0' })).lastPositionSeconds).toBe(0)
+    await service.open({ url: 'https://bilibili.com/video/BV1wP4m1x7DQ?p=1' })
+    expect(await service.list()).toHaveLength(2)
+  })
+  it('persists selected local files without losing conversations on reopen', async () => {
+    const { path, service, repository } = makeService()
+    await repository.ensureWorkspace()
+    const local = join(path, '演示 video.webm'); await writeFile(local, 'fixture')
+    const first = await service.openLocal(local)
+    await service.saveConversation({ videoId: first.videoId, conversation: [{ id: 'turn-1', role: 'user', content: '保留笔记', createdAt: new Date().toISOString() }] })
+    await service.updatePosition({ videoId: first.videoId, lastPositionSeconds: 12 })
+    expect(await service.openRecent(first.videoId)).toMatchObject({ lastPositionSeconds: 12, conversation: [{ content: '保留笔记' }] })
+    expect((await service.openLocal(local)).videoId).toBe(first.videoId)
+    expect(await service.list()).toHaveLength(1)
+    expect(await service.localVideoPath(first.videoId)).toBe(local)
+    await rm(local)
+    await expect(service.openRecent(first.videoId)).rejects.toThrow('Local video is missing')
+    expect((await service.list())[0].conversation).toHaveLength(1)
+  })
   it('opens the same YouTube video by stable identity without duplicating records', async () => {
     const { repository, service } = makeService()
 

@@ -45,6 +45,8 @@ export const IPC_CHANNELS = {
   memoryChanged: 'memory:changed',
   memoryActivityChanged: 'memory:activity-changed',
   videoOpen: 'video:open',
+  videoOpenLocal: 'video:open-local',
+  videoOpenRecent: 'video:open-recent',
   videoList: 'video:list',
   videoUpdatePosition: 'video:update-position',
   videoCaptureFrame: 'video:capture-frame',

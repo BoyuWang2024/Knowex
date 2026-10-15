@@ -1,14 +1,16 @@
-/** Video backend service; owns YouTube records, transcript windows, frame captures, Markdown notes, and Video Ask orchestration. */
-import { randomUUID } from 'node:crypto'
-import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+/** Video orchestration owns records and evidence across online/local players; only
+ * main-process pickers may register local paths. Legacy YouTube identities are stable. */
+import { createHash, randomUUID } from 'node:crypto'
+import { mkdir, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { WebContents } from 'electron'
 import type { SaveVideoConversationInput, AskVideoInput, CaptureVideoFrameInput, CompleteVideoAgentAskInput, ImportTranscriptInput, OpenVideoInput, UpdateVideoKnowledgeInput, UpdateVideoPositionInput, VideoAgentAskInput } from '../../shared/contracts/ipc'
 import type { AskVideoResult, CapturedFrame, TranscriptSegment, VideoKnowledgeItem, VideoRecord } from '../../shared/domain/models'
 import type { MemoryUseTrace } from '../../shared/domain/memory'
 import { clampNormalizedRect, normalizedToPixels } from '../../shared/video/capture-geometry'
 import { formatTimestamp, formatTranscriptWindow, selectTranscriptWindow } from '../../shared/video/transcript'
-import { normalizeYouTubeUrl } from '../../shared/video/youtube-url'
+import { normalizeVideoUrl, videoTimestampUrl } from '../../shared/video/video-source'
+import { LOCAL_VIDEO_TYPES } from './local-video-stream'
 import type { AIService, PreparedAIAsk } from '../ai/ai-service'
 import { WorkspaceRepository } from '../storage/workspace-repository'
 
@@ -32,20 +34,20 @@ export class VideoService {
   ) {}
 
   async open(input: OpenVideoInput): Promise<VideoRecord> {
-    const normalized = normalizeYouTubeUrl(input.url)
-    if (!normalized) throw new Error('Only YouTube watch, embed, shorts, live, and youtu.be links over HTTPS are supported.')
+    const normalized = normalizeVideoUrl(input.url)
+    if (!normalized) throw new Error('请输入完整的 Bilibili 或 YouTube HTTPS 视频链接；本地文件请使用“打开本地视频”。 / Use a full Bilibili or YouTube HTTPS video link, or Open local video.')
     const now = new Date().toISOString()
     const existing = await this.repository.getVideo(normalized.videoId).catch(() => undefined)
     const record: VideoRecord = {
       id: existing?.id ?? `video-${normalized.videoId}`,
-      platform: 'youtube',
+      platform: normalized.platform,
       videoId: normalized.videoId,
-      title: input.title?.trim() || existing?.title || `YouTube ${normalized.videoId}`,
+      title: input.title?.trim() || existing?.title || `${normalized.platform === 'bilibili' ? 'Bilibili' : 'YouTube'} ${normalized.videoId}`,
       sourceUrl: normalized.originalUrl,
       canonicalUrl: normalized.canonicalUrl,
       playlistId: normalized.playlistId,
       playlistIndex: normalized.playlistIndex,
-      lastPositionSeconds: normalized.startTimeSeconds || existing?.lastPositionSeconds || 0,
+      lastPositionSeconds: normalized.hasStartTime ? normalized.startTimeSeconds : existing?.lastPositionSeconds ?? 0,
       roi: existing?.roi,
       conversation: existing?.conversation,
       createdAt: existing?.createdAt ?? now,
@@ -54,6 +56,36 @@ export class VideoService {
     await this.repository.upsertVideo(record)
     await this.syncVideoNote(record.videoId)
     return record
+  }
+
+  /** Called with an OS-picked path, never a renderer-supplied path. Files stay in place. */
+  async openLocal(pickedPath: string): Promise<VideoRecord> {
+    const path = await realpath(pickedPath)
+    if (!LOCAL_VIDEO_TYPES[extname(path).toLowerCase()] || !(await stat(path)).isFile()) throw new Error('请选择 MP4、WebM、OGV、MOV、M4V 或 MKV 视频文件。 / Choose a video file.')
+    const identity = process.platform === 'win32' ? path.toLowerCase() : path
+    const videoId = `local-${createHash('sha256').update(identity).digest('hex').slice(0, 32)}`
+    const existing = await this.repository.getVideo(videoId).catch(() => undefined)
+    const now = new Date().toISOString()
+    const record: VideoRecord = { ...existing, id: existing?.id ?? `video-${videoId}`, platform: 'local', videoId, title: existing?.title ?? basename(path), localPath: path, sourceUrl: `knowex-media://video/${videoId}`, canonicalUrl: `knowex-media://video/${videoId}`, lastPositionSeconds: existing?.lastPositionSeconds ?? 0, createdAt: existing?.createdAt ?? now, openedAt: now }
+    await this.repository.upsertVideo(record)
+    await this.syncVideoNote(videoId)
+    return record
+  }
+
+  async localVideoPath(videoId: string): Promise<string> {
+    const record = await this.repository.getVideo(videoId)
+    if (record.platform !== 'local' || !record.localPath) throw new Error('Local video is not registered.')
+    return record.localPath
+  }
+
+  async openRecent(videoId: string): Promise<VideoRecord> {
+    const record = await this.repository.getVideo(videoId)
+    if (record.platform === 'local') {
+      try { await stat(await this.localVideoPath(videoId)) } catch { throw new Error('本地视频已移动或删除，请重新打开文件。 / Local video is missing. Open the file again.') }
+    }
+    const updated = { ...record, openedAt: new Date().toISOString() }
+    await this.repository.upsertVideo(updated)
+    return updated
   }
 
   async saveConversation(input: SaveVideoConversationInput): Promise<void> {
@@ -305,7 +337,7 @@ function renderVideoKnowledge(video: VideoRecord, items: VideoKnowledgeItem[], a
     const image = item.imageAssetPath ? `\n![Video evidence](${assetHref(item.imageAssetPath)})\n` : ''
     return `## ${formatTimestamp(item.timestampSeconds)}\n\n` +
       `- Record ID: \`${item.id}\`\n` +
-      `- Video: [${video.videoId}](${video.canonicalUrl}&t=${Math.floor(item.timestampSeconds)}s)\n` +
+      `- Video: [${video.videoId}](${videoTimestampUrl(video, item.timestampSeconds)})\n` +
       `- Status: ${item.status}\n` +
       `- Important: ${item.important ? 'yes' : 'no'}\n\n` +
       `### Question\n\n${item.question ?? '(none)'}\n\n` +

@@ -101,6 +101,8 @@ export interface KnowexApi {
   }
   video: {
     open(input: OpenVideoInput): Promise<VideoRecord>
+    openLocal(): Promise<VideoRecord | null>
+    openRecent(videoId: string): Promise<VideoRecord>
     list(): Promise<VideoRecord[]>
     updatePosition(input: UpdateVideoPositionInput): Promise<VideoRecord>
     captureFrame(input: CaptureVideoFrameInput): Promise<CapturedFrame>
