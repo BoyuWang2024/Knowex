@@ -1,8 +1,9 @@
 /** Memory settings pane for the 0.7 settings shell; it saves only through the typed Memory preload API and never exposes raw files or indexes. */
 import { PauseCircle, PlayCircle } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { AIConnectionPublic } from '@shared/domain/models'
-import type { MemorySettings } from '@shared/domain/memory'
+import { requiresMemoryExtractionConnection, type MemorySettings } from '@shared/domain/memory'
+import { mergeMemorySettingsDraft } from './memory-settings-draft'
 import { useI18n } from '../../i18n/I18nProvider'
 import { MEMORY_TEXT } from '../memory/memory-text'
 
@@ -11,14 +12,21 @@ export function MemorySettingsPanel({ settings, connections, onSaved, onError }:
   const text = MEMORY_TEXT[language]
   const [draft, setDraft] = useState(settings)
   const [saving, setSaving] = useState(false)
+  const [saved, setSaved] = useState(false)
+  const previousSettings = useRef(settings)
 
-  useEffect(() => setDraft(settings), [settings])
+  useEffect(() => {
+    const previous = previousSettings.current
+    setDraft(current => mergeMemorySettingsDraft(current, previous, settings))
+    previousSettings.current = settings
+  }, [settings])
 
   const save = async (): Promise<void> => {
     setSaving(true)
     try {
       const saved = await window.knowex.memory.saveSettings(draft)
       setDraft(saved)
+      setSaved(true)
       onSaved(saved)
     } catch (error) {
       onError(error)
@@ -28,11 +36,12 @@ export function MemorySettingsPanel({ settings, connections, onSaved, onError }:
   }
 
   // Extraction can run only when the user has both opted in and selected a configured AI connection.
-  const extractionNeedsProvider = draft.backgroundExtraction.enabled || draft.backgroundExtraction.annotations || draft.backgroundExtraction.savedConversations || draft.backgroundExtraction.zoteroImports
+  const extractionNeedsProvider = requiresMemoryExtractionConnection(draft)
   const configuredConnections = connections.filter((connection) => connection.configured)
+  const providerMissing = !configuredConnections.some(connection => connection.id === draft.extractionConnectionId)
 
   return (
-    <section className="memory-settings-panel" aria-label={text.center}>
+    <section className="memory-settings-panel" aria-label={text.center} onChange={() => setSaved(false)}>
       <div className="settings-card">
         <div className="privacy-note"><p>{text.localMarkdownConsent}</p></div>
         <div className="settings-toggle-list">
@@ -49,12 +58,12 @@ export function MemorySettingsPanel({ settings, connections, onSaved, onError }:
           <label><input type="checkbox" checked={draft.backgroundExtraction.savedConversations} disabled={!draft.enabled} onChange={(event) => setDraft({ ...draft, backgroundExtraction: { ...draft.backgroundExtraction, savedConversations: event.target.checked } })} />{text.conversations}</label>
           <label><input type="checkbox" checked={draft.backgroundExtraction.zoteroImports} disabled={!draft.enabled} onChange={(event) => setDraft({ ...draft, backgroundExtraction: { ...draft.backgroundExtraction, zoteroImports: event.target.checked } })} />{text.zotero}</label>
         </div>
-        <label className="field settings-control"><span>{text.provider}</span><select value={draft.extractionConnectionId ?? ''} disabled={!draft.enabled} onChange={(event) => setDraft({ ...draft, extractionConnectionId: event.target.value || undefined })}><option value="">{text.selectConfiguredProvider}</option>{configuredConnections.map((connection) => <option key={connection.id} value={connection.id}>{connection.name}</option>)}</select></label>
-        {extractionNeedsProvider && !draft.extractionConnectionId && <p className="settings-help error">{text.extractionRequiresProvider}</p>}
-        <button type="button" className="button" disabled={!draft.enabled} onClick={() => setDraft({ ...draft, backgroundExtraction: { ...draft.backgroundExtraction, paused: !draft.backgroundExtraction.paused } })}>{draft.backgroundExtraction.paused ? <PlayCircle size={15} /> : <PauseCircle size={15} />}{draft.backgroundExtraction.paused ? text.resumeExtraction : text.pauseExtraction}</button>
+        <label className="field settings-control"><span>{text.provider}</span><select value={draft.extractionConnectionId ?? ''} disabled={!draft.enabled} onChange={(event) => setDraft({ ...draft, extractionConnectionId: event.target.value || undefined })}><option value="">{text.selectConfiguredProvider}</option>{providerMissing && draft.extractionConnectionId && <option value={draft.extractionConnectionId} disabled>{language === 'en-US' ? 'Saved provider unavailable' : '已保存的服务不可用'}</option>}{configuredConnections.map((connection) => <option key={connection.id} value={connection.id}>{connection.name}</option>)}</select></label>
+        {extractionNeedsProvider && providerMissing && <p className="settings-help error">{text.extractionRequiresProvider}</p>}
+        <button type="button" className="button" disabled={!draft.enabled} onClick={() => { setSaved(false); setDraft({ ...draft, backgroundExtraction: { ...draft.backgroundExtraction, paused: !draft.backgroundExtraction.paused } }) }}>{draft.backgroundExtraction.paused ? <PlayCircle size={15} /> : <PauseCircle size={15} />}{draft.backgroundExtraction.paused ? text.resumeExtraction : text.pauseExtraction}</button>
       </div>
 
-      <div className="dialog-actions"><button type="button" className="button primary" disabled={saving || (extractionNeedsProvider && !draft.extractionConnectionId)} onClick={() => void save()}>{saving ? text.saving : text.saveMemorySettings}</button></div>
+      <div className="dialog-actions">{saved && <span role="status">{text.saved}</span>}<button type="button" className="button primary" disabled={saving || (extractionNeedsProvider && providerMissing)} onClick={() => void save()}>{saving ? text.saving : text.saveMemorySettings}</button></div>
     </section>
   )
 }

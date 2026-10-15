@@ -59,6 +59,7 @@ export function AIConnectionsPanel({ settings, presets, onSettingsChanged, onErr
   const [editing, setEditing] = useState<EditorState>()
   const [deleting, setDeleting] = useState<AIConnectionPublic>()
   const [busy, setBusy] = useState(false)
+  const [detecting, setDetecting] = useState(false)
   const [testResult, setTestResult] = useState<AIConnectionTestPublic>()
   const [localDetections, setLocalDetections] = useState<LocalToolDetectionPublic[]>([])
   const grouped = splitConnections(settings.connections)
@@ -92,10 +93,10 @@ export function AIConnectionsPanel({ settings, presets, onSettingsChanged, onErr
   }
 
   const detectLocalTools = async (): Promise<void> => {
-    setBusy(true)
+    setDetecting(true)
     try { setLocalDetections(await window.knowex.ai.detectLocalTools()) }
     catch (error) { onError(error) }
-    finally { setBusy(false) }
+    finally { setDetecting(false) }
   }
 
   const addLocal = (preset: AIProviderPresetPublic, detection?: LocalToolDetectionPublic): void => {
@@ -169,7 +170,7 @@ export function AIConnectionsPanel({ settings, presets, onSettingsChanged, onErr
       <div className="ai-local-tools">
         <div className="ai-local-tools-heading">
           <strong><Terminal size={14} />{text.localTitle}</strong>
-          <button type="button" className="button" disabled={busy} onClick={() => void detectLocalTools()}><RefreshCcw size={14} />{text.detect}</button>
+          <button type="button" className="button" disabled={detecting} onClick={() => void detectLocalTools()}><RefreshCcw size={14} />{detecting ? (language === 'en-US' ? 'Detecting…' : '检测中…') : text.detect}</button>
         </div>
         <p>{text.security}</p>
         <div className="ai-local-tool-list">

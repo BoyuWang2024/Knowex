@@ -63,6 +63,12 @@ export interface MemorySettings {
   maxTokenBudget: number
 }
 
+/** Provider validation is required only for runnable extraction. Source choices
+ * are retained while disabled/paused so users can always turn extraction off. */
+export function requiresMemoryExtractionConnection(settings: MemorySettings): boolean {
+  return settings.enabled && settings.backgroundExtraction.enabled && !settings.backgroundExtraction.paused
+}
+
 export interface RememberMemoryInput {
   layer: MemoryLayer
   claim: string

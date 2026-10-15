@@ -150,15 +150,13 @@ export function SettingsDialog({ open, initialSection = 'general', settings, pro
             )}
 
             {section === 'appearance' && <SettingsPane title={language === 'en-US' ? 'Appearance' : '外观'} description={language === 'en-US' ? 'Preview, then save. PDF typography stays unchanged.' : '预览后保存，PDF 原页字体与版式保持独立。'}><fieldset className="general-settings-fields" disabled={saving}><AppearanceSettingsPanel value={appearance} onChange={(next) => { setAppearance(next); setReceipt(undefined) }} language={language} updatedAt={appSettings.appearanceUpdatedAt} /></fieldset><PaneActions saved={receipt === 'general'} savedText={text.saved} saving={saving} disabled={Boolean(appearanceColorIssue(appearance))} saveText={t('settings.save')} onSave={() => void saveGeneral()} /></SettingsPane>}
-            {section === 'ai' && (
-              <SettingsPane title={text.ai}>
+            <RetainedSettingsPane active={section === 'ai'} title={text.ai}>
                 <AIConnectionsPanel settings={settings} presets={providerPresets} onSettingsChanged={onAISettingsChanged} onError={onError} />
-              </SettingsPane>
-            )}
+            </RetainedSettingsPane>
 
-            {section === 'exa' && <SettingsPane title={text.exa}><ExaSettingsPanel onError={onError} /></SettingsPane>}
+            <RetainedSettingsPane active={section === 'exa'} title={text.exa}><ExaSettingsPanel onError={onError} /></RetainedSettingsPane>
 
-            {section === 'memory' && <SettingsPane title={text.memory} description={text.memoryDescription}><MemorySettingsPanel settings={memorySettings} connections={settings.connections} onSaved={onMemorySettingsChanged} onError={onError} /></SettingsPane>}
+            <RetainedSettingsPane active={section === 'memory'} title={text.memory} description={text.memoryDescription}><MemorySettingsPanel settings={memorySettings} connections={settings.connections} onSaved={onMemorySettingsChanged} onError={onError} /></RetainedSettingsPane>
 
             {section === 'zotero' && (
               <SettingsPane title={text.zotero} description={text.zoteroDescription}>
@@ -201,6 +199,16 @@ function SettingsNavButton({ active, icon, label, detail, ready, onClick }: { ac
 
 function SettingsPane({ title, description, children }: { title: string; description?: string; children: React.ReactNode }): React.JSX.Element {
   return <section className="settings-pane"><div className="settings-pane-header"><h2>{title}</h2>{description && <p>{description}</p>}</div>{children}</section>
+}
+
+/** Mount on the first visit, then hide inactive panes without losing child
+ * drafts or starting optional discovery before the user visits that category.
+ * Closing the settings dialog unmounts these children and clears secret drafts. */
+function RetainedSettingsPane({ active, ...props }: { active: boolean; title: string; description?: string; children: React.ReactNode }): React.JSX.Element | null {
+  const [visited, setVisited] = useState(false)
+  useEffect(() => { if (active) setVisited(true) }, [active])
+  if (!active && !visited) return null
+  return <div hidden={!active}><SettingsPane {...props} /></div>
 }
 
 function PaneActions({ saved, savedText, saving, disabled, saveText, onSave }: { saved: boolean; savedText: string; saving: boolean; disabled: boolean; saveText: string; onSave(): void }): React.JSX.Element {

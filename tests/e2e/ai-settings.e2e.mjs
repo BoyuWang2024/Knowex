@@ -2,6 +2,72 @@
  * fixture is saved as a path only; no CLI or external provider is invoked. */
 import { test, expect, finishOnboarding } from './fixtures.mjs'
 
+test('Memory can be disabled from settings after its extraction connection is removed', async ({ knowex }) => {
+  const { page } = knowex
+  await finishOnboarding(page)
+  await page.evaluate(async () => {
+    const settings = await window.knowex.memory.getSettings()
+    await window.knowex.memory.saveSettings({ ...settings, enabled: true, extractionConnectionId: 'removed', backgroundExtraction: { ...settings.backgroundExtraction, enabled: true, paused: true, annotations: true } })
+  })
+  await page.getByTitle('设置', { exact: true }).click()
+  await page.locator('.settings-nav-item').filter({ has: page.locator('strong', { hasText: '记忆' }) }).click()
+  const panel = page.locator('.memory-settings-panel')
+  await expect(panel.getByLabel('启用本地 Markdown 记忆', { exact: true })).toBeChecked()
+  await panel.getByLabel('启用本地 Markdown 记忆', { exact: true }).uncheck()
+  await panel.getByRole('button', { name: '保存记忆设置', exact: true }).click()
+  await expect(panel.getByRole('status')).toHaveText('已保存到本机')
+  const saved = await page.evaluate(() => window.knowex.memory.getSettings())
+  expect(saved.enabled).toBe(false)
+  expect(saved.backgroundExtraction.annotations).toBe(true)
+  expect(saved.extractionConnectionId).toBe('removed')
+})
+
+test('local tool discovery does not block cloud connection editing', async ({ knowex }) => {
+  const { app, page } = knowex
+  // Hold only optional discovery. Settings rendering and configuration IPC stay real.
+  await app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler('ai:detect-local-tools')
+    ipcMain.handle('ai:detect-local-tools', () => {
+      globalThis.knowexDiscoveryStarted = true
+      return new Promise(() => {})
+    })
+  })
+  await finishOnboarding(page)
+  await page.getByTitle('设置', { exact: true }).click()
+  await page.locator('.settings-nav-item').filter({ has: page.locator('strong', { hasText: 'AI 连接' }) }).click()
+  await expect.poll(() => app.evaluate(() => globalThis.knowexDiscoveryStarted)).toBe(true)
+  await expect(page.getByRole('button', { name: '添加连接', exact: true })).toBeEnabled({ timeout: 2_000 })
+})
+
+test('AI, Exa and Memory drafts survive category changes without being saved', async ({ knowex }, testInfo) => {
+  const { page } = knowex
+  await finishOnboarding(page)
+  await page.getByTitle('设置', { exact: true }).click()
+  const dialog = page.locator('.settings-dialog')
+  const category = async name => dialog.locator('.settings-nav-item').filter({ has: page.locator('strong', { hasText: name }) }).click()
+  await category('AI 连接')
+  await dialog.getByRole('button', { name: '添加连接', exact: true }).click()
+  await dialog.getByLabel('连接名称', { exact: true }).fill('尚未保存的连接')
+  await dialog.getByLabel('API Key', { exact: true }).fill('synthetic-unsaved-ai-key')
+  await category('Exa 搜索')
+  await dialog.getByLabel('Exa API Key', { exact: true }).fill('synthetic-unsaved-exa-key')
+  await category('记忆')
+  await dialog.locator('.memory-settings-panel input[type=checkbox]').first().check()
+  await category('AI 连接')
+  await expect(dialog.getByLabel('连接名称', { exact: true })).toHaveValue('尚未保存的连接', { timeout: 2_000 })
+  await expect(dialog.getByLabel('API Key', { exact: true })).toHaveValue('synthetic-unsaved-ai-key')
+  await category('Exa 搜索')
+  await expect(dialog.getByLabel('Exa API Key', { exact: true })).toHaveValue('synthetic-unsaved-exa-key')
+  await category('记忆')
+  await expect(dialog.locator('.memory-settings-panel input[type=checkbox]').first()).toBeChecked()
+  expect(await page.evaluate(async () => (await window.knowex.memory.getSettings()).enabled)).toBe(false)
+  expect(await page.evaluate(async () => (await window.knowex.exa.getSettings()).configured)).toBe(false)
+  expect(await page.evaluate(async () => (await window.knowex.ai.getSettings()).connections.some(item => item.name === '尚未保存的连接'))).toBe(false)
+  await page.keyboard.press('Tab')
+  expect(await page.evaluate(() => !!document.activeElement?.closest('[hidden]'))).toBe(false)
+  await page.screenshot({ path: testInfo.outputPath('settings-draft-retained.png') })
+})
+
 test('local CLI settings save and reopen through the strict IPC contract', async ({ knowex }) => {
   const { app, page, errors } = knowex
   const executable = await app.evaluate(() => process.execPath)

@@ -4,6 +4,16 @@ import { DEFAULT_MEMORY_SETTINGS, type MemorySettings } from '../../shared/domai
 import { MemorySettingsService } from './memory-settings-service'
 
 describe('MemorySettingsService', () => {
+  it.each(['disabled', 'extraction-off', 'paused'] as const)('allows %s settings to be saved after the extraction connection disappeared', async mode => {
+    const config = makeConfig({ connections: [] })
+    const settings = extractionSettings('deleted-connection')
+    if (mode === 'disabled') settings.enabled = false
+    if (mode === 'extraction-off') settings.backgroundExtraction.enabled = false
+    if (mode === 'paused') settings.backgroundExtraction.paused = true
+    await expect(new MemorySettingsService(config as never).saveSettings(settings)).resolves.toEqual(settings)
+    expect(config.saveMemorySettings).toHaveBeenCalledWith(settings)
+  })
+
   it('loads disabled defaults and saves explicit settings', async () => {
     const config = {
       getMemorySettings: vi.fn(async () => DEFAULT_MEMORY_SETTINGS),

@@ -37,7 +37,7 @@ test('settings categories remain reachable at the minimum desktop size', async (
   const dialog = page.locator('.settings-dialog')
   for (const category of ['通用', '外观', 'AI 连接', 'Exa 搜索', '记忆', 'Zotero', '帮助']) {
     await dialog.locator('.settings-nav-item').filter({ has: page.locator('strong', { hasText: category }) }).click()
-    await expect(dialog.locator('.settings-pane-header h2')).toHaveText(category)
+    await expect(dialog.locator('.settings-pane-header h2:visible')).toHaveText(category)
     await page.screenshot({ path: testInfo.outputPath(`settings-${category}.png`) })
     const widths = await dialog.evaluate(element => ({ scroll: element.scrollWidth, client: element.clientWidth, right: element.getBoundingClientRect().right, viewport: innerWidth }))
     expect(widths.scroll).toBeLessThanOrEqual(widths.client + 1)
