@@ -70,7 +70,7 @@ export function App(): React.JSX.Element {
   const imageScope = `${session.workspace.path ?? ''}:${session.current?.document.id ?? ''}`
   const transientImages = documentImages[imageScope] ?? []
   const setTransientImages = (update: (images: TransientChatImage[]) => TransientChatImage[]): void => { setDocumentImages(current => ({ ...current, [imageScope]: update(current[imageScope] ?? []) })) }
-  const memory = useMemory()
+  const memory = useMemory(session.workspace.path)
   const video = useVideoSession({ workspacePath: session.workspace.path, flash, showError })
   const zotero = useZoteroIntegration({ webSettings: zoteroWebSettings, loadResult: session.loadResult, flash, autoSync: appSettings.zoteroAutoSync })
   const activeAIConnection = aiSettings.connections.find((connection) => connection.active) ?? aiSettings.connections[0]
@@ -315,7 +315,7 @@ export function App(): React.JSX.Element {
       </div>}
       <ZoteroSyncDialog attachment={zotero.pendingAttachment} webConfigured={zotero.webConfigured} loading={zotero.loading} initialOptions={zotero.pendingOptions} preferenceScope={zotero.preferenceScope} onCancel={() => zotero.setPendingAttachment(undefined)} onConfigure={() => openSettings('zotero')} onConfirm={(options) => { setContentMode('documents'); void zotero.open(options) }} />
       <SettingsDialog open={settingsOpen} initialSection={settingsSection} settings={aiSettings} providerPresets={providerPresets} memorySettings={memory.settings} zoteroSettings={zoteroWebSettings} appSettings={appSettings} onClose={() => setSettingsOpen(false)} onAISettingsChanged={(next) => { setAISettings(next); flash('success', t('notice.settingsSaved')) }} onMemorySettingsChanged={() => { void memory.refresh(); flash('success', t('notice.settingsSaved')) }} onShowGettingStarted={() => { setSettingsOpen(false); setOnboardingOpen(true) }} onError={showError} onSaveApp={async (input) => { try { setAppSettings(await window.knowex.preferences.save(input)) } catch (error) { showError(error); throw error } }} onSaveZotero={async (input) => { try { setZoteroWebSettings(await window.knowex.zotero.saveSettings(input)) } catch (error) { showError(error); throw error } }} />
-      <MemoryCenterDialog key={session.workspace.path ?? 'none'} open={memoryOpen} memory={memory} documentId={session.current?.document.id} onClose={() => setMemoryOpen(false)} onOpenSource={async source => { await session.openSource(source); setContentMode('documents'); setMemoryOpen(false) }} />
+      <MemoryCenterDialog onRefresh={memory.refresh} key={session.workspace.path ?? 'none'} open={memoryOpen} memory={memory} documentId={session.current?.document.id} onClose={() => setMemoryOpen(false)} onOpenSource={async source => { await session.openSource(source); setContentMode('documents'); setMemoryOpen(false) }} />
       <ExaResearchDialog open={exaOpen} initialContext={exaInitialContext} initialInstruction={exaInitialInstruction} documentTitle={session.current?.document.title} onClose={() => setExaOpen(false)} onConfigure={() => { setExaOpen(false); openSettings('exa') }} />
       <StoragePathsDialog open={storagePathsOpen} documentId={session.current?.document.id} onClose={() => setStoragePathsOpen(false)} onError={showError} />
       <TrashDialog open={trashDialogOpen} documents={session.documents} onClose={() => setTrashDialogOpen(false)} onChanged={async (documentId) => { if (session.current?.document.id === documentId) await session.refreshRegions() }} onError={showError} />

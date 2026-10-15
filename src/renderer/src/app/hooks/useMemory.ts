@@ -1,10 +1,11 @@
 /** Renderer Memory state hook; reads only typed Memory IPC summaries and never exposes files, DB internals, or credentials. */
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { MemoryActivityItem, MemoryJobState, MemoryRendererState } from '@shared/domain/memory'
+import { readMemoryState } from './memory-state-reader'
 
 const EMPTY_SUMMARY: Partial<Record<MemoryJobState, number>> = {}
 
-export function useMemory(): MemoryRendererState & {
+export function useMemory(workspacePath: string | null): MemoryRendererState & {
   refresh(): Promise<void>
   saveSettings: typeof window.knowex.memory.saveSettings
   listFacts: typeof window.knowex.memory.listFacts
@@ -22,24 +23,17 @@ export function useMemory(): MemoryRendererState & {
     activitySummary: EMPTY_SUMMARY,
     loading: true
   })
+  const latestState = useRef(state)
+  const refreshSequence = useRef(0)
 
   const refresh = useCallback(async () => {
-    setState((current) => ({ ...current, loading: true, unavailableReason: undefined }))
-    try {
-      const [settings, status, activitySummary] = await Promise.all([
-        window.knowex.memory.getSettings(),
-        window.knowex.memory.getStatus(),
-        window.knowex.memory.activitySummary()
-      ])
-      setState({ settings, status, activitySummary, loading: false })
-    } catch (error) {
-      setState((current) => ({
-        ...current,
-        status: { status: 'unavailable', enabled: false, degradedReason: error instanceof Error ? error.message : 'Memory unavailable' },
-        loading: false,
-        unavailableReason: error instanceof Error ? error.message : 'Memory unavailable'
-      }))
-    }
+    const sequence = ++refreshSequence.current
+    setState(current => ({ ...current, loading: true }))
+    const next = await readMemoryState(window.knowex.memory, latestState.current)
+    // A later refresh (including a workspace change) owns the visible receipt.
+    if (sequence !== refreshSequence.current) return
+    latestState.current = next
+    setState(next)
   }, [])
 
   useEffect(() => {
@@ -52,10 +46,11 @@ export function useMemory(): MemoryRendererState & {
     const unsubscribeActivity = window.knowex.memory.onActivityChanged?.(() => { void guardedRefresh() }) ?? (() => undefined)
     return () => {
       disposed = true
+      refreshSequence.current++
       unsubscribeChanged()
       unsubscribeActivity()
     }
-  }, [refresh])
+  }, [refresh, workspacePath])
 
   return {
     ...state,

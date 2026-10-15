@@ -17,13 +17,16 @@ import type { MemorySourceLocator } from '@shared/domain/memory'
 
 type Tab = 'overview' | 'search' | 'entities' | 'synthesize' | 'backfill' | 'activity' | 'diagnostics'
 
-export function MemoryCenterDialog({ open, memory, documentId, onClose, onOpenSource }: { open: boolean; memory: MemoryRendererState; documentId?: string; onClose(): void; onOpenSource(source: MemorySourceLocator): Promise<void> }): React.JSX.Element | null {
+export function MemoryCenterDialog({ open, memory, documentId, onClose, onOpenSource, onRefresh }: { open: boolean; memory: MemoryRendererState; documentId?: string; onClose(): void; onOpenSource(source: MemorySourceLocator): Promise<void>; onRefresh(): Promise<void> }): React.JSX.Element | null {
   const { language } = useI18n()
   const text = MEMORY_TEXT[language]
   const [tab, setTab] = useState<Tab>('overview')
   const [refreshKey, setRefreshKey] = useState(0)
   const bodyRef = useRef<HTMLDivElement>(null)
   useEffect(() => { if (bodyRef.current) bodyRef.current.scrollTop = 0 }, [tab])
+  // Opening the center and its shared refresh action include the overview;
+  // remount-free pane refreshes preserve focus and any unsaved form inputs.
+  useEffect(() => { if (open) void onRefresh() }, [open, onRefresh])
   const dialogRef = useModalFocus(open, onClose)
   if (!open) return null
   const tabs: Array<[Tab, string]> = [['overview', text.overview], ['search', text.search], ['entities', text.entities], ['synthesize', text.synthesize], ['backfill', text.backfill], ['activity', text.activity], ['diagnostics', text.diagnostics]]
@@ -45,10 +48,10 @@ export function MemoryCenterDialog({ open, memory, documentId, onClose, onOpenSo
         {tab === 'entities' && <MemoryEntityPanel refreshKey={refreshKey} />}
         {tab === 'synthesize' && <MemorySynthesisPanel documentId={documentId} />}
         {tab === 'backfill' && <MemoryBackfillDialog refreshKey={refreshKey} />}
-        {tab === 'activity' && <MemoryActivityPanel />}
+        {tab === 'activity' && <MemoryActivityPanel refreshKey={refreshKey} />}
         {tab === 'diagnostics' && <MemoryDiagnostics refreshKey={refreshKey} />}
         </div>
-        <div className="dialog-actions"><button type="button" className="button" onClick={() => setRefreshKey((value) => value + 1)}><Search size={15} />{text.refresh}</button><button type="button" className="button primary" onClick={() => setTab('synthesize')}><Sparkles size={15} />{text.synthesize}</button></div>
+        <div className="dialog-actions"><button type="button" className="button" onClick={() => { void onRefresh(); setRefreshKey(value => value + 1) }}><Search size={15} />{text.refresh}</button><button type="button" className="button primary" onClick={() => setTab('synthesize')}><Sparkles size={15} />{text.synthesize}</button></div>
       </section>
     </div>
     </MemorySourceNavigationContext.Provider>
