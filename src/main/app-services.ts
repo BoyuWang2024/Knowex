@@ -165,7 +165,7 @@ export function createAppServices(config: ConfigStore): AppServices {
   })
   const currentWorkspaceSourceId = async (): Promise<string> => (await repository.getWorkspaceIdentity()).workspaceId
   const memoryBackfill = new MemoryBackfillService(repository, memorySettings, memoryJobStore, memoryJobRunner, currentWorkspaceSourceId)
-  const memorySynthesis = new MemorySynthesisService(memoryRecall)
+  const memorySynthesis = new MemorySynthesisService(memory)
   const memorySignals = new MemorySignalService({
     sink: {
       publish: async (signal) => {
@@ -180,7 +180,7 @@ export function createAppServices(config: ConfigStore): AppServices {
   const regions = new RegionService(repository, assets, notes, memorySignals)
   const localTools = new LocalToolDetectionService(processRunner)
   const exa = new ExaService(new ExaSettingsStore(), new ExaClient())
-  const ai = new AIService(aiConnections, credentials, new PromptBuilder(repository, assets), registry, new MemoryContextAssembler(memorySettings, memoryRecall))
+  const ai = new AIService(aiConnections, credentials, new PromptBuilder(repository, assets), registry, new MemoryContextAssembler(memorySettings, memory))
   const agentSessions = new AgentSessionManager(ai, localAgentRuntime)
   const appVersion = (app as { getVersion?: () => string }).getVersion?.() ?? 'unknown'
   const memoryDiagnostics = new MemoryDiagnosticsService(memory, memorySettings, memoryActivity, appVersion)

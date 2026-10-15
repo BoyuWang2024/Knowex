@@ -1,6 +1,8 @@
 /** Memory workflows use real IPC, Markdown and PGlite. Synthetic facts live in
  * this test's isolated workspace; no live provider or personal records are used. */
 import { test, expect, choosePath, finishOnboarding } from './fixtures.mjs'
+import { mkdir } from 'node:fs/promises'
+import { join } from 'node:path'
 
 async function prepareMemory({ app, page, workspace }) {
   await finishOnboarding(page)
@@ -16,6 +18,33 @@ async function prepareMemory({ app, page, workspace }) {
     ])
   })
 }
+
+test('switching workspaces keeps profile Memory and isolates project facts and stale IDs', async ({ knowex }, testInfo) => {
+  const { page, app, root, workspace } = knowex
+  const first = await prepareMemory(knowex)
+  await page.evaluate(() => window.knowex.memory.remember({ layer: 'profile', claim: '跨项目保留的个人偏好。', kind: 'preference' }))
+  await page.getByRole('button', { name: '记忆', exact: true }).click()
+  await page.getByRole('tab', { name: '搜索', exact: true }).click()
+  await expect(page.locator('.memory-fact-card')).toHaveCount(2)
+  await page.keyboard.press('Escape')
+  const secondWorkspace = join(root, 'second-workspace'); await mkdir(secondWorkspace); await choosePath(app, secondWorkspace)
+  await page.locator('.workspace-pill').click()
+  await expect(page.locator('.workspace-pill')).toContainText('second-workspace')
+  const second = await page.evaluate(() => window.knowex.memory.remember({ layer: 'workspace', claim: '第二项目独立的实验结论。', kind: 'fact' }))
+  await page.getByRole('button', { name: '记忆', exact: true }).click()
+  await expect(page.locator('.memory-fact-card')).toHaveCount(2)
+  await expect(page.locator('.memory-fact-card').filter({ hasText: '第二项目独立' })).toBeVisible()
+  await expect(page.locator('.memory-fact-card').filter({ hasText: '个人偏好' })).toBeVisible()
+  await expect(page.locator('.memory-fact-card').filter({ hasText: '石墨烯测试' })).toHaveCount(0)
+  expect(await page.evaluate(id => window.knowex.memory.getFact({ factId: id }), first.factId)).toBeUndefined()
+  await page.screenshot({ path: testInfo.outputPath('memory-workspace-isolation.png') })
+  await page.keyboard.press('Escape'); await choosePath(app, workspace); await page.locator('.workspace-pill').click()
+  await page.getByRole('button', { name: '记忆', exact: true }).click()
+  await expect(page.locator('.memory-fact-card').filter({ hasText: '石墨烯测试' })).toBeVisible()
+  await expect(page.locator('.memory-fact-card').filter({ hasText: '第二项目独立' })).toHaveCount(0)
+  expect(await page.evaluate(id => window.knowex.memory.getFact({ factId: id }), second.factId)).toBeUndefined()
+  expect(knowex.errors).toEqual([])
+})
 
 test('saved Memory can be recalled, corrected and forgotten from the real interface', async ({ knowex }, testInfo) => {
   const { page, errors } = knowex

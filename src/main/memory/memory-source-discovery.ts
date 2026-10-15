@@ -18,11 +18,32 @@ export interface MemorySourceDiscoveryOptions {
 }
 
 export class MemorySourceDiscoveryService {
+  private generation = 0
+  private latest?: Promise<number>
   constructor(private readonly options: MemorySourceDiscoveryOptions) {}
 
   async discover(): Promise<number> {
+    let pending = this.discoverCurrent(++this.generation)
+    this.latest = pending
+    let registered = await pending
+    // A superseded caller must wait for the newer scope instead of reading the
+    // previous workspace while that discovery is still resolving its identity.
+    while (this.latest !== pending) {
+      pending = this.latest!
+      registered = await pending
+    }
+    return registered
+  }
+
+  private async discoverCurrent(generation: number): Promise<number> {
     let registered = 0
     const brainId = typeof this.options.brainId === 'string' ? this.options.brainId : await this.options.brainId()
+    const identity = await this.options.repository.getWorkspaceIdentity().catch(() => undefined)
+    if (generation !== this.generation) return 0
+    this.options.registry.setActiveScopes([
+      { sourceId: brainId, root: this.options.profileRoot },
+      ...identity ? [{ sourceId: identity.workspaceId, root: identity.workspacePath }] : []
+    ])
     registered += await this.registerIfPresent({
       sourceId: brainId,
       root: this.options.profileRoot,
@@ -30,14 +51,16 @@ export class MemorySourceDiscoveryService {
       kind: 'profile'
     })
     try {
-      const identity = await this.options.repository.getWorkspaceIdentity()
+      if (!identity) return registered
       registered += await this.registerIfPresent({
         sourceId: identity.workspaceId,
         root: identity.workspacePath,
         filePath: join(identity.workspacePath, 'memory', 'workspace.md'),
         kind: 'workspace'
       })
-      for (const document of await this.options.repository.listDocuments?.() ?? []) {
+      const documents = await this.options.repository.listDocuments?.() ?? []
+      if (generation !== this.generation) return registered
+      for (const document of documents) {
         registered += await this.registerIfPresent({
           sourceId: identity.workspaceId,
           root: identity.workspacePath,

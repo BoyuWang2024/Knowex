@@ -25,6 +25,14 @@ function fact(id: string, claim: string, sourceId = 'ws_123e4567-e89b-12d3-a456-
 describe('MemoryRecallService', () => {
   const scope = { profileSourceId: 'brain_123e4567-e89b-12d3-a456-426614174000', currentWorkspaceId: 'ws_123e4567-e89b-12d3-a456-426614174000' }
 
+  it('does not allow source filters to expand the current workspace boundary', async () => {
+    const foreign = fact('mem_123e4567-e89b-12d3-a456-426614174099', 'Foreign memory.', 'ws_123e4567-e89b-12d3-a456-426614174099')
+    const searchFacts = vi.fn(async () => [{ fact: foreign, filePath: 'foreign.md', fileSha256: 'a'.repeat(64), terms: ['memory'], score: 1 }])
+    const service = new MemoryRecallService({ index: { searchFacts } as never, scope, isFresh: async () => true, markdownFallback: async () => [foreign] })
+    expect((await service.recall({ query: 'memory', sourceIds: [foreign.sourceId] })).items).toEqual([])
+    expect(searchFacts).not.toHaveBeenCalled()
+  })
+
   it('keeps citation identity when an oversized higher-ranked fact is skipped', async () => {
     const oversized = fact('mem_123e4567-e89b-12d3-a456-426614174001', 'memory '.repeat(400))
     const compact = fact('mem_123e4567-e89b-12d3-a456-426614174002', 'Memory uses local Markdown.')

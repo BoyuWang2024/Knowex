@@ -3,7 +3,7 @@ import type { MemoryRecallService } from './memory-recall-service'
 import type { MemorySynthesizeInput, MemorySynthesizeResult, MemoryTraceItem } from '../../shared/domain/memory'
 
 export class MemorySynthesisService {
-  constructor(private readonly recall: MemoryRecallService) {}
+  constructor(private readonly recall: Pick<MemoryRecallService, 'recall'>) {}
 
   async synthesize(input: MemorySynthesizeInput): Promise<MemorySynthesizeResult> {
     const recalled = await this.recall.recall({

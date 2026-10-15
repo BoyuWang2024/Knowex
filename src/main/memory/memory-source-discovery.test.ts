@@ -25,6 +25,23 @@ function document(id: string): DocumentRecord {
 }
 
 describe('MemorySourceDiscoveryService', () => {
+  it('holds superseded readers until the newest workspace scope is ready', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'knowex-memory-discovery-race-')); roots.push(root)
+    const registry = new MemorySourceRegistry()
+    await registry.register({ sourceId: 'old', root, filePath: join(root, 'old.md'), kind: 'workspace' })
+    const releases: Array<(identity: { workspaceId: string; workspacePath: string }) => void> = []
+    const service = new MemorySourceDiscoveryService({ registry, profileRoot: root, brainId: 'brain', repository: { getWorkspaceIdentity: () => new Promise(resolve => { releases.push(resolve) }) } })
+    let observed: string[] | undefined
+    const first = service.discover().then(() => { observed = registry.list().map(source => source.sourceId) })
+    const latest = service.discover()
+    releases[0]({ workspaceId: 'new', workspacePath: root })
+    await new Promise(resolve => setImmediate(resolve))
+    expect(observed).toBeUndefined()
+    releases[1]({ workspaceId: 'new', workspacePath: root })
+    await Promise.all([first, latest])
+    expect(observed).not.toContain('old')
+  })
+
   it('registers only profile, workspace, and known document note files that already exist', async () => {
     const root = await mkdtemp(join(tmpdir(), 'knowex-memory-discovery-'))
     roots.push(root)

@@ -26,10 +26,8 @@ export class MemoryProtocolService {
   }
 
   async remember(input: RememberMemoryInput): Promise<MemoryMutationResult> {
-    const duplicate = (await this.store.scan()).find((fact) =>
-      fact.state === 'active' && fact.layer === input.layer && fact.claim.trim() === input.claim.trim()
-    )
-    if (duplicate) return { fact: duplicate, factId: duplicate.id, status: 'committed' }
+    if (!(await this.settings.getSettings()).enabled) throw new Error('Memory is disabled. Enable Memory before saving new facts.')
+    await this.beforeRead?.()
     return await this.store.remember(input)
   }
 
@@ -39,18 +37,22 @@ export class MemoryProtocolService {
   }
 
   async correct(input: CorrectMemoryInput): Promise<MemoryMutationResult> {
+    await this.beforeRead?.()
     return await this.store.correct(input)
   }
 
   async updateNotability(input: UpdateMemoryNotabilityInput): Promise<MemoryMutationResult> {
+    await this.beforeRead?.()
     return await this.store.updateNotability(input)
   }
 
   async forget(input: ForgetMemoryInput): Promise<MemoryMutationResult> {
+    await this.beforeRead?.()
     return await this.store.forget(input)
   }
 
   async purge(input: PurgeMemoryInput): Promise<MemoryMutationResult> {
+    await this.beforeRead?.()
     return await this.store.purge(input)
   }
 

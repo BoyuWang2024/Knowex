@@ -17,7 +17,7 @@ export interface MemoryContextAssemblyResult {
 export class MemoryContextAssembler {
   constructor(
     private readonly settings: MemorySettingsService,
-    private readonly recall: MemoryRecallService
+    private readonly recall: Pick<MemoryRecallService, 'recall'>
   ) {}
 
   async assemble(input: MemoryContextAssemblyInput): Promise<MemoryContextAssemblyResult> {

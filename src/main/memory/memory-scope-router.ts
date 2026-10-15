@@ -66,6 +66,8 @@ export class MemoryScopeRouter {
       region = await this.options.repository.getRegion(input.regionId)
       if (region.asset.anchor.documentId !== document.id) throw new Error('Region does not belong to the selected document.')
     }
+    const current = await this.options.repository.getWorkspaceIdentity()
+    if (current.workspaceId !== identity.workspaceId || current.workspacePath !== identity.workspacePath) throw new Error('Workspace changed while resolving Memory evidence. Retry in the current workspace.')
     return {
       layer: 'research',
       root: identity.workspacePath,

@@ -26,7 +26,8 @@ export class MemoryRecallService {
   async recall(input: MemoryRecallInput): Promise<MemoryRecallResult> {
     const terms = buildLexicalTerms(input.query)
     const scope = await this.scope()
-    const sourceIds = input.sourceIds ?? [scope.profileSourceId, scope.currentWorkspaceId].filter(Boolean) as string[]
+    const allowedSourceIds = [scope.profileSourceId, scope.currentWorkspaceId].filter((id): id is string => Boolean(id))
+    const sourceIds = input.sourceIds ? input.sourceIds.filter(id => allowedSourceIds.includes(id)) : allowedSourceIds
     const limit = Math.min(input.limit ?? 100, 100)
     if (!terms.length || !sourceIds.length) return packRecallResult([], input, 'keyword')
     try {

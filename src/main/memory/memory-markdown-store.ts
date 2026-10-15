@@ -32,7 +32,7 @@ export class MemoryMarkdownStore {
 
   async remember(input: RememberMemoryInput): Promise<MemoryMutationResult> {
     const route = await this.options.router.resolve(input)
-    const fact: MemoryFact = {
+    let fact: MemoryFact = {
       id: this.idFactory(),
       layer: route.layer,
       sourceId: route.sourceId,
@@ -58,7 +58,16 @@ export class MemoryMarkdownStore {
       createdAt: this.now(),
       context: input.context
     }
-    const projectionReady = await this.writeFacts(route.root, route.filePath, (facts) => [...facts, fact])
+    // Dedup under the canonical file lock, after resolving the current source.
+    // Equal claims from another paper, workspace or evidence region stay distinct.
+    const projectionReady = await this.writeFacts(route.root, route.filePath, (facts) => {
+      const duplicate = facts.find(existing => existing.state === 'active'
+        && existing.sourceId === fact.sourceId && existing.layer === fact.layer
+        && existing.documentId === fact.documentId && existing.provenance.regionId === fact.provenance.regionId
+        && existing.kind === fact.kind && existing.slotKey === fact.slotKey && existing.claim.trim() === fact.claim)
+      if (duplicate) { fact = duplicate; return facts }
+      return [...facts, fact]
+    })
     this.track(fact.id, route.root, route.filePath)
     return await this.indexFact(fact, projectionReady)
   }
@@ -169,7 +178,9 @@ export class MemoryMarkdownStore {
 
   private async findFact(factId: string): Promise<{ fact: MemoryFact; root: string; filePath: string } | undefined> {
     const known = this.factPaths.get(factId)
-    const candidates = known ? [[known.filePath, known.root] as const] : this.scanCandidates()
+    const allowed = this.scanCandidates()
+    const candidates = known && allowed.some(([filePath, root]) => filePath === known.filePath && root === known.root)
+      ? [[known.filePath, known.root] as const] : allowed
     for (const [filePath, root] of candidates) {
       const parsed = parseFactsFence(await readTextIfExists(filePath))
       const fact = parsed.facts.find((item) => item.id === factId)
@@ -197,11 +208,8 @@ export class MemoryMarkdownStore {
   }
 
   private scanCandidates(): Array<readonly [string, string]> {
-    const byPath = new Map<string, string>(this.knownPaths)
-    for (const source of this.options.sourceRegistry?.list() ?? []) {
-      if (!source.trashed) byPath.set(source.filePath, source.root)
-    }
-    return [...byPath.entries()]
+    if (!this.options.sourceRegistry) return [...this.knownPaths.entries()]
+    return this.options.sourceRegistry.list().filter(source => !source.trashed).map(source => [source.filePath, source.root] as const)
   }
 
   private editorFor(root: string): AtomicMarkdownEditor {
