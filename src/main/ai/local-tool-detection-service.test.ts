@@ -1,11 +1,34 @@
+/** CLI detection tests own their executable fixtures and install roots. Host
+ * PATH/profile discovery must not affect unit results or scan a developer's
+ * real tool installation when several suites share a worker pool. */
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LocalToolDetectionService } from './local-tool-detection-service'
 import type { SecureProcessRunnerLike } from './secure-process-runner'
 
 const tempDirs: string[] = []
+const virtualExecutables = vi.hoisted(() => new Set<string>())
+
+// This suite never launches a binary. The npm resolution case needs executable
+// metadata only; creating a fake claude.exe in a package installation layout
+// causes the Windows test process to exit during writeFile on this host.
+// Other path-validation cases still use real temporary files.
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs/promises')>()
+  return {
+    ...actual,
+    stat: async (path: string) => virtualExecutables.has(String(path)) ? { isFile: () => true } : await actual.stat(path)
+  }
+})
+
+beforeEach(async () => {
+  const root = await mkdtemp(join(tmpdir(), 'knowex-detection-profile-'))
+  tempDirs.push(root)
+  for (const variable of ['APPDATA', 'LOCALAPPDATA', 'USERPROFILE']) vi.stubEnv(variable, root)
+  vi.stubEnv('PATH', '')
+})
 
 async function touchExecutable(name: string): Promise<{ dir: string; file: string }> {
   const dir = await mkdtemp(join(tmpdir(), 'knowex detect '))
@@ -23,7 +46,7 @@ async function createNpmClaudeInstall(root: string): Promise<{ shim: string; exe
   const shim = join(npmRoot, 'claude.cmd')
   const exe = join(binRoot, 'claude.exe')
   await writeFile(shim, '@echo off', 'utf8')
-  await writeFile(exe, '', 'utf8')
+  virtualExecutables.add(exe)
   await writeFile(join(packageRoot, 'package.json'), JSON.stringify({ name: '@anthropic-ai/claude-code', bin: { claude: 'bin/claude.exe' } }), 'utf8')
   return { shim, exe }
 }
@@ -38,8 +61,12 @@ function claudeRunner() {
 }
 
 afterEach(async () => {
-  await Promise.all(tempDirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })))
-  vi.unstubAllEnvs()
+  try {
+    await Promise.all(tempDirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })))
+  } finally {
+    virtualExecutables.clear()
+    vi.unstubAllEnvs()
+  }
 })
 
 describe('LocalToolDetectionService', () => {
@@ -167,7 +194,8 @@ describe('LocalToolDetectionService', () => {
     }) } satisfies SecureProcessRunnerLike
     const service = new LocalToolDetectionService(runner)
 
-    await expect(service.detect('claude-code')).resolves.toMatchObject({ installed: true, status: 'npm-native-binary-available', executablePath: install.exe })
+    const result = await service.detect('claude-code')
+    expect(result).toMatchObject({ installed: true, status: 'npm-native-binary-available', executablePath: install.exe })
     expect(runner.run).not.toHaveBeenCalledWith(expect.objectContaining({ executablePath: install.shim }))
   })
 
