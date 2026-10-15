@@ -47,7 +47,17 @@ import type { SaveZoteroSettingsInput } from './schemas/zotero'
 import type { SaveAppSettingsInput } from './schemas/settings'
 import type { SaveVideoConversationInput, AskVideoInput, CaptureVideoFrameInput, CompleteVideoAgentAskInput, ImportTranscriptInput, OpenVideoInput, UpdateVideoKnowledgeInput, UpdateVideoPositionInput, VideoAgentAskInput } from './schemas/video'
 
+import type { LocalFolder, LocalFolderListing } from '../domain/document'
+import type { LocalFolderLocationInput } from './schemas/library-folders'
+
 export interface KnowexApi {
+  folders: {
+    list(): Promise<LocalFolder[]>
+    add(): Promise<LocalFolder[]>
+    remove(folderId: string): Promise<LocalFolder[]>
+    browse(input: LocalFolderLocationInput): Promise<LocalFolderListing>
+    open(input: LocalFolderLocationInput): Promise<OpenDocumentResult>
+  }
   workspace: {
     get(): Promise<WorkspaceStatus>
     choose(): Promise<WorkspaceStatus>

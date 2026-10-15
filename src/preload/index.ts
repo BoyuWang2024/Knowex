@@ -5,6 +5,13 @@ import { IPC_CHANNELS } from '../shared/contracts/channels'
 import { agentIPCEventSchema } from '../shared/contracts/schemas/agent'
 
 const api: KnowexApi = {
+  folders: {
+    list: () => ipcRenderer.invoke(IPC_CHANNELS.foldersList),
+    add: () => ipcRenderer.invoke(IPC_CHANNELS.foldersAdd),
+    remove: folderId => ipcRenderer.invoke(IPC_CHANNELS.foldersRemove, folderId),
+    browse: input => ipcRenderer.invoke(IPC_CHANNELS.foldersBrowse, input),
+    open: input => ipcRenderer.invoke(IPC_CHANNELS.foldersOpen, input)
+  },
   workspace: {
     get: () => ipcRenderer.invoke(IPC_CHANNELS.workspaceGet),
     choose: () => ipcRenderer.invoke(IPC_CHANNELS.workspaceChoose),

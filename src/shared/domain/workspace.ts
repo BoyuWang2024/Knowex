@@ -18,6 +18,7 @@ export interface WorkspaceIndex {
   version: 2
   workspaceId: string
   documents: DocumentRecord[]
+  localFolders?: import('./document').LocalFolder[]
   regions: RegionRecord[]
   trash: TrashedRegionRecord[]
   videos: VideoRecord[]

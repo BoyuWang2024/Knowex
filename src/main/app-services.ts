@@ -19,6 +19,7 @@ import { SecureProcessRunner } from './ai/secure-process-runner'
 import { LocalAssetStore } from './assets/local-asset-store'
 import { RegionService } from './assets/region-service'
 import { DocumentService } from './document/document-service'
+import { LocalFoldersService } from './document/local-folders-service'
 import { PresentationConverter } from './document/presentation-converter'
 import { ExaClient } from './exa/exa-client'
 import { ExaService } from './exa/exa-service'
@@ -59,6 +60,7 @@ export interface AppServices {
   config: ConfigStore
   repository: WorkspaceRepository
   documents: DocumentService
+  folders: LocalFoldersService
   assets: LocalAssetStore
   regions: RegionService
   credentials: CredentialStore
@@ -188,6 +190,7 @@ export function createAppServices(config: ConfigStore): AppServices {
     config,
     repository,
     documents,
+    folders: new LocalFoldersService(repository, documents, config),
     assets,
     regions,
     credentials,

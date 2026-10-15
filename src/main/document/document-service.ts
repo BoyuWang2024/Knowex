@@ -1,6 +1,7 @@
+/** Opens selected sources into stable records, binding every result to its workspace. */
 import { dialog } from 'electron'
 import { createHash } from 'node:crypto'
-import { copyFile, readFile } from 'node:fs/promises'
+import { readFile } from 'node:fs/promises'
 import { basename, extname, join, resolve } from 'node:path'
 import type { DocumentKind, DocumentRecord, OpenDocumentResult } from '../../shared/domain/models'
 import { WorkspaceRepository } from '../storage/workspace-repository'
@@ -29,8 +30,9 @@ export class DocumentService {
     return this.openLocal(selection.filePaths[0])
   }
 
-  async openLocal(sourcePath: string): Promise<OpenDocumentResult> {
+  async openLocal(sourcePath: string, expectedWorkspacePath?: string): Promise<OpenDocumentResult> {
     const workspacePath = await this.repository.ensureWorkspace()
+    if (expectedWorkspacePath && workspacePath !== expectedWorkspacePath) throw new Error('Workspace changed while opening the document. Retry in the current workspace.')
     const extension = extname(sourcePath).toLowerCase().slice(1)
     if (!['pdf', 'ppt', 'pptx'].includes(extension)) throw new Error('Knowex supports PDF, PPT, and PPTX files.')
 
@@ -48,16 +50,19 @@ export class DocumentService {
       sourceName: basename(sourcePath),
       openedAt: new Date().toISOString()
     }
-    await this.repository.upsertDocument(document)
-    return this.result(document, await readFile(readablePath))
+    const bytes = await readFile(readablePath)
+    await this.repository.upsertDocument(document, workspacePath)
+    return this.result(document, bytes, workspacePath)
   }
 
   async openRecent(documentId: string): Promise<OpenDocumentResult> {
-    const document = await this.repository.getDocument(documentId)
+    const workspacePath = await this.repository.ensureWorkspace()
+    const document = await this.repository.getDocument(documentId, workspacePath)
     if (!document.sourcePath) throw new Error('The local copy for this document is unavailable. Open it from its source again.')
     const reopened = { ...document, openedAt: new Date().toISOString() }
-    await this.repository.upsertDocument(reopened)
-    return this.result(reopened, await readFile(document.sourcePath))
+    const bytes = await readFile(document.sourcePath)
+    await this.repository.upsertDocument(reopened, workspacePath)
+    return this.result(reopened, bytes, workspacePath)
   }
 
   async importBytes(options: {
@@ -71,7 +76,7 @@ export class DocumentService {
   }): Promise<OpenDocumentResult> {
     const workspacePath = await this.repository.ensureWorkspace()
     const id = stableDocumentId(options.identity)
-    const existing = await this.repository.getDocument(id).catch(() => undefined)
+    const existing = await this.repository.getDocument(id, workspacePath).catch(() => undefined)
     const storedPath = join(workspacePath, '.knowex', 'imports', `${id}.pdf`)
     const temporaryPath = `${storedPath}.tmp`
     await copyFileToBuffer(options.bytes, temporaryPath, storedPath)
@@ -88,15 +93,16 @@ export class DocumentService {
       collectionPath: options.collectionPath ?? existing?.collectionPath,
       openedAt: new Date().toISOString()
     }
-    await this.repository.upsertDocument(document)
-    return this.result(document, options.bytes)
+    await this.repository.upsertDocument(document, workspacePath)
+    return this.result(document, options.bytes, workspacePath)
   }
 
-  private async result(document: DocumentRecord, bytes: Uint8Array): Promise<OpenDocumentResult> {
+  private async result(document: DocumentRecord, bytes: Uint8Array, workspacePath: string): Promise<OpenDocumentResult> {
     return {
+      workspacePath,
       document,
       bytes: new Uint8Array(bytes),
-      regions: await this.repository.listRegions(document.id)
+      regions: await this.repository.listRegions(document.id, workspacePath)
     }
   }
 }

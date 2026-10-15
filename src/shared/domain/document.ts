@@ -22,4 +22,10 @@ export interface OpenDocumentResult {
   document: DocumentRecord
   bytes: Uint8Array
   regions: RegionRecord[]
+  workspacePath?: string
 }
+
+/** Explicitly picked local roots; removing one never removes its disk contents. */
+export interface LocalFolder { id: string; name: string; path: string; addedAt: string }
+export interface LocalFolderEntry { name: string; relativePath: string; kind: 'folder' | 'document'; documentKind?: DocumentKind }
+export interface LocalFolderListing { entries: LocalFolderEntry[]; truncated: boolean }

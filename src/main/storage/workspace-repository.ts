@@ -2,7 +2,7 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { isWorkspaceId } from '../../shared/domain/memory'
-import type { DocumentRecord, RegionRecord, TranscriptSegment, TrashedRegionRecord, VideoKnowledgeItem, VideoRecord, WorkspaceIdentity, WorkspaceIndex, WorkspaceIndexV1 } from '../../shared/domain/models'
+import type { DocumentRecord, LocalFolder, RegionRecord, TranscriptSegment, TrashedRegionRecord, VideoKnowledgeItem, VideoRecord, WorkspaceIdentity, WorkspaceIndex, WorkspaceIndexV1 } from '../../shared/domain/models'
 import { ConfigStore } from './config-store'
 
 const EMPTY_INDEX = (): WorkspaceIndex => ({
@@ -82,22 +82,39 @@ export class WorkspaceRepository {
     return (await this.readIndex(workspacePath)).documents.sort((a, b) => b.openedAt.localeCompare(a.openedAt))
   }
 
-  async upsertDocument(document: DocumentRecord): Promise<void> {
+  async upsertDocument(document: DocumentRecord, expectedWorkspacePath?: string): Promise<void> {
     await this.mutate((index) => {
       index.documents = [document, ...index.documents.filter((item) => item.id !== document.id)]
-    })
+    }, expectedWorkspacePath)
   }
 
-  async getDocument(documentId: string): Promise<DocumentRecord> {
-    const document = (await this.readIndex()).documents.find((item) => item.id === documentId)
+  async getDocument(documentId: string, pinnedPath?: string): Promise<DocumentRecord> {
+    const document = (await this.readIndex(pinnedPath)).documents.find((item) => item.id === documentId)
     if (!document) throw new Error('This document is not present in the current workspace.')
     return document
   }
 
-  async listRegions(documentId: string): Promise<RegionRecord[]> {
-    return (await this.readIndex()).regions
+  async listRegions(documentId: string, pinnedPath?: string): Promise<RegionRecord[]> {
+    return (await this.readIndex(pinnedPath)).regions
       .filter((region) => region.asset.anchor.documentId === documentId)
       .sort((a, b) => a.asset.createdAt.localeCompare(b.asset.createdAt))
+  }
+
+  async listLocalFolders(pinnedPath?: string): Promise<LocalFolder[]> {
+    const path = pinnedPath ?? await this.config.getWorkspacePath()
+    return path ? (await this.readIndex(path)).localFolders ?? [] : []
+  }
+
+  async addLocalFolders(folders: LocalFolder[], expectedWorkspacePath: string): Promise<void> {
+    await this.mutate(index => {
+      const entries = new Map((index.localFolders ?? []).map(folder => [folder.id, folder]))
+      for (const folder of folders) if (!entries.has(folder.id)) entries.set(folder.id, folder)
+      index.localFolders = [...entries.values()]
+    }, expectedWorkspacePath)
+  }
+
+  async removeLocalFolder(id: string): Promise<void> {
+    await this.mutate(index => { index.localFolders = (index.localFolders ?? []).filter(folder => folder.id !== id) })
   }
 
   async getRegion(regionId: string): Promise<RegionRecord> {
