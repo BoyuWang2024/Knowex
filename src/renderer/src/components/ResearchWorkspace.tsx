@@ -2,6 +2,7 @@
  * remounting editors or duplicating session state; App remains the sole owner. */
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { LibrarySidebar } from './LibrarySidebar'
 import { useI18n } from '../i18n/I18nProvider'
 
 export type WorkspaceView = 'reader' | 'library' | 'notes' | 'ask' | 'search'
@@ -45,28 +46,31 @@ export function ResearchWorkspace({ view, onView, title, reader, library, resear
     setDetached(true)
     onView('reader')
   }
+  // Legacy saved library views now reveal the sidebar beside the reader.
+  useEffect(() => { if (view === 'library') onView('reader') }, [view, onView])
   useEffect(() => { dock.current?.append(host); return () => { popup.current?.close(); host.remove() } }, [host])
   useEffect(() => { host.className = 'workspace-research-host'; Object.assign(host.style, appearance) }, [host, appearance])
   return <div className="research-workspace">
     <nav className="workspace-navigation" aria-label={en ? 'Workspace views' : '工作区视图'} onDragOver={(event) => { if (event.dataTransfer.types.includes('application/x-knowex-research')) event.preventDefault() }} onDrop={(event) => { if (event.dataTransfer.getData('application/x-knowex-research') !== 'research') return; event.preventDefault(); merge() }}>
       <strong title={title}>{title || 'Knowex'}</strong>
-      <div className="workspace-tabs">{(Object.keys(labels) as WorkspaceView[]).map((key) => <button type="button" key={key} aria-current={view === key ? 'page' : undefined} draggable={['notes', 'ask', 'search'].includes(key)} onDragStart={(event) => { event.dataTransfer.setData('application/x-knowex-research', 'research'); lastResearchView.current = key; onView(key) }} onDragEnd={(event) => { if (event.clientX < 0 || event.clientY < 0 || event.clientX > window.innerWidth || event.clientY > window.innerHeight) detach() }} onClick={() => { onView(key); if (detached && ['notes', 'ask', 'search'].includes(key)) popup.current?.focus() }}>{labels[key]}</button>)}</div>
+      <div className="workspace-tabs">{(['reader', 'notes', 'ask', 'search'] as WorkspaceView[]).map((key) => <button type="button" key={key} aria-current={view === key ? 'page' : undefined} draggable={['notes', 'ask', 'search'].includes(key)} onDragStart={(event) => { event.dataTransfer.setData('application/x-knowex-research', 'research'); lastResearchView.current = key; onView(key) }} onDragEnd={(event) => { if (event.clientX < 0 || event.clientY < 0 || event.clientX > window.innerWidth || event.clientY > window.innerHeight) detach() }} onClick={() => { onView(key); if (detached && ['notes', 'ask', 'search'].includes(key)) popup.current?.focus() }}>{labels[key]}</button>)}</div>
       <button type="button" className="button" onClick={detached ? merge : detach}>{detached ? (en ? 'Merge window' : '合并窗口') : (en ? 'Separate window' : '独立窗口')}</button>
       {researchVisible && !detached && <button type="button" className="button" aria-pressed={sourceVisible} onClick={() => setSourceVisible(value => !value)}>{sourceVisible ? (en ? 'Focus research' : '专注研究') : (en ? 'Show source alongside' : '原文对照')}</button>}
     </nav>
     {windowError && <p role="alert">{en ? 'Could not open a separate window. Please try again.' : '独立窗口未能打开，请重试。'}</p>}
+    <LibrarySidebar library={library} reveal={view === 'library'}>
     <div className={`workspace-body ${split ? 'workspace-split' : ''}`} ref={body} style={{ '--source-width': `${sourceWidth}%` } as CSSProperties}>
-      <section className="workspace-reader" hidden={view !== 'reader' && !split}>{reader}</section>
+      <section className="workspace-reader" hidden={view !== 'reader' && view !== 'library' && !split}>{reader}</section>
       {split && <div className="workspace-divider" role="separator" tabIndex={0} aria-label={en ? 'Resize source pane' : '调整原文栏宽度'} aria-orientation="vertical" aria-valuemin={25} aria-valuemax={75} aria-valuenow={sourceWidth}
         onDoubleClick={() => setSourceWidth(55)}
         onKeyDown={event => { if (['ArrowLeft', 'ArrowRight', 'Home'].includes(event.key)) { event.preventDefault(); setSourceWidth(value => event.key === 'Home' ? 55 : Math.max(25, Math.min(75, value + (event.key === 'ArrowLeft' ? -2 : 2)))) } }}
         onPointerDown={event => { event.currentTarget.setPointerCapture(event.pointerId); event.preventDefault() }}
         onPointerMove={event => { if (!event.currentTarget.hasPointerCapture(event.pointerId)) return; const rect = body.current?.getBoundingClientRect(); if (rect) setSourceWidth(Math.max(25, Math.min(75, (event.clientX - rect.left) / rect.width * 100))) }}
         onPointerUp={event => { if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId) }} />}
-      <section className="workspace-library" hidden={view !== 'library'}>{library}</section>
       <section className="workspace-research" hidden={!researchVisible} ref={dock} />
       {detached && researchVisible && <div className="welcome"><p>{en ? 'This view is open in another window.' : '此视图已在独立窗口打开。'}</p><button className="button" onClick={merge}>{en ? 'Bring back' : '合并回主窗口'}</button></div>}
     </div>
+    </LibrarySidebar>
     {createPortal(<div className="research-surface" style={appearance}>{detached && <header className="detached-toolbar"><strong>{title}</strong><button className="button" onClick={merge}>{en ? 'Merge window' : '合并回主窗口'}</button><div className="workspace-tabs">{(['notes', 'ask', 'search'] as WorkspaceView[]).map(key => <button key={key} onClick={() => onView(key)}>{labels[key]}</button>)}</div></header>}{research}</div>, host)}
   </div>
 }

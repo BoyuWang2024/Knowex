@@ -20,7 +20,7 @@ Knowex 不替代 Zotero，不自动上传整篇文档，不执行 OCR，也不�
 
 笔记首页用于检索和编辑笔记；问答首页显示当前文档的最近对话，可选择截图或批注进入问答。选定证据后直接显示对应聊天，返回时回到对话列表。问答历史仍保存在对应笔记中，打开页面不会自动请求 AI。
 
-阅读、资料库、笔记、问答和检索使用顶部视图切换。笔记、问答及检索默认与原文同屏对照；选中笔记同步定位原文页。拖动中间边框调整栏宽，聚焦边框后使用左右方向键调整，双击或 Home 恢复默认比例；窄窗口自动上下排列。“专注研究”可临时收起原文。笔记、问答、检索可通过“独立窗口”打开，也可将对应标签拖出主窗口；合并窗口保留当前编辑草稿。当前支持一个研究子窗口，文档阅读留在主窗口。
+资料库固定在最左侧，可收起为图标栏；拖动右边缘调整宽度，聚焦边缘后可用左右方向键调整，双击或 Home 恢复默认宽度。本机记住展开状态与栏宽，收起不会清空列表或输入。阅读、笔记、问答和检索使用顶部视图切换。笔记、问答及检索默认与原文同屏对照；选中笔记同步定位原文页。拖动中间边框调整栏宽，聚焦边框后使用左右方向键调整，双击或 Home 恢复默认比例；窄窗口自动上下排列。“专注研究”可临时收起原文。笔记、问答、检索可通过“独立窗口”打开，也可将对应标签拖出主窗口；合并窗口保留当前编辑草稿。当前支持一个研究子窗口，文档阅读留在主窗口。
 
 用户消息和 AI 回答均在本地渲染 Markdown、表格和公式，兼容 `$...$`、`$$...$$`、`\(...\)` 与 `\[...\]`；代码示例保持原样。用户消息靠右，回答独立展开，引用使用可展开卡片；引用追问时输入区分开显示引用和新问题。“复制 Markdown”和摘录保存使用原始 Markdown，显示排版不改写原文。“更多”中可查看 Markdown 原文及分支操作。“AI 整理（额外调用）”由用户主动触发，另存阅读版，不覆盖原文；数字变化会拒绝采用整理结果，但这不等于自动核实所有事实。选文追问、编辑问题和重新生成可建立分支，旧轮次保留。每轮新问答记录当时的证据、批注快照、连接名称和历史消息 ID；旧记录没有的依据不会补造。笔记标题、内容和标签修改保留修订记录。
 
@@ -452,7 +452,7 @@ Knowex/
 - `src/renderer/src/features/reader/` 负责 PDF 渲染、视口、导航、搜索和阅读工具。
 - `src/renderer/src/features/research/` 只定义证据快捷操作与工作流意图；Exa、AI 和持久化仍由各自模块处理。
 - `src/renderer/src/components/ResearchWorkspace.tsx` 管理主区域与稳定的跨窗口 DOM 容器，保持同一 React 状态；子窗口不加载独立的高权限 IPC bridge。
-- `src/renderer/src/components/ResearchWorkspace.tsx` 编排原文与研究视图；`EvidenceImage.tsx` 提供独立截图预览；`app/reading-resume.ts` 负责版本化的本机阅读恢复记录；`features/chat/message-markdown.ts` 统一处理显示公式与引用组装，`QuoteDraft.tsx` 提供引用预览；`features/chat/ConversationHome.tsx` 提供问答入口与最近对话，复用笔记中的对话记录。`src/renderer/src/features/annotations/note-discovery.ts` 集中维护检索、标签频率和建议解析规则，不改变存储格式。
+- `src/renderer/src/components/ResearchWorkspace.tsx` 编排原文与研究视图；`LibrarySidebar.tsx` 管理可折叠、可调宽且独立保存布局的左侧资料库；`EvidenceImage.tsx` 提供独立截图预览；`app/reading-resume.ts` 负责版本化的本机阅读恢复记录；`features/chat/message-markdown.ts` 统一处理显示公式与引用组装，`QuoteDraft.tsx` 提供引用预览；`features/chat/ConversationHome.tsx` 提供问答入口与最近对话，复用笔记中的对话记录。`src/renderer/src/features/annotations/note-discovery.ts` 集中维护检索、标签频率和建议解析规则，不改变存储格式。
 - `src/renderer/src/features/annotations/` 将个人笔记、Exa 和 AI 组合为研究视图，三个功能保持独立状态和服务边界。
 - `src/shared/domain/conversation.ts` 统一旧线性历史、分支路径与上下文裁剪规则；`features/chat/ReadingAnswer.tsx` 统一 Markdown/KaTeX 安全排版，`ConversationMessage.tsx` 展示原文、阅读版与依据。
 - `src/main/assets/`、`src/main/notes/` 与 `src/main/storage/` 共同完成批注、PNG、Markdown 和索引持久化。

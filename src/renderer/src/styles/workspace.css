@@ -132,3 +132,20 @@
 .quote-draft{display:flex;align-items:start;gap:var(--evidence-gap);margin-top:var(--evidence-gap)}
 .quote-draft>.message-quote{flex:1;margin:0}.quote-draft>.button{flex-shrink:0}
 @media(max-width:680px){.research-surface{--message-user-width:95%}.quote-draft{flex-wrap:wrap}}
+
+/* Library stays at the left edge; the main workspace can shrink independently.
+ * A viewport cap reserves room for content without overwriting the saved width. */
+.research-workspace{--library-rail:48px;--library-padding:12px}
+.workspace-layout{display:flex;flex:1;min-height:0;min-width:0;overflow:hidden}
+.library-sidebar{display:flex;flex-direction:column;flex:0 0 min(var(--library-width),45vw);min-width:0;background:var(--surface-2);border-right:1px solid var(--line)}
+.library-collapsed .library-sidebar{flex-basis:var(--library-rail)}
+.library-sidebar-heading{display:flex;align-items:center;justify-content:space-between;gap:var(--library-padding);padding:var(--library-padding);font-size:var(--text-body)}
+.library-collapsed .library-sidebar-heading{padding-inline:0;justify-content:center}
+.library-sidebar-content{flex:1;min-height:0;overflow:auto}
+.library-sidebar-content :is(.sidebar-content,.video-library){padding:var(--library-padding);width:100%;min-width:0}
+.library-sidebar-content .document-item span{min-width:0}
+.library-sidebar-content .document-item strong{white-space:normal;overflow-wrap:anywhere}
+.library-sidebar-content .source-action{background:var(--surface);color:var(--ink);border-color:var(--line)}
+.library-divider{flex:0 0 var(--evidence-divider)}
+.workspace-layout>.workspace-body{min-width:0}
+.library-sidebar :is(button,input):focus-visible{outline:2px solid var(--accent-label);outline-offset:-2px}
