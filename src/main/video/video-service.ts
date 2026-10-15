@@ -146,19 +146,41 @@ export class VideoService {
   }
 
   async ask(input: AskVideoInput): Promise<AskVideoResult> {
-    const workspacePath = await this.repository.ensureWorkspace()
-    const video = await this.repository.getVideo(input.videoId)
-    const transcriptText = await this.resolveTranscriptText(video, input)
-    let imageAssetPath: string | undefined
+    input = cloneVideoAgentAskInput(input)
+    let evidence: { workspacePath: string; video: VideoRecord; transcriptText: string; input: AskVideoInput } | undefined
+    let pendingAsset: { path: string; workspacePath: string } | undefined
+    const cleanup = async (): Promise<void> => {
+      const asset = pendingAsset
+      pendingAsset = undefined
+      if (asset) await this.deleteWorkspaceAsset(asset.path, asset.workspacePath).catch(() => undefined)
+    }
     try {
+      const result = await this.ai.askVideoWithPreparation(input, async signal => {
+        const workspacePath = await this.repository.ensureWorkspace()
+        signal.throwIfAborted()
+        const video = await this.repository.getVideo(input.videoId)
+        signal.throwIfAborted()
+        const transcriptText = await this.resolveTranscriptText(video, input)
+        await this.assertWorkspace(workspacePath)
+        signal.throwIfAborted()
+        try {
+          if (input.includeImage && input.imageDataUrl) pendingAsset = { path: await this.saveVideoCapture(input.imageDataUrl, video.videoId, workspacePath), workspacePath }
+          signal.throwIfAborted()
+          evidence = { workspacePath, video, transcriptText, input: { ...input, transcriptText, imageDataUrl: input.includeImage ? input.imageDataUrl : undefined } }
+          return { input: evidence.input, video, imageAssetPath: pendingAsset?.path }
+        } catch (error) {
+          // A write may finish after the outer request already rejected. The
+          // preparation itself then removes its late file before settling.
+          await cleanup()
+          throw error
+        }
+      })
+      if (!evidence) throw new Error('Video evidence preparation did not complete.')
+      const { workspacePath, video, transcriptText, input: aiInput } = evidence
       await this.assertWorkspace(workspacePath)
-      imageAssetPath = input.includeImage && input.imageDataUrl ? await this.saveVideoCapture(input.imageDataUrl, video.videoId, workspacePath) : undefined
-      const aiInput = { ...input, transcriptText, imageDataUrl: input.includeImage ? input.imageDataUrl : undefined }
-      const result = await this.ai.askVideo(aiInput, video, imageAssetPath)
-      await this.assertWorkspace(workspacePath)
-      return await this.persistAskResult(video, aiInput, result.answer, transcriptText, imageAssetPath, result.memoryTrace, workspacePath)
+      return await this.persistAskResult(video, aiInput, result.answer, transcriptText, pendingAsset?.path, result.memoryTrace, workspacePath)
     } catch (error) {
-      if (imageAssetPath) await this.deleteWorkspaceAsset(imageAssetPath, workspacePath).catch(() => undefined)
+      await cleanup()
       throw error
     }
   }

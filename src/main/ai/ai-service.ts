@@ -22,6 +22,12 @@ export interface PreparedAIAsk {
   memoryTrace?: MemoryUseTrace
 }
 
+export interface PreparedVideoEvidence {
+  input: AskVideoInput
+  video: VideoRecord
+  imageAssetPath?: string
+}
+
 export class AIService {
   private readonly activeRequests = new Map<string, AbortController>()
 
@@ -53,7 +59,17 @@ export class AIService {
   }
 
   async askVideo(input: AskVideoInput, video: VideoRecord, imageAssetPath?: string): Promise<AskAIResult> {
-    return this.execute(input.requestId, () => this.promptBuilder.buildVideo(input, video, imageAssetPath), input.question, true)
+    return this.askVideoWithPreparation(input, async () => ({ input, video, imageAssetPath }))
+  }
+
+  /** Domain evidence preparation shares the same cancellation handle and total
+   * connection deadline as prompt assembly and the provider request. */
+  async askVideoWithPreparation(input: AskVideoInput, prepare: (signal: AbortSignal) => Promise<PreparedVideoEvidence>): Promise<AskAIResult> {
+    return this.execute(input.requestId, async signal => {
+      const evidence = await prepare(signal)
+      signal.throwIfAborted()
+      return this.promptBuilder.buildVideo(evidence.input, evidence.video, evidence.imageAssetPath)
+    }, input.question, true)
   }
 
   cancel(requestId: string): { cancelled: boolean } {
@@ -63,7 +79,7 @@ export class AIService {
     return { cancelled: true }
   }
 
-  private async execute(requestId: string | undefined, buildRequest: () => Promise<AIRequest>, query: string, useMemory: boolean, connectionId?: string): Promise<AskAIResult> {
+  private async execute(requestId: string | undefined, buildRequest: (signal: AbortSignal) => Promise<AIRequest>, query: string, useMemory: boolean, connectionId?: string): Promise<AskAIResult> {
     if (requestId && this.activeRequests.has(requestId)) {
       throw new AIError('INVALID_CONFIG', 'An AI request with this id is already in progress.')
     }
@@ -82,7 +98,7 @@ export class AIService {
       if (remaining <= 0) onTimeout()
       controller.signal.throwIfAborted()
       timeout = setTimeout(onTimeout, remaining)
-      const { request, memoryTrace } = await this.prepareRequestForConnection(connection, buildRequest, query, useMemory)
+      const { request, memoryTrace } = await this.prepareRequestForConnection(connection, () => buildRequest(controller.signal), query, useMemory)
       controller.signal.throwIfAborted()
       const connector = this.registry.get(connection.transport)
       const apiKey = isLocalTransport(connection.transport) ? undefined : await this.readApiKey(connection.id)

@@ -31,7 +31,7 @@ interface Props {
   knowledge: VideoKnowledgeItem[]
   busy: boolean
   aiTransport?: AITransport
-  onAsk(question: string, history: ChatMessage[], includeImage: boolean): Promise<string>
+  onAsk(question: string, history: ChatMessage[], includeImage: boolean, requestId: string): Promise<string>
   onStartAgentAsk(question: string, history: ChatMessage[], includeImage: boolean, requestId: string): Promise<VideoAgentAskSession>
   onUpdateKnowledge(input: { id: string; userUnderstanding?: string; status?: VideoKnowledgeItem['status']; important?: boolean }): Promise<void>
   onJump(seconds: number): void
@@ -67,14 +67,14 @@ export function VideoContextPanel({ ocrText, onOcrText, onConfigureAI, section, 
   const agentRouter = useRef<BufferedAgentEventRouter | undefined>(undefined)
 
   useEffect(() => {
-    cancelOwnedAgentRequest(true)
+    cancelOwnedRequest(true)
     currentVideoId.current = video?.videoId ?? null
     conversationRef.current = video?.conversation ?? []
     setConversationState(conversationRef.current)
     setQuestion('')
     setQuote(undefined)
     setAsking(false)
-    return () => cancelOwnedAgentRequest(false)
+    return () => cancelOwnedRequest(false)
   }, [video?.videoId])
   const transcriptText = useMemo(() => transcript.map((segment) => `${formatTimestamp(segment.startTimeSeconds)} ${segment.text}`).join('\n'), [transcript])
 
@@ -98,14 +98,17 @@ export function VideoContextPanel({ ocrText, onOcrText, onConfigureAI, section, 
     }
 
     activeMode.current = 'legacy'
+    const requestId = crypto.randomUUID()
+    activeRequestId.current = requestId
     setConversation((items) => [...items, user])
     try {
-      const answer = await onAsk(prompt, history, includeImage && Boolean(capturedFrame))
+      const answer = await onAsk(prompt, history, includeImage && Boolean(capturedFrame), requestId)
       if (activeGeneration.current !== generation || currentVideoId.current !== requestVideoId) return
       setConversation((items) => [...items, { ...assistant, content: answer }])
       setTab('chat')
     } catch (error) {
       if (activeGeneration.current !== generation || currentVideoId.current !== requestVideoId) return
+      if (stopRequested.current) return
       setConversation((items) => [...items, { ...assistant, status: 'failed', content: error instanceof Error ? error.message : text.askFailed }])
     } finally {
       if (activeGeneration.current === generation) {
@@ -202,7 +205,12 @@ export function VideoContextPanel({ ocrText, onOcrText, onConfigureAI, section, 
     setStopping(true)
     stopRequested.current = true
     const requestId = activeRequestId.current
-    if (activeMode.current === 'agent' && requestId) await window.knowex.ai.agent.cancel(requestId).catch(() => undefined)
+    if (requestId) {
+      const result = await (activeMode.current === 'agent' ? window.knowex.ai.agent.cancel(requestId) : window.knowex.video.cancel(requestId)).catch(() => ({ cancelled: false }))
+      // The provider may already have finished and its note may be committing.
+      // An unsuccessful cancellation must not suppress a real subsequent error.
+      if (!result.cancelled && activeRequestId.current === requestId) { stopRequested.current = false; setStopping(false) }
+    }
   }
 
   return (
@@ -236,7 +244,7 @@ export function VideoContextPanel({ ocrText, onOcrText, onConfigureAI, section, 
           {conversation.length > 998 && <p role="status">{language === 'en-US' ? 'This video has reached its 1000-message limit. Existing history is retained.' : '此视频已达到 1000 条消息上限，已有历史完整保留。'}</p>}
           <>{quote && <QuoteDraft text={quote} onRemove={() => setQuote(undefined)} />}<div className="chat-input">
             <textarea ref={questionRef} rows={2} value={question} placeholder={text.questionPlaceholder} onChange={(event) => setQuestion(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); void ask() } }} />
-            {asking && activeMode.current === 'agent'
+            {asking
               ? <button type="button" className="icon-button" disabled={stopping} title={text.stop} aria-label={text.stop} onClick={() => void cancel()}><Square size={15} /></button>
               : <button type="button" className="icon-button primary" aria-label={language === 'en-US' ? 'Send' : '发送'} disabled={busy || asking || !question.trim() || conversation.length > 998} onClick={() => void ask()}><Send size={16} /></button>}
           </div></>
@@ -251,9 +259,9 @@ export function VideoContextPanel({ ocrText, onOcrText, onConfigureAI, section, 
     </div>
   )
 
-  function cancelOwnedAgentRequest(updateState: boolean): void {
+  function cancelOwnedRequest(updateState: boolean): void {
     const requestId = activeRequestId.current
-    if (activeMode.current === 'agent' && requestId) void window.knowex.ai.agent.cancel(requestId).catch(() => undefined)
+    if (requestId) void (activeMode.current === 'agent' ? window.knowex.ai.agent.cancel(requestId) : window.knowex.video.cancel(requestId)).catch(() => undefined)
     agentRouter.current?.close()
     agentRouter.current = undefined
     unsubscribeAgent.current?.()

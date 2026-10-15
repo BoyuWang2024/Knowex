@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AskVideoInput } from '../../shared/contracts/ipc'
 import type { VideoRecord } from '../../shared/domain/models'
-import type { AIService, PreparedAIAsk } from '../ai/ai-service'
+import type { AIService, PreparedAIAsk, PreparedVideoEvidence } from '../ai/ai-service'
 import type { ConfigStore } from '../storage/config-store'
 import { WorkspaceRepository } from '../storage/workspace-repository'
 import { VideoService } from './video-service'
@@ -43,11 +43,15 @@ function makeService(options: { failAsk?: boolean } = {}): { path: string; setWo
   const config = { getWorkspacePath: async () => currentPath } as unknown as ConfigStore
   const repository = new WorkspaceRepository(config)
   const askVideo = options.failAsk
-    ? vi.fn(async () => { throw new Error('provider failed') })
-    : vi.fn(async () => ({ answer: 'Tutor answer.', memoryTrace: { status: 'used', items: [] } }))
+    ? vi.fn(async (_input: AskVideoInput, _video: VideoRecord, _assetPath?: string) => { throw new Error('provider failed') })
+    : vi.fn(async (_input: AskVideoInput, _video: VideoRecord, _assetPath?: string) => ({ answer: 'Tutor answer.', memoryTrace: { status: 'used', items: [] } }))
   const prepareVideoAsk = vi.fn(async (input: AskVideoInput) => prepared(Boolean(input.imageDataUrl)))
   const service = new VideoService(repository, {
     askVideo,
+    askVideoWithPreparation: async (_input: AskVideoInput, prepare: (signal: AbortSignal) => Promise<PreparedVideoEvidence>) => {
+      const evidence = await prepare(new AbortController().signal)
+      return askVideo(evidence.input, evidence.video, evidence.imageAssetPath)
+    },
     prepareVideoAsk,
     cancel: () => ({ cancelled: false })
   } as unknown as AIService)

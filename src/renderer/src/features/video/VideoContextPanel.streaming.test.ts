@@ -12,10 +12,10 @@ describe('VideoContextPanel streaming integration guardrails', () => {
     expect(source).toContain('const answer = await onAsk(prompt, history')
   })
 
-  it('uses agent cancellation for local streaming without introducing a Video event channel', () => {
+  it('keeps local agent and cloud cancellation routes separate without introducing a Video event channel', () => {
     expect(source).toContain('window.knowex.ai.agent.cancel')
     expect(source).not.toContain('video:agent-event')
-    expect(source).not.toContain('window.knowex.video.cancel')
+    expect(source).toContain('window.knowex.video.cancel')
   })
 
   it('renders only normalized answer text and terminal error text, not thinking or tool payloads', () => {
