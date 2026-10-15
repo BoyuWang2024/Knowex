@@ -37,6 +37,7 @@ export interface MemoryIndexPort {
   initialize?(): Promise<void>
   close?(): Promise<void>
   replaceFileProjection?(input: MemoryFileProjection): Promise<void>
+  replaceScopeProjections?(sourceIds: string[], projections: MemoryFileProjection[]): Promise<void>
   getFact?(factId: string): Promise<MemoryFact | undefined>
   listFacts?(): Promise<MemoryFact[]>
   searchFacts?(terms: string[], options?: { sourceIds?: string[]; limit?: number }): Promise<MemoryIndexedSearchResult[]>

@@ -1,8 +1,9 @@
 /** Memory workflows use real IPC, Markdown and PGlite. Synthetic facts live in
  * this test's isolated workspace; no live provider or personal records are used. */
 import { test, expect, choosePath, finishOnboarding } from './fixtures.mjs'
-import { mkdir } from 'node:fs/promises'
+import { mkdir, readFile, writeFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
+import { textContrasts } from './visual-checks.mjs'
 
 async function prepareMemory({ app, page, workspace }) {
   await finishOnboarding(page)
@@ -18,6 +19,51 @@ async function prepareMemory({ app, page, workspace }) {
     ])
   })
 }
+
+test('diagnostics rebuild reports corrupt and removed Markdown and supports a successful retry', async ({ knowex }, testInfo) => {
+  const { page, app, workspace } = knowex
+  await prepareMemory(knowex)
+  const filePath = join(workspace, 'memory', 'workspace.md')
+  const original = await readFile(filePath, 'utf8')
+  await page.getByRole('button', { name: '记忆', exact: true }).click()
+  await page.getByRole('tab', { name: '诊断', exact: true }).click()
+  const panel = page.locator('.memory-diagnostics')
+  await panel.getByRole('button', { name: '重建', exact: true }).click()
+  await expect(panel.locator('div[role=status]')).toContainText('已重建 1 个文件')
+  await writeFile(filePath, original.replace('active', 'invalid-state'), 'utf8')
+  await panel.getByRole('button', { name: '重建', exact: true }).click()
+  await expect(panel.getByRole('alert')).toContainText('已保留原检索索引')
+  expect(await readFile(filePath, 'utf8')).toContain('invalid-state')
+  await writeFile(filePath, original, 'utf8')
+  await panel.getByRole('button', { name: '重建', exact: true }).click()
+  await expect(panel.locator('div[role=status]')).toContainText('已重建 1 个文件')
+  expect(await readFile(filePath, 'utf8')).toBe(original)
+  await rm(filePath)
+  await panel.getByRole('button', { name: '重建', exact: true }).click()
+  await expect(panel.locator('div[role=status]')).toContainText('过期检索记录已移除')
+  expect((await page.evaluate(() => window.knowex.memory.recall({ query: '石墨烯' }))).items).toEqual([])
+  await page.keyboard.press('Escape')
+  await page.evaluate(async () => {
+    const preferences = await window.knowex.preferences.get()
+    await window.knowex.preferences.save({ ...preferences, appearance: { ...preferences.appearance, theme: 'dark' } })
+    await window.knowex.language.set('en-US')
+  })
+  await page.reload(); await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(980, 680))
+  await page.getByRole('button', { name: 'Memory', exact: true }).click()
+  await page.getByRole('tab', { name: 'Diagnostics', exact: true }).click()
+  await panel.getByRole('button', { name: 'Rebuild', exact: true }).click()
+  await expect(panel.locator('div[role=status]')).toContainText('Rebuilt 0 files')
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click()
+  await expect(panel).toHaveAttribute('aria-busy', 'false')
+  const header = await page.locator('.memory-center .dialog-header').boundingBox()
+  expect(header.y).toBeGreaterThanOrEqual(0)
+  await page.locator('.memory-center .dialog-header button').focus()
+  await page.keyboard.press('Shift+Tab')
+  await expect(page.getByRole('button', { name: 'Synthesize', exact: true })).toBeFocused()
+  for (const sample of await textContrasts(panel, 'p, li, pre, button:not(:disabled)')) expect(sample.ratio, sample.label).toBeGreaterThanOrEqual(4.5)
+  await page.screenshot({ path: testInfo.outputPath('memory-rebuild-dark.png') })
+  expect(knowex.errors).toEqual([])
+})
 
 test('switching workspaces keeps profile Memory and isolates project facts and stale IDs', async ({ knowex }, testInfo) => {
   const { page, app, root, workspace } = knowex

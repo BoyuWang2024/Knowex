@@ -1,6 +1,6 @@
 /** Cross-mode Memory Center; surfaces search, entities, backfill, activity, diagnostics, and read-only synthesis. */
 import { Brain, Search, Sparkles, X } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useModalFocus } from '../../components/useModalFocus'
 import type { MemoryRendererState } from '@shared/domain/memory'
 import { useI18n } from '../../i18n/I18nProvider'
@@ -20,6 +20,8 @@ export function MemoryCenterDialog({ open, memory, documentId, onClose }: { open
   const text = MEMORY_TEXT[language]
   const [tab, setTab] = useState<Tab>('overview')
   const [refreshKey, setRefreshKey] = useState(0)
+  const bodyRef = useRef<HTMLDivElement>(null)
+  useEffect(() => { if (bodyRef.current) bodyRef.current.scrollTop = 0 }, [tab])
   const dialogRef = useModalFocus(open, onClose)
   if (!open) return null
   const tabs: Array<[Tab, string]> = [['overview', text.overview], ['search', text.search], ['entities', text.entities], ['synthesize', text.synthesize], ['backfill', text.backfill], ['activity', text.activity], ['diagnostics', text.diagnostics]]
@@ -34,13 +36,15 @@ export function MemoryCenterDialog({ open, memory, documentId, onClose }: { open
         <div className="memory-tabs" role="tablist" aria-label={text.center}>
           {tabs.map(([value, label]) => <button key={value} type="button" role="tab" aria-selected={tab === value} className={tab === value ? 'active' : ''} onClick={() => setTab(value)}>{label}</button>)}
         </div>
+        <div ref={bodyRef} className="memory-center-body" tabIndex={0} role="region" aria-label={text[tab]}>
         {tab === 'overview' && <MemoryOverview memory={memory} />}
         {tab === 'search' && <MemorySearchPanel refreshKey={refreshKey} />}
         {tab === 'entities' && <MemoryEntityPanel />}
         {tab === 'synthesize' && <MemorySynthesisPanel documentId={documentId} />}
         {tab === 'backfill' && <MemoryBackfillDialog refreshKey={refreshKey} />}
         {tab === 'activity' && <MemoryActivityPanel />}
-        {tab === 'diagnostics' && <MemoryDiagnostics />}
+        {tab === 'diagnostics' && <MemoryDiagnostics refreshKey={refreshKey} />}
+        </div>
         <div className="dialog-actions"><button type="button" className="button" onClick={() => setRefreshKey((value) => value + 1)}><Search size={15} />{text.refresh}</button><button type="button" className="button primary" onClick={() => setTab('synthesize')}><Sparkles size={15} />{text.synthesize}</button></div>
       </section>
     </div>

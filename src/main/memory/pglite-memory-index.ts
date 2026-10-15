@@ -58,49 +58,70 @@ export class PgliteMemoryIndex implements MemoryIndexPort {
   async replaceFileProjection(input: MemoryFileProjection): Promise<void> {
     const db = await this.requireDb()
     const brainId = await this.brainId()
+    await db.transaction(tx => this.writeProjection(tx, brainId, input))
+  }
+
+  /** Replace one complete scope generation atomically; another workspace and
+   * all extraction queues remain intact if any projection fails validation. */
+  async replaceScopeProjections(sourceIds: string[], projections: MemoryFileProjection[]): Promise<void> {
+    const ids = [...new Set(sourceIds)]
+    if (projections.some(projection => !ids.includes(projection.sourceId))) throw new Error('Memory rebuild projection is outside its scope.')
+    const brainId = await this.brainId()
+    await (await this.requireDb()).transaction(async tx => {
+      const generation = await this.nextGeneration(tx, brainId)
+      for (const table of ['memory_aliases', 'memory_entities', 'memory_snippets', 'memory_facts', 'memory_files', 'memory_sources']) {
+        await tx.query(`DELETE FROM ${table} WHERE brain_id = $1 AND source_id = ANY($2::text[])`, [brainId, ids])
+      }
+      for (const projection of projections) await this.writeProjection(tx, brainId, { ...projection, generation }, false)
+      for (const sourceId of ids) await this.rebuildEntities(tx, brainId, sourceId, generation)
+    })
+  }
+
+  private async writeProjection(db: Transaction, brainId: string, input: MemoryFileProjection, refreshEntities = true): Promise<void> {
+    if (input.facts.some(fact => fact.sourceId !== input.sourceId)) throw new Error('Memory fact identity does not match its registered source.')
     const now = new Date().toISOString()
-    await db.transaction(async (db) => {
-      const generation = input.generation ?? await this.nextGeneration(db, brainId)
-      await db.query('INSERT INTO memory_sources (brain_id, source_id, updated_at) VALUES ($1, $2, $3) ON CONFLICT (brain_id, source_id) DO UPDATE SET updated_at = excluded.updated_at', [brainId, input.sourceId, now])
-      await db.query('DELETE FROM memory_facts WHERE brain_id = $1 AND source_id = $2 AND file_path = $3', [brainId, input.sourceId, input.filePath])
-      await db.query('DELETE FROM memory_snippets WHERE brain_id = $1 AND source_id = $2 AND file_path = $3', [brainId, input.sourceId, input.filePath])
+    const generation = input.generation ?? await this.nextGeneration(db, brainId)
+    await db.query('INSERT INTO memory_sources (brain_id, source_id, updated_at) VALUES ($1, $2, $3) ON CONFLICT (brain_id, source_id) DO UPDATE SET updated_at = excluded.updated_at', [brainId, input.sourceId, now])
+    await db.query('DELETE FROM memory_facts WHERE brain_id = $1 AND source_id = $2 AND file_path = $3', [brainId, input.sourceId, input.filePath])
+    await db.query('DELETE FROM memory_snippets WHERE brain_id = $1 AND source_id = $2 AND file_path = $3', [brainId, input.sourceId, input.filePath])
+    await db.query(`
+      INSERT INTO memory_files (brain_id, source_id, file_path, file_sha256, fence_version, generation, updated_at)
+      VALUES ($1, $2, $3, $4, $5, $6, $7)
+      ON CONFLICT (brain_id, source_id, file_path) DO UPDATE SET file_sha256 = excluded.file_sha256, fence_version = excluded.fence_version, generation = excluded.generation, updated_at = excluded.updated_at
+    `, [brainId, input.sourceId, input.filePath, input.fileSha256, input.fenceVersion, generation, now])
+    for (const fact of input.facts) {
+      await db.query(`
+        INSERT INTO memory_facts (brain_id, source_id, fact_id, file_path, fact_json, claim, layer, kind, state, notability, visibility, terms, entity_slugs, file_sha256, fence_version, generation, created_at, updated_at)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+      `, [
+        brainId,
+        input.sourceId,
+        fact.id,
+        input.filePath,
+        JSON.stringify(fact),
+        fact.claim,
+        fact.layer,
+        fact.kind,
+        fact.state,
+        fact.notability,
+        fact.visibility,
+        buildLexicalTerms([fact.claim, fact.entitySlugs.join(' '), fact.kind, fact.notability].join(' ')).join(' '),
+        fact.entitySlugs.join(','),
+        input.fileSha256,
+        input.fenceVersion,
+        generation,
+        fact.createdAt,
+        now
+      ])
+    }
+    for (const snippet of input.snippets) {
+      await this.insertSnippet(db, brainId, input, snippet, generation)
+    }
+    if (refreshEntities) {
       await db.query('DELETE FROM memory_entities WHERE brain_id = $1 AND source_id = $2', [brainId, input.sourceId])
       await db.query('DELETE FROM memory_aliases WHERE brain_id = $1 AND source_id = $2', [brainId, input.sourceId])
-      await db.query(`
-        INSERT INTO memory_files (brain_id, source_id, file_path, file_sha256, fence_version, generation, updated_at)
-        VALUES ($1, $2, $3, $4, $5, $6, $7)
-        ON CONFLICT (brain_id, source_id, file_path) DO UPDATE SET file_sha256 = excluded.file_sha256, fence_version = excluded.fence_version, generation = excluded.generation, updated_at = excluded.updated_at
-      `, [brainId, input.sourceId, input.filePath, input.fileSha256, input.fenceVersion, generation, now])
-      for (const fact of input.facts) {
-        await db.query(`
-          INSERT INTO memory_facts (brain_id, source_id, fact_id, file_path, fact_json, claim, layer, kind, state, notability, visibility, terms, entity_slugs, file_sha256, fence_version, generation, created_at, updated_at)
-          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
-        `, [
-          brainId,
-          input.sourceId,
-          fact.id,
-          input.filePath,
-          JSON.stringify(fact),
-          fact.claim,
-          fact.layer,
-          fact.kind,
-          fact.state,
-          fact.notability,
-          fact.visibility,
-          buildLexicalTerms([fact.claim, fact.entitySlugs.join(' '), fact.kind, fact.notability].join(' ')).join(' '),
-          fact.entitySlugs.join(','),
-          input.fileSha256,
-          input.fenceVersion,
-          generation,
-          fact.createdAt,
-          now
-        ])
-      }
-      for (const snippet of input.snippets) {
-        await this.insertSnippet(db, brainId, input, snippet, generation)
-      }
       await this.rebuildEntities(db, brainId, input.sourceId, generation)
-    })
+    }
   }
 
   async getFact(factId: string): Promise<MemoryFact | undefined> {

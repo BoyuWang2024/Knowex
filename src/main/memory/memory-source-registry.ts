@@ -20,9 +20,11 @@ export interface RegisteredMemorySource extends RegisterMemorySourceInput {
 export class MemorySourceRegistry {
   private readonly sources = new Map<string, RegisteredMemorySource>()
   private activeScopes?: Set<string>
+  private scopeSourceIds?: Set<string>
 
   setActiveScopes(scopes: Array<{ sourceId: string; root: string }>): void {
     this.activeScopes = new Set(scopes.map(scopeKey))
+    this.scopeSourceIds = new Set(scopes.map(scope => scope.sourceId))
   }
 
   async register(input: RegisterMemorySourceInput): Promise<RegisteredMemorySource> {
@@ -43,6 +45,10 @@ export class MemorySourceRegistry {
   list(): RegisteredMemorySource[] {
     return [...this.sources.values()].filter(source => !this.activeScopes || this.activeScopes.has(scopeKey(source)))
   }
+
+  /** Scope identity survives an empty registry after restart or external file
+   * deletion, so rebuilding can remove obsolete projections for that scope. */
+  sourceIds(): string[] { return [...(this.scopeSourceIds ?? new Set([...this.sources.values()].map(source => source.sourceId)))] }
 }
 
 function scopeKey(scope: { sourceId: string; root: string }): string {

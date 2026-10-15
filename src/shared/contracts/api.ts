@@ -36,7 +36,7 @@ import type {
   ZoteroSyncPreference,
   ZoteroWebSettingsPublic
 } from '../domain/models'
-import type { CorrectMemoryInput, ForgetMemoryInput, GetMemoryFactInput, MemoryActivityItem, MemoryBackfillPreview, MemoryBackfillPreviewInput, MemoryBackfillRun, MemoryBackfillStartInput, MemoryDiagnosticsReport, MemoryEntityInput, MemoryEntityResult, MemoryFact, MemoryJobState, MemoryMutationResult, MemoryRecallInput, MemoryRecallResult, MemorySettings, MemoryStatusResult, MemorySynthesizeInput, MemorySynthesizeResult, PurgeMemoryInput, RememberMemoryInput, UpdateMemoryNotabilityInput } from '../domain/memory'
+import type { CorrectMemoryInput, ForgetMemoryInput, GetMemoryFactInput, MemoryActivityItem, MemoryBackfillPreview, MemoryBackfillPreviewInput, MemoryBackfillRun, MemoryBackfillStartInput, MemoryDiagnosticsReport, MemoryEntityInput, MemoryEntityResult, MemoryFact, MemoryJobState, MemoryMutationResult, MemoryRecallInput, MemoryRecallResult, MemoryRebuildResult, MemorySettings, MemoryStatusResult, MemorySynthesizeInput, MemorySynthesizeResult, PurgeMemoryInput, RememberMemoryInput, UpdateMemoryNotabilityInput } from '../domain/memory'
 import type { AskAIInput, AskAIResult, CancelAIRequestInput, DeleteAIConnectionInput, DetectLocalToolsInput, DiscoverAIModelsInput, SaveAIConnectionInput, SaveAISettingsInput, SetActiveAIConnectionInput, TestAIConnectionInput, TestLocalToolInput, VerifyAIImageCapabilityInput, VerifyAITextCapabilityInput } from './schemas/ai'
 import type { RecognizeImageInput, RecognizeImageResult } from './schemas/ai'
 import type { AgentCancelInput, AgentCancelResult, AgentIPCEvent, AgentStartInput, AgentStartResult } from './schemas/agent'
@@ -94,7 +94,7 @@ export interface KnowexApi {
     forget(input: ForgetMemoryInput): Promise<MemoryMutationResult>
     purge(input: PurgeMemoryInput): Promise<MemoryMutationResult>
     checkConsistency(): Promise<unknown>
-    rebuildIndex(input?: { reason?: string }): Promise<unknown>
+    rebuildIndex(input?: { reason?: string }): Promise<MemoryRebuildResult>
     deleteDerivedIndex(): Promise<{ deleted: boolean }>
     revealSource(input: GetMemoryFactInput): Promise<{ factId: string; sourceId: string; documentId?: string }>
     listActivity(): Promise<MemoryActivityItem[]>

@@ -268,6 +268,13 @@ export interface MemoryDiagnosticsReport {
   redacted: true
 }
 
+export interface MemoryRebuildResult {
+  status: 'completed' | 'failed'
+  reason: string
+  projectedFiles: number
+  diagnostics: Array<{ code: string; message: string; sourceId?: string; filePath?: string }>
+}
+
 export interface MemorySignal {
   id: string
   kind: MemoryExtractionSignalKind

@@ -1,5 +1,7 @@
 /* Memory Center and Memory Settings presentation; selectors stay scoped so the document, Exa, and Zotero panes keep their 0.7 behavior. */
-.memory-center { width: min(1120px, calc(100vw - 32px)); max-height: calc(100vh - 48px); overflow: auto; }
+.memory-center { display: flex; flex-direction: column; width: min(1120px, calc(100vw - 32px)); max-height: calc(100vh - 48px); overflow: hidden; }
+.memory-center > .dialog-header, .memory-center > .memory-tabs, .memory-center > .dialog-actions { flex-shrink: 0; }
+.memory-center-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 2px; }
 .memory-dialog { width: min(680px, calc(100vw - 32px)); }
 .memory-status { border: 1px solid var(--line); border-radius: 999px; padding: 3px 8px; font-size: var(--text-meta); }
 .memory-status.ready { color: var(--accent-label); }
