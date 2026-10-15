@@ -1,3 +1,5 @@
+/** Exercises orchestration across providers and Memory, including aborts during
+ * preparation and providers that ignore cancellation rather than only happy paths. */
 import { describe, expect, it, vi } from 'vitest'
 import type { CredentialStore } from '../storage/credential-store'
 import type { AIConnectionService } from './ai-connection-service'
@@ -74,6 +76,50 @@ const video: VideoRecord = {
 }
 
 describe('AIService', () => {
+  it('cancels stalled preparation promptly and never dispatches its eventual result', async () => {
+    const { service, promptBuilder, activeConnector } = makeService({ local: true })
+    let finishBuild!: (request: AIRequest) => void
+    vi.mocked(promptBuilder.build).mockImplementationOnce(() => new Promise(resolve => { finishBuild = resolve }))
+    const pending = service.ask({ ...input, requestId: 'preparing' })
+    await vi.waitFor(() => expect(promptBuilder.build).toHaveBeenCalled())
+    const outcome = expect(pending).rejects.toMatchObject({ code: 'REQUEST_CANCELLED' })
+    service.cancel('preparing')
+    await outcome
+    finishBuild({ systemPrompt: '', evidenceText: '', messages: [], images: [] })
+    await new Promise(resolve => setImmediate(resolve))
+    expect(activeConnector.ask).not.toHaveBeenCalled()
+  }, 2_000)
+
+  it('times out even when the provider ignores the abort signal', async () => {
+    vi.useFakeTimers()
+    try {
+      const { service, activeConnector } = makeService({ local: true })
+      vi.mocked(activeConnector.ask).mockImplementationOnce(() => new Promise(() => {}))
+      const pending = service.ask({ ...input, requestId: 'hung-provider' })
+      const outcome = expect(pending).rejects.toMatchObject({ code: 'TIMEOUT' })
+      await vi.advanceTimersByTimeAsync(90_001)
+      await outcome
+      expect(service.cancel('hung-provider')).toEqual({ cancelled: false })
+    } finally { vi.useRealTimers() }
+  }, 2_000)
+
+  it('rejects duplicate request ids without losing the first cancellation handle', async () => {
+    const { service, promptBuilder } = makeService({ local: true })
+    vi.mocked(promptBuilder.build).mockImplementation(() => new Promise(() => {}))
+    const first = service.ask({ ...input, requestId: 'same-id' })
+    const firstOutcome = expect(first).rejects.toMatchObject({ code: 'REQUEST_CANCELLED' })
+    const duplicate = expect(service.ask({ ...input, requestId: 'same-id' })).rejects.toMatchObject({ code: 'INVALID_CONFIG' })
+    service.cancel('same-id')
+    await Promise.all([firstOutcome, duplicate])
+  }, 2_000)
+
+  it('validates the selected model consistently for streaming preparation', async () => {
+    const { service, connections } = makeService({ key: 'test-key-not-real' })
+    const saved = await connections.getActiveConnection()
+    vi.mocked(connections.getActiveConnection).mockResolvedValue({ ...saved, model: '' })
+    await expect(service.prepareAsk(input)).rejects.toMatchObject({ code: 'MISSING_MODEL' })
+  })
+
   it('uses the active connection and selected connector', async () => {
     const { service, activeConnector } = makeService({ key: 'test-key-not-real' })
 

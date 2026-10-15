@@ -50,42 +50,42 @@ export class AIService {
     const controller = this.activeRequests.get(requestId)
     if (!controller) return { cancelled: false }
     controller.abort(new AIError('REQUEST_CANCELLED', 'The AI request was cancelled.'))
-    this.activeRequests.delete(requestId)
     return { cancelled: true }
   }
 
   private async execute(requestId: string | undefined, buildRequest: () => Promise<AIRequest>, query: string, useMemory: boolean): Promise<AskAIResult> {
+    if (requestId && this.activeRequests.has(requestId)) {
+      throw new AIError('INVALID_CONFIG', 'An AI request with this id is already in progress.')
+    }
     const controller = new AbortController()
-    let timedOut = false
+    const started = Date.now()
+    const onTimeout = (): void => controller.abort(new AIError('TIMEOUT', 'The AI request timed out.'))
+    // Cover preparation too. Racing the signal releases the UI even if a
+    // dependency ignores it; checkpoints prevent a late preparation from sending.
+    let timeout = setTimeout(onTimeout, normalizeAIRequestTimeoutMs(undefined))
     if (requestId) this.activeRequests.set(requestId, controller)
-    try {
+    const operation = async (): Promise<AskAIResult> => {
       const connection = await this.connections.getActiveConnection()
-      const timeout = setTimeout(() => {
-        timedOut = true
-        controller.abort(new AIError('TIMEOUT', 'The AI request timed out.'))
-      }, normalizeAIRequestTimeoutMs(connection.timeoutMs))
-      try {
-        if (!connection.model?.trim() && !isLocalTransport(connection.transport)) {
-          throw new AIError('MISSING_MODEL', 'Choose a model before asking a question.')
-        }
-        const { request, memoryTrace } = await this.prepareRequestForConnection(connection, buildRequest, query, useMemory)
-        const connector = this.registry.get(connection.transport)
-        const apiKey = isLocalTransport(connection.transport) ? undefined : await this.readApiKey(connection.id)
-        const response = await connector.ask(request, { connection: { ...connection, timeoutMs: normalizeAIRequestTimeoutMs(connection.timeoutMs) }, apiKey, signal: controller.signal })
-        return { answer: response.text, memoryTrace }
-      } finally {
-        clearTimeout(timeout)
-      }
-    } catch (error) {
-      if (timedOut && error instanceof AIError && error.code === 'REQUEST_CANCELLED') {
-        throw new AIError('TIMEOUT', 'The AI request timed out.', { cause: error })
-      }
-      if (controller.signal.aborted && requestId && !timedOut && error instanceof AIError && error.code !== 'TIMEOUT') {
-        throw new AIError('REQUEST_CANCELLED', 'The AI request was cancelled.', { cause: error })
-      }
-      throw error
+      controller.signal.throwIfAborted()
+      clearTimeout(timeout)
+      const remaining = normalizeAIRequestTimeoutMs(connection.timeoutMs) - (Date.now() - started)
+      if (remaining <= 0) onTimeout()
+      controller.signal.throwIfAborted()
+      timeout = setTimeout(onTimeout, remaining)
+      const { request, memoryTrace } = await this.prepareRequestForConnection(connection, buildRequest, query, useMemory)
+      controller.signal.throwIfAborted()
+      const connector = this.registry.get(connection.transport)
+      const apiKey = isLocalTransport(connection.transport) ? undefined : await this.readApiKey(connection.id)
+      controller.signal.throwIfAborted()
+      const response = await connector.ask(request, { connection: { ...connection, timeoutMs: normalizeAIRequestTimeoutMs(connection.timeoutMs) }, apiKey, signal: controller.signal })
+      controller.signal.throwIfAborted()
+      return { answer: response.text, memoryTrace }
+    }
+    try {
+      return await waitForRequest(operation(), controller.signal)
     } finally {
-      if (requestId) this.activeRequests.delete(requestId)
+      clearTimeout(timeout)
+      if (requestId && this.activeRequests.get(requestId) === controller) this.activeRequests.delete(requestId)
     }
   }
 
@@ -106,6 +106,9 @@ export class AIService {
   }
 
   private async prepareRequestForConnection(connection: StoredAIConnection, buildRequest: () => Promise<AIRequest>, query: string, useMemory: boolean): Promise<Omit<PreparedAIAsk, 'connection'>> {
+    if (!connection.model?.trim() && !isLocalTransport(connection.transport)) {
+      throw new AIError('MISSING_MODEL', 'Choose a model before asking a question.')
+    }
     const { request, memoryTrace } = await this.applyMemoryContext(await buildRequest(), query, useMemory)
     assertAIRequestBudget(request)
     if (request.images.length > 0 && !connection.capabilities.vision) {
@@ -131,4 +134,16 @@ export function normalizeAIRequestTimeoutMs(value: number | undefined, minimum =
 
 function isLocalTransport(transport: string): boolean {
   return transport === 'codex-cli' || transport === 'claude-code-cli'
+}
+
+/** Always observe the underlying promise after abort to avoid unhandled late
+ * rejections. The work checks the signal before each external side effect. */
+function waitForRequest<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const onAbort = (): void => reject(signal.reason)
+    signal.addEventListener('abort', onAbort, { once: true })
+    if (signal.aborted) onAbort()
+    work.then(resolve, error => reject(signal.aborted ? signal.reason : error))
+      .finally(() => signal.removeEventListener('abort', onAbort))
+  })
 }

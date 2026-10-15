@@ -1,3 +1,5 @@
+/** Regression coverage for CLI prompt boundaries and final answer preservation;
+ * simulated runners verify protocol behavior without contacting providers. */
 import { describe, expect, it, vi } from 'vitest'
 import type { StoredAIConnection } from '../../storage/config-store'
 import type { SecureProcessRunnerLike, SecureProcessRunInput } from '../secure-process-runner'
@@ -154,6 +156,12 @@ describe('CLI connectors', () => {
   it('parses text fallback and strips terminal decoration', () => {
     expect(parseClaudeOutput(JSON.stringify({ content: [{ text: '\u001b[32mplain\u001b[0m' }] }))).toBe('plain')
     expect(() => parseClaudeOutput('\u001b[32mplain\u001b[0m')).toThrow('valid JSON')
-    expect(parseCodexOutput(JSON.stringify({ output: 'ok' }))).toBe('ok')
+    expect(parseCodexOutput('\u001b[32mplain\u001b[0m')).toBe('plain')
   })
+
+  it.each(['{"facts":[{"claim":"偏好中文"}]}', '{"output":"用户要求的字段"}', '[1,2,3]', 'null', '"中文"'])(
+    'preserves Codex final JSON content instead of treating it as a protocol envelope: %s', (answer) => {
+      expect(parseCodexOutput(answer)).toBe(answer)
+    }
+  )
 })

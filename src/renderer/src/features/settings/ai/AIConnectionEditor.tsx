@@ -1,3 +1,5 @@
+/** Edits one cloud or CLI connection without exposing stored secrets. Submit
+ * payloads must match the transport-specific IPC contract; drafts stay local. */
 import { useEffect, useMemo, useState } from 'react'
 import type { AIConnectionPublic, AIConnectionTestPublic, AIModelDiscovery, AIModelPublic, AIProviderPresetPublic, AICapabilities, AIEndpointMode, AIProvider, AITransport, CapabilityVerificationPublic, ModelDiscoveryResult } from '@shared/domain/models'
 import type { DiscoverAIModelsInput, SaveAIConnectionInput, TestAIConnectionInput } from '@shared/contracts/ipc'
@@ -225,16 +227,18 @@ export function AIConnectionEditor({ mode, connection, draft, presets, busy, tes
       name: name.trim(),
       provider,
       transport,
-      endpointMode,
-      providerRegion: isMiniMax ? minimaxRegion : isKimi ? kimiRegion : undefined,
-      modelDiscovery,
-      modelListEndpoint: modelListEndpoint.trim() || undefined,
       model: model.trim() || undefined,
       capabilities,
       verification
     }
     if (isLocal) return { ...common, executablePath: executablePath.trim() } as SaveAIConnectionInput
-    return { ...common, baseUrl: baseUrl.trim(), apiKey: apiKey || undefined } as SaveAIConnectionInput
+    return {
+      ...common, baseUrl: baseUrl.trim(), apiKey: apiKey || undefined,
+      endpointMode,
+      providerRegion: isMiniMax ? minimaxRegion : isKimi ? kimiRegion : undefined,
+      modelDiscovery,
+      modelListEndpoint: modelListEndpoint.trim() || undefined
+    } as SaveAIConnectionInput
   }
 
   const discoverModels = async (): Promise<void> => {

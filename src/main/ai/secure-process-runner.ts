@@ -1,4 +1,7 @@
+/** Runs owned CLI processes without a shell. I/O decoding preserves UTF-8
+ * boundaries, limits are byte based, and aborted calls must never launch tools. */
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import { StringDecoder } from 'node:string_decoder'
 import { constants } from 'node:fs'
 import { access, mkdir, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -36,6 +39,7 @@ export class SecureProcessRunner implements SecureProcessRunnerLike {
   private readonly children = new Set<ChildProcessWithoutNullStreams>()
 
   async run(input: SecureProcessRunInput): Promise<SecureProcessResult> {
+    assertNotCancelled(input.signal)
     const started = Date.now()
     const timeoutMs = input.timeoutMs ?? DEFAULT_TIMEOUT_MS
     const maxOutputBytes = input.maxOutputBytes ?? DEFAULT_MAX_OUTPUT_BYTES
@@ -43,6 +47,7 @@ export class SecureProcessRunner implements SecureProcessRunnerLike {
     if (!isSafeExecutablePath(executablePath)) throw new AIError('UNSAFE_EXECUTABLE_PATH', 'The executable path is not safe to run.')
     await assertExecutableFile(executablePath)
     await mkdir(input.cwd, { recursive: true })
+    assertNotCancelled(input.signal)
 
     return new Promise<SecureProcessResult>((resolve, reject) => {
       let stdout = ''
@@ -52,9 +57,12 @@ export class SecureProcessRunner implements SecureProcessRunnerLike {
       let timedOut = false
       let outputTooLarge = false
       let cancelled = false
+      const stdoutDecoder = new StringDecoder('utf8')
+      const stderrDecoder = new StringDecoder('utf8')
 
       const child = spawn(executablePath, input.args, {
         shell: false,
+        windowsHide: true,
         cwd: input.cwd,
         env: createSafeProcessEnv(input.env)
       })
@@ -92,7 +100,7 @@ export class SecureProcessRunner implements SecureProcessRunnerLike {
 
       const capture = (chunk: Buffer, target: 'stdout' | 'stderr'): void => {
         outputBytes += chunk.byteLength
-        const text = stripAnsi(chunk.toString('utf8'))
+        const text = (target === 'stdout' ? stdoutDecoder : stderrDecoder).write(chunk)
         if (target === 'stdout') stdout += text
         else stderr += text
         if (outputBytes > maxOutputBytes && !outputTooLarge) {
@@ -103,10 +111,19 @@ export class SecureProcessRunner implements SecureProcessRunnerLike {
 
       child.stdout.on('data', (chunk: Buffer) => capture(chunk, 'stdout'))
       child.stderr.on('data', (chunk: Buffer) => capture(chunk, 'stderr'))
+      // Early CLI failure can close stdin while a long prompt is still writing.
+      // EPIPE is expected in that case; the exit/stderr conveys the actual error.
+      child.stdin.on('error', (error: NodeJS.ErrnoException) => {
+        if (error.code === 'EPIPE' || error.code === 'ERR_STREAM_DESTROYED') return
+        stopChild()
+        finish(() => reject(new AIError('LOCAL_TOOL_LAUNCH_FAILED', 'The local AI tool could not receive the request.', { cause: error })))
+      })
       if (input.stdin !== undefined) child.stdin.end(input.stdin, 'utf8')
       else child.stdin.end()
 
       child.on('close', (exitCode, signal) => {
+        stdout = stripAnsi(stdout + stdoutDecoder.end())
+        stderr = stripAnsi(stderr + stderrDecoder.end())
         finish(() => {
           if (cancelled) reject(new AIError('REQUEST_CANCELLED', 'The AI request was cancelled.'))
           else if (timedOut) reject(new AIError('LOCAL_TOOL_TIMEOUT', 'The local AI tool timed out.'))
@@ -181,6 +198,10 @@ export function stripAnsi(value: string): string {
 
 function windowedKill(child: ChildProcessWithoutNullStreams): void {
   setTimeout(() => {
-    if (!child.killed && child.exitCode === null) child.kill('SIGKILL')
+    if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
   }, 1_500).unref()
+}
+
+function assertNotCancelled(signal?: AbortSignal): void {
+  if (signal?.aborted) throw new AIError('REQUEST_CANCELLED', 'The AI request was cancelled.')
 }

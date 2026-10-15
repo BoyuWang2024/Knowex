@@ -1,8 +1,12 @@
+/** Legacy direct Codex adapter; shares the exec contract with the current
+ * agent backend and keeps request text on stdin in disposable working folders. */
 import type { AIConnectorContext, AIRequest, AIResponse } from '../ai-types'
 import { AIError } from '../ai-errors'
-import { cleanupCliWorkdir, createIsolatedCliWorkdir, stripAnsi, type SecureProcessRunnerLike } from '../secure-process-runner'
+import { cleanupCliWorkdir, createIsolatedCliWorkdir, type SecureProcessRunnerLike } from '../secure-process-runner'
 import { serializeCliPrompt } from '../cli-prompt-serializer'
-import { mapCliExit, stripCliOutput } from './claude-code-cli-connector'
+import { mapCliExit } from './claude-code-cli-connector'
+import { buildCodexExecArgs, parseCodexOutput } from '../codex-exec-protocol'
+export { parseCodexOutput } from '../codex-exec-protocol'
 import type { AIConnector } from './ai-connector'
 
 export class CodexCliConnector implements AIConnector {
@@ -13,17 +17,11 @@ export class CodexCliConnector implements AIConnector {
   async ask(request: AIRequest, context: AIConnectorContext): Promise<AIResponse> {
     if (request.images.length) throw new AIError('UNSUPPORTED_CAPABILITY', 'Codex CLI image input has not been verified in Knowex. Switch to an image-capable cloud connection.')
     if (!context.connection.executablePath) throw new AIError('LOCAL_TOOL_INVALID_PATH', 'Choose a Codex CLI executable before asking a question.')
-    const execHelp = await this.readExecHelp(context.connection.executablePath)
-    if (!/\busage:\s*codex\s+exec\b/i.test(execHelp) && !/\bcodex\s+exec\s+\[options\]/i.test(execHelp)) {
-      throw new AIError('LOCAL_TOOL_VERSION_UNSUPPORTED', 'This Codex CLI version does not expose a verified non-interactive exec command.')
-    }
+    const execHelp = await this.readExecHelp(context.connection.executablePath, context.signal)
 
     const workdir = createIsolatedCliWorkdir()
     try {
-      const args = ['exec']
-      if (/--skip-git-repo-check/.test(execHelp)) args.push('--skip-git-repo-check')
-      if (/--sandbox\b/.test(execHelp) && /\bread-only\b/.test(execHelp)) args.push('--sandbox', 'read-only')
-      if (context.connection.model && /--model\b/.test(execHelp)) args.push('--model', context.connection.model)
+      const args = buildCodexExecArgs(execHelp, context.connection.model)
       const result = await this.runner.run({
         executablePath: context.connection.executablePath,
         args,
@@ -42,7 +40,7 @@ export class CodexCliConnector implements AIConnector {
     }
   }
 
-  private async readExecHelp(executablePath: string): Promise<string> {
+  private async readExecHelp(executablePath: string, signal?: AbortSignal): Promise<string> {
     const workdir = createIsolatedCliWorkdir()
     try {
       const result = await this.runner.run({
@@ -50,7 +48,8 @@ export class CodexCliConnector implements AIConnector {
         args: ['exec', '--help'],
         cwd: workdir,
         timeoutMs: 10_000,
-        maxOutputBytes: 200_000
+        maxOutputBytes: 200_000,
+        signal
       })
       if (result.exitCode !== 0) throw mapCliExit(result.stderr || result.stdout)
       return `${result.stdout}\n${result.stderr}`
@@ -60,15 +59,5 @@ export class CodexCliConnector implements AIConnector {
     } finally {
       await cleanupCliWorkdir(workdir)
     }
-  }
-}
-
-export function parseCodexOutput(output: string): string {
-  const cleaned = stripCliOutput(output)
-  try {
-    const parsed = JSON.parse(cleaned) as { result?: string; output?: string; text?: string }
-    return (parsed.result ?? parsed.output ?? parsed.text ?? '').trim()
-  } catch {
-    return stripAnsi(cleaned).trim()
   }
 }

@@ -1,7 +1,8 @@
+/** Default Codex text backend. Publishes a final answer through AgentSession;
+ * cancellation also applies to capability probing before the actual request. */
 import { cleanupCliWorkdir, createIsolatedCliWorkdir, type SecureProcessRunnerLike } from '../../ai/secure-process-runner'
-import { AIError } from '../../ai/ai-errors'
 import { mapCliExit } from '../../ai/connectors/claude-code-cli-connector'
-import { parseCodexOutput } from '../../ai/connectors/codex-cli-connector'
+import { buildCodexExecArgs, parseCodexOutput } from '../../ai/codex-exec-protocol'
 import type { AgentExecOptions, AgentRequest, AgentSession } from '../core/agent-types'
 import type { LocalAgentBackend } from '../core/agent-backend'
 import { createAgentSession } from '../core/agent-session'
@@ -19,15 +20,9 @@ export class CodexExecBackend implements LocalAgentBackend {
   private async run(request: AgentRequest, options: AgentExecOptions, controller: ReturnType<typeof createAgentSession>): Promise<void> {
     const workdir = createIsolatedCliWorkdir()
     try {
-      const help = await probeHelp({ runner: this.runner, executablePath: request.executablePath, args: ['exec', '--help'], cwd: workdir, maxOutputBytes: 200_000 })
+      const help = await probeHelp({ runner: this.runner, executablePath: request.executablePath, args: ['exec', '--help'], cwd: workdir, maxOutputBytes: 200_000, signal: options.signal })
       if (!help.ok) throw mapCliExit(help.text)
-      if (!/\busage:\s*codex\s+exec\b/i.test(help.text) && !/\bcodex\s+exec\s+\[options\]/i.test(help.text)) {
-        throw new AIError('LOCAL_TOOL_VERSION_UNSUPPORTED', 'This Codex CLI version does not expose a verified non-interactive exec command.')
-      }
-      const args = ['exec']
-      if (/--skip-git-repo-check/.test(help.text)) args.push('--skip-git-repo-check')
-      if (/--sandbox\b/.test(help.text) && /\bread-only\b/.test(help.text)) args.push('--sandbox', 'read-only')
-      if (request.model && /--model\b/.test(help.text)) args.push('--model', request.model)
+      const args = buildCodexExecArgs(help.text, request.model)
       const result = await this.runner.run({
         executablePath: request.executablePath,
         args,

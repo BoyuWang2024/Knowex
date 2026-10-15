@@ -1,3 +1,5 @@
+/** Capability probes for local agent backends; probing observes the caller's
+ * cancellation so stopping a request does not wait for a separate help timeout. */
 import type { SecureProcessRunnerLike } from '../../ai/secure-process-runner'
 
 export interface CapabilityProbeResult {
@@ -12,13 +14,15 @@ export async function probeHelp(input: {
   cwd: string
   timeoutMs?: number
   maxOutputBytes?: number
+  signal?: AbortSignal
 }): Promise<CapabilityProbeResult> {
   const result = await input.runner.run({
     executablePath: input.executablePath,
     args: input.args,
     cwd: input.cwd,
     timeoutMs: input.timeoutMs ?? 10_000,
-    maxOutputBytes: input.maxOutputBytes ?? 300_000
+    maxOutputBytes: input.maxOutputBytes ?? 300_000,
+    signal: input.signal
   })
   return {
     ok: result.exitCode === 0,

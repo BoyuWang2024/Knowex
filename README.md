@@ -278,6 +278,8 @@ Knowex 通过 `http://localhost:23119/api/` 检查 Zotero Local API。`403 Forbi
 4. 需要截图问答时，再执行独立的图片能力测试。
 5. 在某条截图或文字批注中提问。
 
+使用 Codex CLI 时，在“本机工具检测”中添加检测到的独立 CLI，或填写直接可运行的 `.exe` 路径；模型可留空以沿用 CLI 配置。先在终端完成 CLI 登录，再在 Knowex 中测试并保存连接，最后点击“设为当前”。Knowex 复用 CLI 自身的登录，不要求另填 API Key。文本和中文 JSON 回答均保留原始内容，可用于记忆提取；截图仍需要支持图片的连接。支持 `--ephemeral` 的 Codex 版本会采用临时会话模式，问答历史由 Knowex 保存。
+
 远程自定义接口必须使用 HTTPS；只有明确的本地兼容服务可以使用 localhost HTTP。不要把 API Key 写入 URL 查询参数，也不要将不可信的中转地址当作官方提供商地址。
 
 ### Exa 学术搜索
@@ -378,6 +380,16 @@ npm run package:win
 ```
 
 `npm run test:e2e` 需要先完成构建，在隔离的配置目录和临时工作区中启动真实 Electron，检查首次启动、设置键盘导航和记忆编辑等流程。测试使用合成内容，不读取个人资料；截图及结果保存在 `test-results/electron/`，均不提交到 Git。新增或调整界面流程时应补充对应端到端回归。
+
+### 代码命令：Codex CLI 真实连通性检查（按需运行）
+
+```powershell
+npm run test:codex-live
+npm run build
+npm run test:e2e:live
+```
+
+这两项检查不会在普通测试中自动运行；它们使用电脑已有的 Codex CLI 登录，发送少量合成问题并消耗相应账户用量。第一项验证实际生产适配器返回中文 JSON，第二项在隔离 Electron 配置中验证添加、测试、设为当前与重开恢复。测试不会读取或保存 CLI Token，也不会修改个人 Knowex 设置。真实服务不可用时应如实记录失败，不能用离线模拟结果替代。
 
 预加载脚本运行于 Electron 沙箱中；其使用的 Zod 校验代码必须随 preload 一起打包，不能作为运行时外部依赖加载。修改预加载构建配置后，请停止开发进程并重新执行 `npm run dev`。
 

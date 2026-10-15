@@ -1,3 +1,5 @@
+/** Executes disposable Node children to verify process I/O, cancellation and
+ * limits. No real AI service or user files are needed for these regressions. */
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -42,6 +44,26 @@ describe('SecureProcessRunner', () => {
     const result = await new SecureProcessRunner().run({ executablePath: process.execPath, args: [script], cwd: dir })
 
     expect(result.exitCode).toBe(7)
+  })
+
+  it('preserves Chinese characters split across separate pipe chunks', async () => {
+    const { dir, script } = await makeScript(`
+      const text = Buffer.from('中文🙂');
+      process.stdout.write(text.subarray(0, 1));
+      process.stderr.write(text.subarray(0, 2));
+      setTimeout(() => { process.stdout.write(text.subarray(1)); process.stderr.write(text.subarray(2)); }, 100);
+    `)
+    const result = await new SecureProcessRunner().run({ executablePath: process.execPath, args: [script], cwd: dir })
+    expect(result.stdout).toBe('中文🙂')
+    expect(result.stderr).toBe('中文🙂')
+  })
+
+  it('does not validate or launch a tool after the request is already cancelled', async () => {
+    const controller = new AbortController()
+    controller.abort()
+    await expect(new SecureProcessRunner().run({
+      executablePath: 'C:\\does-not-exist\\codex.exe', args: [], cwd: 'unused', signal: controller.signal
+    })).rejects.toMatchObject({ code: 'REQUEST_CANCELLED' })
   })
 
   it('handles launch failure, timeout, cancellation, and output limit', async () => {
