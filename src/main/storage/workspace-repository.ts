@@ -91,6 +91,16 @@ export class WorkspaceRepository {
     return document
   }
 
+  /** A completed external write belongs to its original workspace. Merge only
+   * its receipt so later document titles/collections survive the network wait. */
+  async recordZoteroExport(documentId: string, parentItemKey: string, noteKey: string, pinnedPath: string): Promise<void> {
+    await this.mutateAt(pinnedPath, index => {
+      const document = index.documents.find(item => item.id === documentId)
+      if (!document || document.zoteroParentItemKey !== parentItemKey) throw new Error('The original Zotero document association has changed.')
+      document.zoteroExportNoteKey = noteKey
+    })
+  }
+
   async listRegions(documentId: string, pinnedPath?: string): Promise<RegionRecord[]> {
     return (await this.readIndex(pinnedPath)).regions
       .filter((region) => region.asset.anchor.documentId === documentId)

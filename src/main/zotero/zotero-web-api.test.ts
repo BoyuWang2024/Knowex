@@ -1,3 +1,5 @@
+/** Synthetic HTTP payload assertions complement the real-index export scope
+ * tests; no request reaches a live Zotero library. */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ConfigStore } from '../storage/config-store'
 import type { WorkspaceRepository } from '../storage/workspace-repository'
@@ -11,12 +13,13 @@ describe('Zotero Web API export', () => {
     vi.stubGlobal('fetch', fetchMock)
     const config = { getZoteroCredentials: vi.fn().mockResolvedValue({ userId: '12345', apiKey: 'secret' }) } as unknown as ConfigStore
     const repository = {
+      ensureWorkspace: vi.fn().mockResolvedValue('workspace-a'),
       getDocument: vi.fn().mockResolvedValue({ id: 'doc-1', title: 'Paper', source: 'zotero', zoteroParentItemKey: 'PARENT01' }),
       listRegions: vi.fn().mockResolvedValue([
         { asset: { id: 'H-1', kind: 'highlight', selectedText: 'evidence', anchor: { pageOrSlide: 2 } }, note: { title: '', annotation: 'important', tags: ['result'] } },
         { asset: { id: 'Z-1', kind: 'zotero', externalSource: 'zotero', anchor: { pageOrSlide: 1 } }, note: { title: 'Imported', annotation: '', tags: [] } }
       ]),
-      upsertDocument: vi.fn()
+      recordZoteroExport: vi.fn()
     } as unknown as WorkspaceRepository
     const api = new ZoteroWebApi(config, repository)
 
