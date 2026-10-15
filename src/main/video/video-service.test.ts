@@ -58,12 +58,50 @@ afterEach(async () => {
   await Promise.all(workspaces.splice(0).map((path) => rm(path, { recursive: true, force: true })))
 })
 
+/** Follow the actual preparation/host terminal sequence for completed fixtures. */
+async function registerCompleted(service: VideoService, requestId: string, input: AskVideoInput, answer: string): Promise<void> {
+  service.registerPendingAgentAsk(requestId, 7, await service.prepareAgentAsk(input))
+  service.recordAgentCompletion(requestId, answer)
+}
+
 describe('VideoService', () => {
+  it('rejects finalization before the host has received a successful terminal answer', async () => {
+    const { service, repository } = makeService()
+    await service.open({ url: 'dQw4w9WgXcQ' })
+    const requestId = crypto.randomUUID(), input = { videoId: 'dQw4w9WgXcQ', question: 'Q', timestampSeconds: 1, history: [] }
+    service.registerPendingAgentAsk(requestId, 7, await service.prepareAgentAsk(input))
+    await expect(service.completeAgentAsk({ requestId, answer: 'Premature renderer answer.' }, 7)).rejects.toThrow('completed')
+    expect(await repository.listVideoKnowledge(input.videoId)).toEqual([])
+    service.recordAgentCompletion(requestId, 'Actual completed answer.')
+    await expect(service.completeAgentAsk({ requestId, answer: 'Renderer override.' }, 7)).resolves.toMatchObject({ answer: 'Actual completed answer.' })
+    expect(await repository.listVideoKnowledge(input.videoId)).toHaveLength(1)
+  })
+
+  it('saves the transcript and Memory trace used during preparation even if subtitles change before completion', async () => {
+    const { service, prepareVideoAsk } = makeService()
+    await service.open({ url: 'dQw4w9WgXcQ' })
+    const input = { videoId: 'dQw4w9WgXcQ', question: 'Q', timestampSeconds: 10, history: [] }
+    await service.importTranscript({ videoId: input.videoId, segments: [{ startTimeSeconds: 0, endTimeSeconds: 20, text: 'Original frozen subtitle.' }] })
+    prepareVideoAsk.mockResolvedValueOnce({ ...prepared(), memoryTrace: { status: 'used', items: [] } })
+    const requestId = crypto.randomUUID()
+    const snapshot = await service.prepareAgentAsk(input)
+    service.registerPendingAgentAsk(requestId, 7, snapshot)
+    // Later callers cannot mutate the host-owned pending evidence either.
+    snapshot.transcriptText = 'Mutated preparation result.'
+    service.recordAgentCompletion(requestId, 'Host terminal answer.')
+    await service.importTranscript({ videoId: input.videoId, segments: [{ startTimeSeconds: 0, endTimeSeconds: 20, text: 'Later replacement subtitle.' }] })
+    const result = await service.completeAgentAsk({ requestId, answer: 'Different renderer answer.' }, 7)
+    expect(result.answer).toBe('Host terminal answer.')
+    expect(result.item.transcript).toContain('Original frozen subtitle.')
+    expect(result.item.transcript).not.toContain('Later replacement')
+    expect(result.memoryTrace).toEqual({ status: 'used', items: [] })
+  })
+
   it('binds streaming completion to its original workspace even when both contain the video', async () => {
     const { path, setWorkspace, service, repository } = makeService()
     await service.open({ url: 'dQw4w9WgXcQ' })
     const requestId = crypto.randomUUID()
-    service.registerPendingAgentAsk(requestId, 7, { videoId: 'dQw4w9WgXcQ', question: 'Q', timestampSeconds: 1, history: [] }, path)
+    await registerCompleted(service, requestId, { videoId: 'dQw4w9WgXcQ', question: 'Q', timestampSeconds: 1, history: [] }, 'late stream')
     setWorkspace(join(path, 'another-workspace')); await service.open({ url: 'dQw4w9WgXcQ' })
     await expect(service.completeAgentAsk({ requestId, answer: 'late stream' }, 7)).rejects.toThrow('workspace')
     expect(await repository.listVideoKnowledge('dQw4w9WgXcQ')).toEqual([])
@@ -246,14 +284,14 @@ describe('VideoService', () => {
     await service.open({ url: 'dQw4w9WgXcQ', title: 'Fixture video' })
     const requestId = crypto.randomUUID()
 
-    service.registerPendingAgentAsk(requestId, 7, {
+    await registerCompleted(service, requestId, {
       videoId: 'dQw4w9WgXcQ',
       question: 'What happened?',
       timestampSeconds: 22,
       transcriptText: '00:22 A visible concept appears.',
       includeImage: false,
       history: []
-    })
+    }, 'Streaming final answer.')
     const response = await service.completeAgentAsk({
       requestId,
       answer: 'Streaming final answer.'
@@ -261,7 +299,7 @@ describe('VideoService', () => {
 
     expect(response.answer).toBe('Streaming final answer.')
     expect(askVideo).not.toHaveBeenCalled()
-    expect(prepareVideoAsk).not.toHaveBeenCalled()
+    expect(prepareVideoAsk).toHaveBeenCalledOnce()
     expect(await repository.listVideoKnowledge('dQw4w9WgXcQ')).toHaveLength(1)
     const note = await readFile(join(path, 'notes', 'videos', 'dQw4w9WgXcQ.md'), 'utf8')
     expect(note.match(/Streaming final answer\./g)).toHaveLength(1)
@@ -272,25 +310,25 @@ describe('VideoService', () => {
     await service.open({ url: 'dQw4w9WgXcQ', title: 'Fixture video' })
     const requestId = crypto.randomUUID()
 
-    service.registerPendingAgentAsk(requestId, 7, {
+    await registerCompleted(service, requestId, {
       videoId: 'dQw4w9WgXcQ',
       question: 'What happened?',
       timestampSeconds: 22,
       transcriptText: '00:22 A visible concept appears.',
       includeImage: false,
       history: []
-    })
+    }, 'Streaming final answer.')
     await expect(service.completeAgentAsk({ requestId, answer: 'Streaming final answer.' }, 7)).resolves.toMatchObject({ answer: 'Streaming final answer.' })
     await expect(service.completeAgentAsk({ requestId, answer: 'Duplicate final answer.' }, 7)).rejects.toThrow('unknown, expired, cancelled, failed, or already finalized')
 
     const cancelledId = crypto.randomUUID()
-    service.registerPendingAgentAsk(cancelledId, 7, {
+    service.registerPendingAgentAsk(cancelledId, 7, await service.prepareAgentAsk({
       videoId: 'dQw4w9WgXcQ',
       question: 'Cancelled?',
       timestampSeconds: 23,
       includeImage: false,
       history: []
-    })
+    }))
     service.discardAgentAsk(cancelledId)
     await expect(service.completeAgentAsk({ requestId: cancelledId, answer: 'Should not persist.' }, 7)).rejects.toThrow('unknown, expired, cancelled, failed, or already finalized')
     await expect(service.completeAgentAsk({ requestId: crypto.randomUUID(), answer: 'Foreign completion.' }, 7)).rejects.toThrow('unknown, expired, cancelled, failed, or already finalized')
@@ -306,14 +344,14 @@ describe('VideoService', () => {
     await service.open({ url: 'BaW_jenozKc', title: 'Other video' })
     const requestId = crypto.randomUUID()
 
-    service.registerPendingAgentAsk(requestId, 7, {
+    await registerCompleted(service, requestId, {
       videoId: 'dQw4w9WgXcQ',
       question: 'Original question?',
       timestampSeconds: 44,
       transcriptText: '00:44 Original transcript.',
       includeImage: false,
       history: []
-    })
+    }, 'Bound to original video.')
     await service.completeAgentAsk({ requestId, answer: 'Bound to original video.' }, 7)
 
     expect(await repository.listVideoKnowledge('BaW_jenozKc')).toEqual([])
@@ -332,13 +370,13 @@ describe('VideoService', () => {
     await service.open({ url: 'dQw4w9WgXcQ', title: 'Fixture video' })
     const requestId = crypto.randomUUID()
 
-    service.registerPendingAgentAsk(requestId, 7, {
+    await registerCompleted(service, requestId, {
       videoId: 'dQw4w9WgXcQ',
       question: 'Original owner?',
       timestampSeconds: 45,
       includeImage: false,
       history: []
-    })
+    }, 'Right owner.')
 
     await expect(service.completeAgentAsk({ requestId, answer: 'Wrong owner.' }, 8)).rejects.toThrow('does not belong to this renderer')
     await expect(service.completeAgentAsk({ requestId, answer: 'Right owner.' }, 7)).resolves.toMatchObject({ answer: 'Right owner.' })

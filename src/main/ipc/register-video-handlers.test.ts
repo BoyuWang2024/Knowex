@@ -13,7 +13,7 @@ describe('registerVideoHandlers', () => {
   it('passes the provisional id and deferred preparation to the manager, registering only accepted context', async () => {
     const prepared = { workspacePath: 'D:\\fixture-workspace', connection: { transport: 'codex-cli' }, request: { messages: [], images: [] } }
     let lifecycle: AgentSessionLifecycleHooks | undefined
-    const video = { prepareAgentAsk: vi.fn(async () => prepared), registerPendingAgentAsk: vi.fn(), discardAgentAsk: vi.fn() }
+    const video = { prepareAgentAsk: vi.fn(async () => prepared), registerPendingAgentAsk: vi.fn(), discardAgentAsk: vi.fn(), recordAgentCompletion: vi.fn() }
     const requestId = crypto.randomUUID()
     const owner = { id: 7 }
     const startWithPreparation = vi.fn(async (sender, prepare, options) => {
@@ -28,7 +28,9 @@ describe('registerVideoHandlers', () => {
     const input = { requestId, videoId: 'dQw4w9WgXcQ', question: 'Q', timestampSeconds: 1, history: [] }
     await expect(captured.get(IPC_CHANNELS.videoAgentAskStart)!({ sender: owner }, input)).resolves.toEqual({ requestId })
     expect(video.prepareAgentAsk).toHaveBeenCalledWith(input)
-    expect(video.registerPendingAgentAsk).toHaveBeenCalledWith(requestId, owner.id, input, prepared.workspacePath)
+    expect(video.registerPendingAgentAsk).toHaveBeenCalledWith(requestId, owner.id, prepared)
+    lifecycle!.onTerminal!(requestId, { type: 'completed', output: 'Host terminal answer.' }, true)
+    expect(video.recordAgentCompletion).toHaveBeenCalledExactlyOnceWith(requestId, 'Host terminal answer.')
     lifecycle!.onTerminal!(requestId, { type: 'cancelled' }, true)
     lifecycle!.onTerminal!('undelivered', { type: 'completed', output: 'A' }, false)
     expect(video.discardAgentAsk.mock.calls).toEqual([[requestId], ['undelivered']])

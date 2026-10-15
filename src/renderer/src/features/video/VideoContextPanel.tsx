@@ -148,9 +148,9 @@ export function VideoContextPanel({ ocrText, onOcrText, onConfigureAI, section, 
       if (activeGeneration.current !== generation || currentVideoId.current !== requestVideoId || !agentAsk) return
       const answer = finalAgentAnswer(output, streamedText)
       try {
-        await agentAsk.complete(answer)
+        const saved = await agentAsk.complete(answer)
         if (activeGeneration.current !== generation || currentVideoId.current !== requestVideoId) return
-        setConversation(completedVideoConversation(conversation, user, assistant, answer))
+        setConversation(completedVideoConversation(conversation, user, assistant, saved.answer))
         setTab('chat')
       } catch (error) {
         if (activeGeneration.current === generation && currentVideoId.current === requestVideoId) setConversation(failedVideoConversation(conversation, user, assistant, error, text.askFailed))

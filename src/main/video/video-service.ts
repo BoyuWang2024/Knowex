@@ -22,10 +22,17 @@ const VIDEO_NOTE_END = '<!-- KNOWEX:VIDEO:END -->'
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 const VIDEO_AGENT_COMPLETION_TTL_MS = 10 * 60 * 1000
 
-interface PendingVideoAgentAsk {
-  workspacePath: Promise<string>
-  ownerWebContentsId: number
+export interface PreparedVideoAgentAsk extends PreparedAIAsk {
+  workspacePath: string
+  video: VideoRecord
   input: VideoAgentAskInput
+  transcriptText: string
+}
+
+interface PendingVideoAgentAsk {
+  snapshot: PreparedVideoAgentAsk
+  ownerWebContentsId: number
+  output?: string
   timeout?: NodeJS.Timeout
 }
 
@@ -156,27 +163,32 @@ export class VideoService {
     }
   }
 
-  async prepareAgentAsk(input: VideoAgentAskInput): Promise<PreparedAIAsk & { workspacePath: string }> {
+  async prepareAgentAsk(input: VideoAgentAskInput): Promise<PreparedVideoAgentAsk> {
+    input = cloneVideoAgentAskInput(input)
     const workspacePath = await this.repository.ensureWorkspace()
     const video = await this.repository.getVideo(input.videoId)
     const transcriptText = await this.resolveTranscriptText(video, input)
     const prepared = await this.ai.prepareVideoAsk({ ...input, transcriptText, imageDataUrl: input.includeImage ? input.imageDataUrl : undefined }, video)
     await this.assertWorkspace(workspacePath)
-    return { ...prepared, workspacePath }
+    return { ...prepared, workspacePath, video, input, transcriptText }
   }
 
-  registerPendingAgentAsk(requestId: string, ownerWebContentsId: number, input: VideoAgentAskInput, preparedWorkspacePath?: string): void {
+  registerPendingAgentAsk(requestId: string, ownerWebContentsId: number, snapshot: PreparedVideoAgentAsk): void {
     this.discardAgentAsk(requestId)
     const timeout = setTimeout(() => this.discardAgentAsk(requestId), VIDEO_AGENT_COMPLETION_TTL_MS)
     timeout.unref?.()
-    const workspacePath = preparedWorkspacePath ? Promise.resolve(preparedWorkspacePath) : this.repository.ensureWorkspace()
-    void workspacePath.catch(() => undefined) // Observe errors even when a request is cancelled before completion.
     this.pendingAgentAsks.set(requestId, {
-      workspacePath,
+      snapshot: structuredClone(snapshot),
       ownerWebContentsId,
-      input: cloneVideoAgentAskInput(input),
       timeout
     })
+  }
+
+  /** Called only by the host session manager after a delivered successful
+   * terminal event. Renderer acknowledgements cannot supply canonical answers. */
+  recordAgentCompletion(requestId: string, output: string): void {
+    const pending = this.pendingAgentAsks.get(requestId)
+    if (pending && pending.output === undefined) pending.output = output.trim()
   }
 
   discardAgentAsk(requestId: string): void {
@@ -190,16 +202,17 @@ export class VideoService {
     const pending = this.pendingAgentAsks.get(input.requestId)
     if (!pending) throw new Error('Video agent request is unknown, expired, cancelled, failed, or already finalized.')
     if (pending.ownerWebContentsId !== ownerWebContentsId) throw new Error('Video agent request does not belong to this renderer.')
+    if (pending.output === undefined) throw new Error('The video agent request has not completed yet.')
     this.discardAgentAsk(input.requestId)
-    const workspacePath = await pending.workspacePath
+    if (!pending.output) throw new Error('The video agent returned an empty answer.')
+    const { workspacePath, video, input: request, transcriptText, memoryTrace } = pending.snapshot
     await this.assertWorkspace(workspacePath)
-    const request = pending.input
-    const video = await this.repository.getVideo(request.videoId)
-    const transcriptText = await this.resolveTranscriptText(video, request)
     let imageAssetPath: string | undefined
     try {
       imageAssetPath = request.includeImage && request.imageDataUrl ? await this.saveVideoCapture(request.imageDataUrl, video.videoId, workspacePath) : undefined
-      return await this.persistAskResult(video, request, input.answer, transcriptText, imageAssetPath, undefined, workspacePath)
+      // Persist exactly the evidence sent to the agent, even when the user has
+      // edited subtitles or player state while the external process was running.
+      return await this.persistAskResult(video, request, pending.output, transcriptText, imageAssetPath, memoryTrace, workspacePath)
     } catch (error) {
       if (imageAssetPath) await this.deleteWorkspaceAsset(imageAssetPath, workspacePath).catch(() => undefined)
       throw error

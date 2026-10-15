@@ -30,7 +30,8 @@ test('Codex answers local video evidence, saves a note, stops a follow-up and re
   const composer = page.locator('.video-context-panel .chat-input textarea')
   await composer.fill('Read only the provided transcript. Return its sample label and sum in one short Chinese sentence. Do not use tools, access files or delegate work.')
   await composer.press('Control+Enter')
-  const answer = page.locator('article.chat-message.assistant').last()
+  // Match only the answer body, never the hidden evidence trace on failures.
+  const answer = page.locator('article.chat-message.assistant .reading-answer').last()
   await expect(answer).toContainText('KNOWEX-VIDEO-29', { timeout: 90_000 }); await expect(answer).toContainText('42')
   await expect(page.locator('.chat-message.pending')).toHaveCount(0)
   const records = await page.evaluate(videoId => window.knowex.video.listKnowledge(videoId), videoId)
