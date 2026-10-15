@@ -15,6 +15,10 @@
 .statusbar { display: flex; align-items: center; gap: 8px; padding: 0 12px; border-top: 1px solid var(--line); color: var(--muted); background: var(--surface); font-size: var(--text-meta); }
 .statusbar > span { display: inline-flex; align-items: center; gap: 4px; }
 .status-dot { width: 3px; height: 3px; flex: 0 0 3px; border-radius: 50%; background: #a7aaa5; }
-.toast { position: fixed; right: 20px; bottom: 42px; z-index: 100; display: flex; max-width: 430px; align-items: flex-start; gap: 8px; padding: 11px 13px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); box-shadow: 0 12px 30px rgba(30, 34, 31, .17); font-size: var(--text-secondary); line-height: 1.45; }
-.toast.error { color: var(--danger); border-color: #e2b8b3; background: var(--danger-soft); }
-.toast.success { color: var(--accent-label); border-color: #b9d0c2; background: var(--success-soft); }
+/* Keep notifications away from the right-side send/stop controls. */
+.toast { --notice-inset: 12px; --notice-gap: 8px; position: fixed; left: var(--notice-inset); bottom: calc(var(--statusbar-height, 28px) + var(--notice-inset)); z-index: 100; display: flex; max-width: min(430px, calc(100vw - 2 * var(--notice-inset))); align-items: flex-start; gap: var(--notice-gap); padding: var(--notice-inset); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--shadow-menu); font-size: var(--text-secondary); line-height: 1.45; }
+.toast > svg { flex-shrink: 0; margin-top: 4px; }
+.toast > span { min-width: 0; align-self: center; overflow-wrap: anywhere; max-height: 30vh; overflow: auto; }
+.toast > .icon-button { flex-shrink: 0; width: 28px; height: 28px; background: transparent; color: inherit; }
+.toast.error { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 35%, var(--line)); background: var(--danger-soft); }
+.toast.success { color: var(--success); border-color: color-mix(in srgb, var(--success) 35%, var(--line)); background: var(--success-soft); }

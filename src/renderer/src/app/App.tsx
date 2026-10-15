@@ -1,5 +1,5 @@
 /** Root renderer composition; feature behavior stays in dedicated hooks and feature modules. */
-import { BookOpen, Bot, Brain, CheckCircle2, FileText, FolderOpen, Scan, Settings, TriangleAlert, Video as VideoIcon } from 'lucide-react'
+import { BookOpen, Bot, Brain, CheckCircle2, FileText, FolderOpen, Scan, Settings, TriangleAlert, Video as VideoIcon, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { AIProviderPresetPublic, AISettingsPublic, AppSettingsPublic, RegionRecord, ZoteroWebSettingsPublic } from '@shared/domain/models'
 import { ApplicationMenu } from '../components/ApplicationMenu'
@@ -42,7 +42,7 @@ type ContentMode = 'documents' | 'video'
 export function App(): React.JSX.Element {
   const { t, language } = useI18n()
   const memoryText = MEMORY_TEXT[language]
-  const { notice, flash, showError } = useNotice()
+  const { notice, flash, showError, dismiss } = useNotice()
   const resumeInitialized = useRef(false)
   const resumeSaveFailed = useRef(false)
   const restoringSelection = useRef(false)
@@ -308,7 +308,11 @@ export function App(): React.JSX.Element {
         <span className={`memory-entry ${memory.status.status}`}><Brain size={12} /> {memoryText[memory.status.status]}</span>
       </footer>
 
-      {notice && <div className={`toast ${notice.kind}`}>{notice.kind === 'error' ? <TriangleAlert size={17} /> : <CheckCircle2 size={17} />}{notice.text}</div>}
+      {notice && <div className={`toast ${notice.kind}`} role={notice.kind === 'error' ? 'alert' : 'status'} aria-atomic="true">
+        {notice.kind === 'error' ? <TriangleAlert size={17} aria-hidden="true" /> : <CheckCircle2 size={17} aria-hidden="true" />}
+        <span>{notice.text}</span>
+        <button type="button" className="icon-button" aria-label={language === 'en-US' ? 'Dismiss notification' : '关闭通知'} onClick={dismiss}><X size={16} /></button>
+      </div>}
       <ZoteroSyncDialog attachment={zotero.pendingAttachment} webConfigured={zotero.webConfigured} loading={zotero.loading} initialOptions={zotero.pendingOptions} preferenceScope={zotero.preferenceScope} onCancel={() => zotero.setPendingAttachment(undefined)} onConfigure={() => openSettings('zotero')} onConfirm={(options) => { setContentMode('documents'); void zotero.open(options) }} />
       <SettingsDialog open={settingsOpen} initialSection={settingsSection} settings={aiSettings} providerPresets={providerPresets} memorySettings={memory.settings} zoteroSettings={zoteroWebSettings} appSettings={appSettings} onClose={() => setSettingsOpen(false)} onAISettingsChanged={(next) => { setAISettings(next); flash('success', t('notice.settingsSaved')) }} onMemorySettingsChanged={() => { void memory.refresh(); flash('success', t('notice.settingsSaved')) }} onShowGettingStarted={() => { setSettingsOpen(false); setOnboardingOpen(true) }} onError={showError} onSaveApp={async (input) => { try { setAppSettings(await window.knowex.preferences.save(input)) } catch (error) { showError(error); throw error } }} onSaveZotero={async (input) => { try { setZoteroWebSettings(await window.knowex.zotero.saveSettings(input)) } catch (error) { showError(error); throw error } }} />
       <MemoryCenterDialog key={session.workspace.path ?? 'none'} open={memoryOpen} memory={memory} documentId={session.current?.document.id} onClose={() => setMemoryOpen(false)} onOpenSource={async source => { await session.openSource(source); setContentMode('documents'); setMemoryOpen(false) }} />

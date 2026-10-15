@@ -2,7 +2,7 @@
  * PDF canvases retain source styling. Hidden views stay mounted to retain drafts. */
 .app-shell,.research-surface{--text-meta:12px;--text-secondary:14px;--text-control:14px;--text-body:15px;--reading-size:17px;--reading-leading:1.85;color:var(--ink);font-family:var(--font-sans)}
 [hidden]{display:none!important}
-.app-shell{grid-template-rows:auto minmax(0,1fr) 28px;background:var(--surface-2)}
+.app-shell{--statusbar-height:28px;grid-template-rows:auto minmax(0,1fr) var(--statusbar-height);background:var(--surface-2)}
 .topbar{--nav-gap:8px;--nav-padding:12px;min-height:60px;background:var(--glass);gap:var(--nav-gap);flex-wrap:wrap;padding:var(--nav-gap) var(--nav-padding)}
 .application-menu{display:flex;align-items:center;gap:0}
 .application-menu .button{border-color:transparent;background:transparent;padding:var(--nav-gap) var(--nav-padding);font-size:var(--text-control)}
@@ -26,6 +26,12 @@
 .workspace-research-host{height:100%;color:var(--ink);background:var(--surface-2)}
 .research-surface{height:100%;overflow:auto;background:var(--surface-2)}
 .research-surface .region-panel,.research-surface .video-context-panel{width:min(880px,100%);height:auto;min-height:100%;margin:0 auto;padding:24px}
+/* Video chat uses the available pane height, independent of document editors. */
+.research-surface .video-context-panel{height:100%;min-height:0}
+.research-surface .video-chat-view .chat-messages{flex:1;min-height:0;max-height:none;overflow:auto;overscroll-behavior:contain}
+.research-surface .video-chat-view .chat-message{flex-shrink:0}
+.research-surface .video-chat-composer .chat-input{margin-top:0;padding:var(--video-chat-gap)}
+.research-surface .video-chat-composer .chat-input textarea{min-height:64px;max-height:22vh;font-size:var(--text-body)}
 .research-surface .region-panel{overflow:visible}
 .research-surface .panel-heading{margin-bottom:16px}
 .research-surface .annotation-tool-section:not(.open){display:none}

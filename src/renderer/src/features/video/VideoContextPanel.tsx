@@ -2,7 +2,7 @@
 import { Bot, Check, Circle, Image, Save, Send, Square, Star, XCircle } from 'lucide-react'
 import { QuoteDraft } from '../chat/QuoteDraft'
 import { composeQuotedQuestion } from '../chat/message-markdown'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { AITransport, AskVideoResult, CapturedFrame, ChatMessage, TranscriptSegment, VideoKnowledgeItem, VideoRecord } from '@shared/domain/models'
 import { formatTimestamp } from '@shared/video/transcript'
 import { conversationHistory } from '@shared/domain/conversation'
@@ -45,6 +45,8 @@ export function VideoContextPanel({ ocrText, onOcrText, onConfigureAI, section, 
   const [question, setQuestion] = useState('')
   const [quote, setQuote] = useState<string>()
   const questionRef = useRef<HTMLTextAreaElement>(null)
+  const historyRef = useRef<HTMLDivElement>(null)
+  const followTail = useRef(true)
   const [conversation, setConversationState] = useState<VideoChatMessage[]>([])
   const conversationRef = useRef<VideoChatMessage[]>([])
   const [saveError, setSaveError] = useState('')
@@ -69,6 +71,7 @@ export function VideoContextPanel({ ocrText, onOcrText, onConfigureAI, section, 
   useEffect(() => {
     cancelOwnedRequest(true)
     currentVideoId.current = video?.videoId ?? null
+    followTail.current = true
     conversationRef.current = video?.conversation ?? []
     setConversationState(conversationRef.current)
     setQuestion('')
@@ -82,6 +85,7 @@ export function VideoContextPanel({ ocrText, onOcrText, onConfigureAI, section, 
     const requestVideoId = video?.videoId
     if (!requestVideoId || !question.trim() || asking || activeMode.current || conversation.length > 998) return
     const prompt = composeQuotedQuestion(question, quote)
+    followTail.current = true
     const history = conversationHistory(conversation)
     const user: ChatMessage = { id: crypto.randomUUID(), role: 'user', trace: { sourceId: `${video!.videoId} @ ${formatTimestamp(timestampSeconds)}`, page: 1, evidence: transcriptText, annotation: '', noteUpdatedAt: new Date().toISOString(), transport: aiTransport, imageCount: includeImage && capturedFrame ? 1 : 0, historyIds: history.map(message => message.id) }, content: prompt, createdAt: new Date().toISOString() }
     const assistant: ChatMessage = { id: crypto.randomUUID(), role: 'assistant', parentId: user.id, trace: user.trace, content: '', createdAt: new Date().toISOString() }
@@ -213,11 +217,20 @@ export function VideoContextPanel({ ocrText, onOcrText, onConfigureAI, section, 
     }
   }
 
+  // Follow new output only while the user is at the end. Reading older turns
+  // never moves the composer or forces the history back to the newest reply.
+  useLayoutEffect(() => {
+    const history = historyRef.current
+    if (history && followTail.current) history.scrollTop = history.scrollHeight
+  }, [tab, conversation, streamingAssistant?.content, asking])
+
   return (
     <div className="video-context-panel">
-      {saveError && <p className="inline-error" role="alert">{saveError}<button className="button" onClick={() => setConversation(conversationRef.current)}>{language === 'en-US' ? 'Retry save' : '重试保存'}</button></p>}
-      <div className="video-tabs">
-        {(['context', 'chat', 'records'] as const).map((item) => <button type="button" key={item} className={tab === item ? 'active' : ''} onClick={() => setTab(item)}>{text.tabs[item]}</button>)}
+      <div className="video-panel-heading">
+        {saveError && <p className="inline-error" role="alert">{saveError}<button className="button" onClick={() => setConversation(conversationRef.current)}>{language === 'en-US' ? 'Retry save' : '重试保存'}</button></p>}
+        <div className="video-tabs">
+          {(['context', 'chat', 'records'] as const).map((item) => <button type="button" key={item} className={tab === item ? 'active' : ''} onClick={() => setTab(item)}>{text.tabs[item]}</button>)}
+        </div>
       </div>
       {tab === 'context' && (
         <div className="video-context-view">
@@ -234,20 +247,25 @@ export function VideoContextPanel({ ocrText, onOcrText, onConfigureAI, section, 
       )}
       {tab === 'chat' && (
         <div className="video-chat-view">
-          <div className="chat-messages">
+          <div className="chat-messages" ref={historyRef} onScroll={event => { const node = event.currentTarget; followTail.current = node.scrollHeight - node.scrollTop - node.clientHeight < 32 }}>
             {conversation.map((message) => <ConversationMessage key={message.id} message={message} onQuote={(value) => { setQuote(value); questionRef.current?.focus() }} />)}
             {streamingAssistant && <div className="chat-message assistant pending"><span>AI</span><ReadingAnswer content={streamingAssistant.content} /><span aria-hidden="true">▌</span></div>}
             {asking && !streamingAssistant && <div className="chat-message assistant pending"><span>AI</span><p>{text.asking}</p></div>}
           </div>
-          {capturedFrame && <button type="button" className={`chat-attach-button ${includeImage ? 'active' : ''}`} disabled={asking} onClick={() => setIncludeImage((value) => !value)}><Image size={14} />{includeImage ? text.imageIncluded : text.imageExcluded}</button>}
-          {capturedFrame && <button className="button" onClick={() => setTab('context')}>{ocrText ? (language === 'en-US' ? 'Review OCR context' : '查看 OCR 依据') : (language === 'en-US' ? 'Recognize frame text' : '识别画面文字')}</button>}
-          {conversation.length > 998 && <p role="status">{language === 'en-US' ? 'This video has reached its 1000-message limit. Existing history is retained.' : '此视频已达到 1000 条消息上限，已有历史完整保留。'}</p>}
-          <>{quote && <QuoteDraft text={quote} onRemove={() => setQuote(undefined)} />}<div className="chat-input">
-            <textarea ref={questionRef} rows={2} value={question} placeholder={text.questionPlaceholder} onChange={(event) => setQuestion(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); void ask() } }} />
-            {asking
-              ? <button type="button" className="icon-button" disabled={stopping} title={text.stop} aria-label={text.stop} onClick={() => void cancel()}><Square size={15} /></button>
-              : <button type="button" className="icon-button primary" aria-label={language === 'en-US' ? 'Send' : '发送'} disabled={busy || asking || !question.trim() || conversation.length > 998} onClick={() => void ask()}><Send size={16} /></button>}
-          </div></>
+          <div className="video-chat-composer">
+            <div className="video-chat-options">
+              {capturedFrame && <button type="button" className={`chat-attach-button ${includeImage ? 'active' : ''}`} disabled={asking} onClick={() => setIncludeImage((value) => !value)}><Image size={14} />{includeImage ? text.imageIncluded : text.imageExcluded}</button>}
+              {capturedFrame && <button className="button" onClick={() => setTab('context')}>{ocrText ? (language === 'en-US' ? 'Review OCR context' : '查看 OCR 依据') : (language === 'en-US' ? 'Recognize frame text' : '识别画面文字')}</button>}
+            </div>
+            {conversation.length > 998 && <p role="status">{language === 'en-US' ? 'This video has reached its 1000-message limit. Existing history is retained.' : '此视频已达到 1000 条消息上限，已有历史完整保留。'}</p>}
+            {quote && <QuoteDraft text={quote} onRemove={() => setQuote(undefined)} />}
+            <div className="chat-input">
+              <textarea ref={questionRef} rows={2} value={question} placeholder={text.questionPlaceholder} onChange={(event) => setQuestion(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); void ask() } }} />
+              {asking
+                ? <button type="button" className="icon-button" disabled={stopping} title={text.stop} aria-label={text.stop} onClick={() => void cancel()}><Square size={15} /></button>
+                : <button type="button" className="icon-button primary" aria-label={language === 'en-US' ? 'Send' : '发送'} disabled={busy || asking || !question.trim() || conversation.length > 998} onClick={() => void ask()}><Send size={16} /></button>}
+            </div>
+          </div>
         </div>
       )}
       {tab === 'records' && (

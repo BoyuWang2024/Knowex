@@ -39,13 +39,19 @@
 .video-capture-preview img { width: 88px; height: 52px; object-fit: contain; border: 1px solid var(--line); border-radius: 6px; background: #111; }
 .video-capture-preview span { color: var(--muted); font-size: var(--text-secondary); }
 
-.video-context-panel { display: grid; min-height: 0; grid-template-rows: 38px minmax(0, 1fr); }
-.video-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; border-bottom: 1px solid var(--line); padding: 5px; }
+.video-context-panel { --video-chat-gap: 8px; display: grid; min-height: 0; grid-template-rows: auto minmax(0, 1fr); }
+.video-tabs { display: grid; min-height: 38px; grid-template-columns: repeat(3, 1fr); gap: 4px; border-bottom: 1px solid var(--line); padding: 5px; }
 .video-tabs button { border: 0; border-radius: 6px; color: var(--muted); background: transparent; font-size: var(--text-secondary); font-weight: 700; cursor: pointer; }
 .video-tabs button.active { color: var(--accent-label); background: var(--green-soft); }
 .video-context-view,
 .video-chat-view,
 .video-records-view { min-height: 0; overflow: auto; padding: 12px; }
+/* The history owns scrolling. Composer controls stay reachable during a reply. */
+.video-chat-view { display: flex; flex-direction: column; overflow: hidden; gap: var(--video-chat-gap); }
+.video-chat-composer { flex-shrink: 0; display: flex; flex-direction: column; gap: var(--video-chat-gap); }
+.video-chat-options { display: flex; flex-wrap: wrap; gap: var(--video-chat-gap); }
+.video-chat-options:empty { display: none; }
+.video-chat-composer .quote-draft { max-height: min(160px, 20vh); overflow: auto; }
 .context-row { display: flex; justify-content: space-between; gap: 10px; border-bottom: 1px solid var(--line); padding: 8px 0; font-size: var(--text-secondary); }
 .context-row strong { color: var(--muted-strong); }
 .context-row span { color: var(--muted); text-align: right; }
