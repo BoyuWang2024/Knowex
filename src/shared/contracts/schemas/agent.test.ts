@@ -2,13 +2,14 @@ import { describe, expect, it } from 'vitest'
 import { agentCancelInputSchema, agentIPCEventSchema, agentStartInputSchema } from './agent'
 
 describe('Agent IPC schemas', () => {
-  it('validates start input without renderer-provided request ids or process controls', () => {
-    expect(() => agentStartInputSchema.parse({ regionId: 'r1', question: 'Q', history: [], requestId: 'renderer-id' })).not.toThrow()
+  it('accepts only a provisional UUID while excluding renderer-provided process controls', () => {
+    expect(() => agentStartInputSchema.parse({ regionId: 'r1', question: 'Q', history: [], requestId: 'renderer-id' })).toThrow()
+    const requestId = crypto.randomUUID()
     const parsed = agentStartInputSchema.parse({
       regionId: 'r1',
       question: 'Q',
       history: [],
-      requestId: crypto.randomUUID(),
+      requestId,
       ownerWebContentsId: 123,
       sessionId: 'session-from-renderer',
       executablePath: 'C:\\Tools\\codex.exe',
@@ -20,7 +21,7 @@ describe('Agent IPC schemas', () => {
       appServer: true
     })
 
-    expect(parsed).not.toHaveProperty('requestId')
+    expect(parsed.requestId).toBe(requestId)
     expect(parsed).not.toHaveProperty('ownerWebContentsId')
     expect(parsed).not.toHaveProperty('sessionId')
     expect(parsed).not.toHaveProperty('executablePath')

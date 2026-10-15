@@ -181,18 +181,24 @@ export function AnnotationChat({ draftScope = '', region, annotationContext, con
     })
 
     try {
-      const { requestId } = await window.knowex.ai.agent.start(buildAnnotationAgentStartInput(region, prompt, history, annotationContext, imageAttached, transientImages.map((image) => image.dataUrl)))
+      const requestId = crypto.randomUUID()
+      activeRequestId.current = requestId
+      router.bind(requestId)
+      await window.knowex.ai.agent.start({ ...buildAnnotationAgentStartInput(region, prompt, history, annotationContext, imageAttached, transientImages.map((image) => image.dataUrl)), requestId })
       if (activeGeneration.current !== generation) {
         await window.knowex.ai.agent.cancel(requestId).catch(() => undefined)
         return
       }
-      activeRequestId.current = requestId
-      router.bind(requestId)
+      if (cleaned) return
       if (stopRequested.current) await window.knowex.ai.agent.cancel(requestId)
     } catch (error) {
       if (activeGeneration.current !== generation) return
-      onConversationChange([...conversation, user, { ...assistant, status: 'failed', content: language === 'en-US' ? 'Request failed; context retained.' : '请求失败，依据已保留。' }])
-      onError(error)
+      if (stopRequested.current) {
+        onConversationChange([...conversation, user, { ...assistant, status: 'cancelled', content: streamedText || (language === 'en-US' ? 'Stopped' : '已停止') }])
+      } else {
+        onConversationChange([...conversation, user, { ...assistant, status: 'failed', content: language === 'en-US' ? 'Request failed; context retained.' : '请求失败，依据已保留。' }])
+        onError(error)
+      }
       cleanup()
     }
   }

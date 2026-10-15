@@ -4,7 +4,8 @@ import type { AgentIPCEvent, AgentStartInput } from '../../../shared/contracts/s
 import { IPC_CHANNELS } from '../../../shared/contracts/channels'
 import type { StoredAIConnection } from '../../storage/config-store'
 import type { AIRequest } from '../../ai/ai-types'
-import { normalizeAIRequestTimeoutMs, type PreparedAIAsk } from '../../ai/ai-service'
+import type { PreparedAIAsk } from '../../ai/ai-service'
+import { normalizeAIRequestTimeoutMs, waitForRequest } from '../../ai/request-lifecycle'
 import { AIError } from '../../ai/ai-errors'
 import { serializeCliPrompt } from '../../ai/cli-prompt-serializer'
 import { LocalAgentRuntime } from '../runtime/local-agent-runtime'
@@ -43,6 +44,7 @@ export interface AgentSessionLifecycleHooks {
 
 export class AgentSessionManager {
   private readonly active = new Map<string, ActiveAgentRequest>()
+  private readonly preparing = new Map<string, { ownerWebContentsId: number; controller: AbortController; done: Promise<void> }>()
   private pendingStarts = 0
   private disposed = false
 
@@ -54,11 +56,30 @@ export class AgentSessionManager {
 
   async start(owner: WebContents, input: AgentStartInput): Promise<{ requestId: string }> {
     this.reserveStartSlot()
+    const requestId = input.requestId ?? randomUUID()
+    const controller = new AbortController()
+    const startedAt = Date.now()
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let settled!: () => void
+    const done = new Promise<void>(resolve => { settled = resolve })
+    const onDestroyed = (): void => controller.abort(new AIError('REQUEST_CANCELLED', 'The renderer was destroyed.'))
     try {
-      const prepared = await this.preparer.prepareAsk(input)
-      return this.startPreparedAfterSlotReserved(owner, prepared)
+      if (this.active.has(requestId) || this.preparing.has(requestId)) throw new AgentSessionManagerError('BUSY', 'A request with this id is already running.')
+      if (owner.isDestroyed()) throw new AgentSessionManagerError('START_FAILED', 'The renderer is no longer available.')
+      this.preparing.set(requestId, { ownerWebContentsId: owner.id, controller, done })
+      owner.once('destroyed', onDestroyed)
+      timer = setTimeout(() => controller.abort(new AIError('TIMEOUT', 'The local agent request timed out during preparation.')), normalizeAIRequestTimeoutMs(undefined))
+      timer.unref?.()
+      const prepared = await waitForRequest(this.preparer.prepareAsk(input), controller.signal)
+      controller.signal.throwIfAborted()
+      if (Date.now() - startedAt >= normalizeAIRequestTimeoutMs(prepared.connection.timeoutMs)) throw new AIError('TIMEOUT', 'The local agent request timed out during preparation.')
+      return this.startPreparedAfterSlotReserved(owner, prepared, undefined, { requestId, controller, startedAt })
     } finally {
+      clearTimeout(timer)
+      owner.removeListener('destroyed', onDestroyed)
+      if (this.preparing.get(requestId)?.controller === controller) this.preparing.delete(requestId)
       this.pendingStarts -= 1
+      settled()
     }
   }
 
@@ -72,7 +93,7 @@ export class AgentSessionManager {
   }
 
   cancel(owner: WebContents, requestId: string): { cancelled: boolean } {
-    const active = this.active.get(requestId)
+    const active = this.active.get(requestId) ?? this.preparing.get(requestId)
     if (!active || active.ownerWebContentsId !== owner.id) return { cancelled: false }
     active.controller.abort(new AIError('REQUEST_CANCELLED', 'The streaming agent request was cancelled.'))
     return { cancelled: true }
@@ -82,16 +103,20 @@ export class AgentSessionManager {
     if (this.disposed) return
     this.disposed = true
     const active = [...this.active.values()]
-    for (const request of active) request.controller.abort(new AIError('REQUEST_CANCELLED', 'Knowex is shutting down.'))
-    await Promise.race([
-      Promise.allSettled(active.map((request) => request.done)),
-      new Promise((resolve) => setTimeout(resolve, 2_000))
-    ])
+    const pending = [...this.preparing.values()]
+    for (const request of [...active, ...pending]) request.controller.abort(new AIError('REQUEST_CANCELLED', 'Knowex is shutting down.'))
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      await Promise.race([
+        Promise.allSettled([...active, ...pending].map(request => request.done)),
+        new Promise(resolve => { timer = setTimeout(resolve, 2_000) })
+      ])
+    } finally { clearTimeout(timer) }
     for (const request of active) this.cleanup(request)
   }
 
   activeCount(): number {
-    return this.active.size
+    return this.active.size + this.preparing.size
   }
 
   private async run(active: ActiveAgentRequest, prepared: PreparedAIAsk): Promise<void> {
@@ -102,12 +127,14 @@ export class AgentSessionManager {
     let eventsDone: Promise<void> | undefined
 
     const timeoutPromise = new Promise<never>((_, reject) => {
-      timeout = setTimeout(() => {
+      const onTimeout = (): void => {
         timedOut = true
         active.controller.abort(new AIError('TIMEOUT', 'The local agent request timed out.'))
         reject(new AIError('TIMEOUT', 'The local agent request timed out.'))
-      }, normalizeAIRequestTimeoutMs(prepared.connection.timeoutMs))
-      timeout.unref?.()
+      }
+      const remaining = normalizeAIRequestTimeoutMs(prepared.connection.timeoutMs) - (Date.now() - active.startedAt)
+      if (remaining <= 0) onTimeout()
+      else { timeout = setTimeout(onTimeout, remaining); timeout.unref?.() }
     })
     const abortPromise = new Promise<never>((_, reject) => {
       const onAbort = (): void => reject(active.controller.signal.reason ?? new AIError('REQUEST_CANCELLED', 'The streaming agent request was cancelled.'))
@@ -118,8 +145,12 @@ export class AgentSessionManager {
       active.controller.signal.addEventListener('abort', onAbort, { once: true })
       removeAbortListener = () => active.controller.signal.removeEventListener('abort', onAbort)
     })
+    // Observe both branches even when a pre-expired budget prevents execute().
+    void timeoutPromise.catch(() => undefined)
+    void abortPromise.catch(() => undefined)
 
     try {
+      active.controller.signal.throwIfAborted()
       const session = await Promise.race([this.runtime.execute(backendIdForTransport(prepared.connection.transport), {
         provider: prepared.connection.provider,
         executablePath: prepared.connection.executablePath ?? '',
@@ -157,20 +188,21 @@ export class AgentSessionManager {
     this.pendingStarts += 1
   }
 
-  private startPreparedAfterSlotReserved(owner: WebContents, prepared: PreparedAIAsk, hooks?: AgentSessionLifecycleHooks): { requestId: string } {
+  private startPreparedAfterSlotReserved(owner: WebContents, prepared: PreparedAIAsk, hooks?: AgentSessionLifecycleHooks, initial?: { requestId: string; controller: AbortController; startedAt: number }): { requestId: string } {
+    if (this.disposed) throw new AgentSessionManagerError('DISPOSED', 'Local agent streaming is shutting down.')
     assertLocalAgentConnection(prepared.connection)
     if (prepared.request.images.length > 0) throw new AgentSessionManagerError('UNSUPPORTED_TRANSPORT', 'Local agent streaming does not support image input in Phase 2A.')
     if (!prepared.connection.executablePath) throw new AgentSessionManagerError('NOT_CONFIGURED', 'Choose a local agent executable before starting a streaming request.')
     if (owner.isDestroyed()) throw new AgentSessionManagerError('START_FAILED', 'The renderer is no longer available.')
 
-    const requestId = randomUUID()
-    const controller = new AbortController()
+    const requestId = initial?.requestId ?? randomUUID()
+    const controller = initial?.controller ?? new AbortController()
     const active: ActiveAgentRequest = {
       requestId,
       ownerWebContentsId: owner.id,
       owner,
       controller,
-      startedAt: Date.now(),
+      startedAt: initial?.startedAt ?? Date.now(),
       queue: [],
       terminalSent: false,
       onDestroyed: () => {

@@ -44,6 +44,82 @@ describe('AgentSessionManager', () => {
     vi.useRealTimers()
   })
 
+  it('allows the owner to cancel preparation by its provisional request id and never launches late work', async () => {
+    const requestId = crypto.randomUUID()
+    let finish!: (value: PreparedAIAsk) => void
+    const execute = vi.fn()
+    const manager = new AgentSessionManager({ prepareAsk: () => new Promise(resolve => { finish = resolve }) }, runtimeWithBackend({ execute }), 1)
+    const owner = new FakeWebContents(1)
+    const starting = manager.start(owner as never, { ...input, requestId })
+    const assertion = expect(starting).rejects.toMatchObject({ code: 'REQUEST_CANCELLED' })
+    expect(manager.cancel(new FakeWebContents(2) as never, requestId)).toEqual({ cancelled: false })
+    expect(manager.cancel(owner as never, requestId)).toEqual({ cancelled: true })
+    finish(prepared())
+    await assertion
+    expect(execute).not.toHaveBeenCalled()
+    expect(owner.listenerCount('destroyed')).toBe(0)
+    await manager.dispose()
+  })
+
+  it('bounds preparation and frees its concurrency slot when it never resolves', async () => {
+    vi.useFakeTimers()
+    const execute = vi.fn()
+    const manager = new AgentSessionManager({ prepareAsk: () => new Promise(() => {}) }, runtimeWithBackend({ execute }), 1)
+    const starting = manager.start(new FakeWebContents(1) as never, input)
+    const assertion = expect(starting).rejects.toMatchObject({ code: 'TIMEOUT' })
+    await vi.advanceTimersByTimeAsync(90_000)
+    expect(manager.activeCount()).toBe(0)
+    await assertion
+    expect(execute).not.toHaveBeenCalled()
+    expect(vi.getTimerCount()).toBe(0)
+    await manager.dispose()
+  }, 2000)
+
+  it('rejects duplicate provisional ids without replacing their owner and cancels preparation on owner destruction', async () => {
+    const requestId = crypto.randomUUID()
+    const execute = vi.fn()
+    const manager = new AgentSessionManager({ prepareAsk: () => new Promise(() => {}) }, runtimeWithBackend({ execute }))
+    const owner = new FakeWebContents(1)
+    const starting = manager.start(owner as never, { ...input, requestId })
+    const assertion = expect(starting).rejects.toMatchObject({ code: 'REQUEST_CANCELLED' })
+    await expect(manager.start(new FakeWebContents(2) as never, { ...input, requestId })).rejects.toMatchObject({ code: 'BUSY' })
+    expect(manager.activeCount()).toBe(1)
+    owner.emit('destroyed')
+    await assertion
+    expect(manager.activeCount()).toBe(0)
+    expect(execute).not.toHaveBeenCalled()
+    await manager.dispose()
+  })
+
+  it('counts preparation time against the selected connection budget before any backend starts', async () => {
+    vi.useFakeTimers()
+    let finish!: (value: PreparedAIAsk) => void
+    const execute = vi.fn()
+    const manager = new AgentSessionManager({ prepareAsk: () => new Promise(resolve => { finish = resolve }) }, runtimeWithBackend({ execute }))
+    const starting = manager.start(new FakeWebContents(1) as never, input)
+    const assertion = expect(starting).rejects.toMatchObject({ code: 'TIMEOUT' })
+    await vi.advanceTimersByTimeAsync(11_000)
+    finish(prepared({ timeoutMs: 10_000 }))
+    await assertion
+    expect(execute).not.toHaveBeenCalled()
+    await manager.dispose()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('aborts pending preparation on disposal and rejects its late result', async () => {
+    let finish!: (value: PreparedAIAsk) => void
+    const execute = vi.fn()
+    const manager = new AgentSessionManager({ prepareAsk: () => new Promise(resolve => { finish = resolve }) }, runtimeWithBackend({ execute }))
+    const owner = new FakeWebContents(1)
+    const starting = manager.start(owner as never, input)
+    const assertion = expect(starting).rejects.toMatchObject({ code: 'REQUEST_CANCELLED' })
+    await manager.dispose()
+    finish(prepared())
+    await assertion
+    expect(execute).not.toHaveBeenCalled()
+    expect(owner.listenerCount('destroyed')).toBe(0)
+  })
+
   it('generates a requestId, routes ordered events to only the owning WebContents, and sends one terminal event', async () => {
     let controller!: AgentSessionController
     const runtime = runtimeWithBackend({

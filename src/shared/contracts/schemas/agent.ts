@@ -6,7 +6,7 @@ const shortTextSchema = z.string().max(500)
 const deltaTextSchema = z.string().max(64_000)
 const finalOutputSchema = z.string().max(1_000_000)
 
-export const agentStartInputSchema = askAIInputSchema.omit({ requestId: true })
+export const agentStartInputSchema = askAIInputSchema.omit({ requestId: true }).extend({ requestId: requestIdSchema.optional() })
 
 export type AgentStartInput = z.infer<typeof agentStartInputSchema>
 
