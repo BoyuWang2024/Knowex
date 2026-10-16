@@ -21,6 +21,7 @@ for (const theme of ['light', 'dark']) {
   test(`startup shows loading in ${theme}, then restores keyboard access without replay`, async ({ knowex }, testInfo) => {
     const { app, page, errors } = knowex
     await finishOnboarding(page)
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
     const saved = await page.evaluate(async theme => {
       const current = await window.knowex.preferences.get()
       return window.knowex.preferences.save({ ...current, appearance: { ...current.appearance, theme } })
@@ -38,6 +39,9 @@ for (const theme of ['light', 'dark']) {
       expect(sample.ratio, sample.label).toBeGreaterThanOrEqual(4.5)
     }
     await expect(splash.locator('.startup-mark')).toHaveCSS('opacity', '1')
+    const loader = splash.locator('.startup-track > span')
+    const transform = await loader.evaluate(element => getComputedStyle(element).transform)
+    await expect.poll(() => loader.evaluate(element => getComputedStyle(element).transform)).not.toBe(transform)
     await page.screenshot({ path: testInfo.outputPath(`startup-${theme}.png`) })
     await app.evaluate(() => globalThis.releaseStartup())
     await expect(splash).toHaveCount(0)
