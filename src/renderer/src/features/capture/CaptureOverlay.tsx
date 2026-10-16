@@ -1,7 +1,7 @@
 /** Capture and annotation overlay; forwards evidence intents to the reader.
- * Draft coordinates are normalized to survive pane/zoom changes. A saved
- * screenshot uses a compact note anchor, never a persistent selection box. */
-import { Camera, Check, MapPin, RotateCcw, X } from 'lucide-react'
+ * Draft coordinates are normalized to survive pane/zoom changes. App forwards
+ * an active id only in the notes view; saved crops render only that outline. */
+import { Check, MapPin, RotateCcw, X } from 'lucide-react'
 import { useEffect, useState, type CSSProperties, type MouseEvent, type PointerEvent as ReactPointerEvent, type RefObject } from 'react'
 import { rectFromPoints, type Point } from '@shared/domain/coordinates'
 import { annotationKind, type NormalizedRect, type RegionRecord } from '@shared/domain/models'
@@ -25,7 +25,7 @@ interface Props {
 }
 
 export function CaptureOverlay({ tool, canvasRef, regions, activeRegionId, onCancel, onConfirm, onCreateNote, onRegionClick }: Props): React.JSX.Element {
-  const { t, language } = useI18n()
+  const { t } = useI18n()
   const [start, setStart] = useState<Point | null>(null)
   const [end, setEnd] = useState<Point | null>(null)
   const [evidenceMenu, setEvidenceMenu] = useState<{ x: number; y: number }>()
@@ -97,6 +97,7 @@ export function CaptureOverlay({ tool, canvasRef, regions, activeRegionId, onCan
         {regions.flatMap((region) => {
           const kind = annotationKind(region)
           if (kind === 'zotero') return []
+          if (kind === 'snapshot' && region.note.id !== activeRegionId) return []
           const rects = (kind === 'highlight' || kind === 'underline') && region.asset.rects?.length
               ? region.asset.rects
               : [region.asset.anchor.rect]
@@ -117,21 +118,14 @@ export function CaptureOverlay({ tool, canvasRef, regions, activeRegionId, onCan
               '--highlight-alpha': kind === 'highlight' ? highlightAlpha(rect, regions) : undefined
             } as CSSProperties
             if (kind === 'snapshot') {
-              const label = language === 'en-US'
-                ? `Open screenshot note: ${region.note.title || region.asset.id}`
-                : `打开截图笔记：${region.note.title || region.asset.id}`
-              // Keep the evidence reachable without drawing a rectangle over the
-              // document. The original normalized crop remains stored unchanged.
-              return <button
-                type="button"
+              // This is a locator for the selected note, not a persistent page
+              // control. It must not intercept text selection or crop the source.
+              return <span
                 key={`${region.note.id}-${index}`}
-                className="snapshot-note-marker"
-                style={{ left: style.left, top: style.top, pointerEvents: tool === 'none' ? 'auto' : 'none' }}
-                tabIndex={tool === 'none' ? 0 : -1}
-                aria-label={label}
-                title={label}
-                onClick={(event) => { event.stopPropagation(); if (tool === 'none') onRegionClick(region.note.id) }}
-              ><Camera size={15} /></button>
+                className="snapshot-selection-box markup-selection-box"
+                style={style}
+                aria-hidden="true"
+              />
             }
             return <span
             key={`${region.note.id}-${index}`}

@@ -1,5 +1,6 @@
 /** Root renderer composition; feature behavior stays in dedicated hooks and feature modules.
- * Workspace-scoped sibling dialogs need distinct keys to avoid orphaned overlays. */
+ * Workspace-scoped sibling dialogs need distinct keys to avoid orphaned overlays.
+ * Evidence selection persists in notes, but page outlines are shown only there. */
 import { BookOpen, Bot, Brain, CheckCircle2, FileText, FolderOpen, Scan, Settings, TriangleAlert, Video as VideoIcon, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { AIProviderPresetPublic, AISettingsPublic, AppSettingsPublic, RegionRecord, ZoteroWebSettingsPublic } from '@shared/domain/models'
@@ -236,7 +237,7 @@ export function App(): React.JSX.Element {
       scale={session.scale}
       tool={session.activeTool}
       regions={session.regions}
-      activeRegionId={session.activeRegionId}
+      activeRegionId={view === 'notes' ? session.activeRegionId : undefined}
       onPageChange={(value) => session.setPage(Math.max(1, Math.min(session.totalPages, value)))}
       onScaleChange={session.setScale}
       onToolChange={session.setActiveTool}

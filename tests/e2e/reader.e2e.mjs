@@ -1,5 +1,6 @@
 /** Real PDF reader regressions for resizing during capture and transient overlay
- * lifecycle. All notes and screenshots are persisted in the fixture workspace. */
+ * lifecycle. Saved evidence outlines belong only to the selected note view;
+ * all notes and screenshots are persisted in the fixture workspace. */
 import { join } from 'node:path'
 import { test, expect, choosePath, finishOnboarding } from './fixtures.mjs'
 import { writeSamplePdf } from './sample-document.mjs'
@@ -102,7 +103,7 @@ test('opening notes preserves the capture in document coordinates', async ({ kno
   expect(knowex.errors).toEqual([])
 })
 
-test('cancelled capture never reappears and saved screenshots leave no full selection box', async ({ knowex }) => {
+test('cancelled capture never reappears and saving replaces the draft with a selected-note outline', async ({ knowex }) => {
   const { page } = knowex
   await openPdf(knowex)
   await selectRegion(page)
@@ -115,11 +116,59 @@ test('cancelled capture never reappears and saved screenshots leave no full sele
   await page.locator('.capture-actions .primary').click()
   await expect(page.locator('.capture-selection')).toHaveCount(0)
   await expect(page.locator('.region-marker')).toHaveCount(0)
-  await expect(page.locator('.snapshot-note-marker')).toHaveCount(1)
+  await expect(page.locator('.snapshot-selection-box')).toHaveCount(1)
   expect(await page.evaluate(async () => {
     const [document] = await window.knowex.document.list()
     return (await window.knowex.region.list(document.id)).length
   })).toBe(1)
+  expect(knowex.errors).toEqual([])
+})
+
+test('saved screenshot outlines appear only for the selected note and stay hidden while reading', async ({ knowex }, testInfo) => {
+  const { page, app } = knowex
+  await openPdf(knowex)
+  await selectRegion(page)
+  await page.locator('.capture-actions .primary').click()
+  await expect(page.locator('.capture-selection')).toHaveCount(0)
+  const saved = await page.evaluate(async () => {
+    const [document] = await window.knowex.document.list()
+    return (await window.knowex.region.list(document.id))[0]
+  })
+  const outlines = page.locator('.snapshot-note-marker, .snapshot-selection-box, .markup-selection-box, .region-marker')
+  await page.locator('.workspace-tabs').getByRole('button', { name: '阅读 / 观看', exact: true }).click()
+  await expect(outlines).toHaveCount(0)
+  await page.reload()
+  await expect(page.locator('.textLayer')).toContainText('Knowex test document')
+  await expect(outlines).toHaveCount(0)
+  for (const language of ['zh-CN', 'en-US']) {
+    await page.evaluate(language => window.knowex.language.set(language), language)
+    const notes = language === 'en-US' ? 'Notes' : '笔记'
+    const read = language === 'en-US' ? 'Read / watch' : '阅读 / 观看'
+    await page.locator('.workspace-tabs').getByRole('button', { name: notes, exact: true }).click()
+    // A saved selection may be restored; returning to the list must clear it.
+    if (await page.locator('.editor-back').isVisible()) await page.locator('.editor-back').click()
+    await expect(outlines).toHaveCount(0)
+    await page.locator('.saved-region-card').first().focus()
+    await page.keyboard.press('Enter')
+    await expect(page.locator('.snapshot-selection-box')).toHaveCount(1)
+    const position = await page.locator('.snapshot-selection-box').evaluate(node => ({ left: parseFloat(node.style.left) / 100, top: parseFloat(node.style.top) / 100, width: parseFloat(node.style.width) / 100, height: parseFloat(node.style.height) / 100 }))
+    expect(position.left).toBeCloseTo(saved.asset.anchor.rect.x, 5)
+    expect(position.top).toBeCloseTo(saved.asset.anchor.rect.y, 5)
+    expect(position.width).toBeCloseTo(saved.asset.anchor.rect.width, 5)
+    expect(position.height).toBeCloseTo(saved.asset.anchor.rect.height, 5)
+    await page.screenshot({ path: testInfo.outputPath(`selected-note-${language}.png`) })
+    await page.locator('.workspace-tabs').getByRole('button', { name: read, exact: true }).click()
+    await expect(outlines).toHaveCount(0)
+    await page.screenshot({ path: testInfo.outputPath(`unobstructed-reader-${language}.png`) })
+  }
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(980, 680))
+  await page.evaluate(async () => { const p = await window.knowex.preferences.get(); await window.knowex.preferences.save({ ...p, appearance: { ...p.appearance, theme: 'dark' } }) })
+  await page.reload()
+  await expect(outlines).toHaveCount(0)
+  await page.locator('.workspace-tabs').getByRole('button', { name: 'Notes', exact: true }).click()
+  await expect(page.locator('.snapshot-selection-box')).toHaveCount(1)
+  await page.locator('.editor-back').click()
+  await expect(outlines).toHaveCount(0)
   expect(knowex.errors).toEqual([])
 })
 
@@ -128,7 +177,7 @@ test('dark reader and screenshot note controls remain readable', async ({ knowex
   await openPdf(knowex)
   await selectRegion(page)
   await page.locator('.capture-actions .primary').click()
-  await expect(page.locator('.snapshot-note-marker')).toHaveCount(1)
+  await expect(page.locator('.snapshot-selection-box')).toHaveCount(1)
   await page.getByTitle('设置', { exact: true }).click()
   await page.locator('.settings-nav-item').filter({ has: page.locator('strong', { hasText: '外观' }) }).click()
   await page.getByRole('combobox', { name: '界面主题', exact: true }).selectOption('dark')
