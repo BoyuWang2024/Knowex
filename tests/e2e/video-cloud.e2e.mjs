@@ -84,6 +84,10 @@ test('long video conversations retain a visible composer while history scrolls',
   await openVideoWorkspace(knowex)
   const path = join(root, 'long-chat.webm'); await makeLocalVideo(page, path); await choosePath(app, path)
   await page.getByRole('button', { name: '打开本地视频', exact: true }).click()
+  // The native picker only starts import; wait for its committed UI state
+  // before writing synthetic history against the newly created video id.
+  await expect(page.locator('.video-recent-card.active')).toContainText('long-chat.webm')
+  await expect(page.getByRole('button', { name: '打开本地视频', exact: true })).toBeEnabled()
   await page.evaluate(async () => {
     const [video] = await window.knowex.video.list()
     await window.knowex.video.saveConversation({ videoId: video.videoId, conversation: Array.from({ length: 20 }, (_, i) => ({ id: `history-${i}`, role: i % 2 ? 'assistant' : 'user', content: `Synthetic history ${i}. `.repeat(12), createdAt: new Date().toISOString() })) })
