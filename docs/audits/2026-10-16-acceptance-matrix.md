@@ -1,112 +1,105 @@
 # Knowex 逐功能验收矩阵
 
-这是当前审查分支的证据索引，**不是全功能完成声明**。产品代码检查点为 `30c67a9`，基线为 `55319b5`，目录为 `D:\课程作业及相关资料\codex\Knowex`，分支为 `audit/full-functional-review`。全部检查、修改和测试由主助手亲自执行，没有使用 subagent，没有推送远端。
+目录：`D:\课程作业及相关资料\codex\Knowex`；分支：`audit/full-functional-review`；基线：`55319b5`；产品检查点：`a9a0214`。全部检查、修改、截图复核和测试由主助手亲自执行，没有使用 subagent，没有推送远端。用户已授权受限环境外构建和测试，此前的权限阻碍已解除。
 
-详细复现、修复及历次结果见 [持续检查记录](2026-10-15-full-functional-review.md)。表中的“早期实测”只说明当时版本真实执行过，不能代替最新代码回归。合成 HTTP/进程响应只验证 Knowex 的调用与保存流程，不代表第三方服务或模型效果通过。
+详细复现、修复和历次失败保留于 [持续检查记录](2026-10-15-full-functional-review.md)。本表区分实际 Electron 界面与文件操作、合成外部服务响应、真实外部服务调用；不将合成响应视为第三方服务或模型效果通过。
 
-## 当前可核对的结果
+## 最新运行结果
 
-| 项目 | 实际结果 | 限制/证据 |
+| 项目 | 结果 | 证据 |
 | --- | --- | --- |
-| SSH 下载 | 完成 | D 盘独立目录；使用已有 SSH，经 GitHub 443 端口；没有更改主机密钥校验 |
-| Git 保存 | 分阶段本地提交 | `git log --oneline 55319b5..HEAD` 可检查每个检查点 |
-| 类型检查与构建 | 最新产品代码通过 | `.cache/presentation-build.log`；仅临时构建配置开启 `preserveSymlinks`，正式配置未修改 |
-| 最后整套单元测试 | 见本文件末尾最新运行记录 | 受限环境下的 `realpath`、本机 HTTP 失败仍需正常环境复验，不能算全绿 |
-| 桌面用例清单 | 收集 21 文件、70 项 | `.cache/final-e2e-inventory.log`；收集不等于执行 |
-| 最新桌面启动抽查 | 未进入页面断言 | 13b86cf 构建的单个启动测试在 `electron.launch` 失败，退出码 2147483651；`.cache/final-desktop-smoke.log` |
-| 原配置/草稿保护 | 已有后台和早期桌面证据；新 UI 待验 | 不回显密钥；保留旧 AI/Memory/Exa 配置；新保存/刷新时序分别补充回归 |
-| 最后早期完整桌面批次 | 当时 46 项通过 | 后续增加的用例与改动未因此自动视为通过；必须重新运行当前 70 项 |
+| SSH 下载 | 完成，D 盘独立目录，沿用已有 SSH | GitHub SSH 443 端口，未关闭主机密钥校验 |
+| Git 保存 | 已有64个分阶段本地检查点，最终交付另保存报告提交 | git log --oneline 55319b5..HEAD |
+| 正式类型检查与生产构建 | **最新产品通过** | .cache/final-reader-build.log；正式配置未放宽 |
+| 完整单元测试 | **最新产品144文件、772项全通过，0失败、0跳过** | .cache/final-unit-results.json |
+| Memory/视频定向桌面回归 | **11 项全通过** | .cache/feedback-video-after.log；新反馈用例修复前 2 项确定失败 |
+| 最后整批桌面回归（PDF最后修复前） | **23文件、75项：74通过，1启动点击超时，0跳过** | .cache/final-desktop-regression.json；失败在首次引导关闭，尚未进入Memory操作 |
+| 单项复验 | **上述用例不改代码连续3次通过** | .cache/backfill-startup-repeat.log；75项流程均有当前版本通过记录，但整批不能记为零失败 |
+| 最终PDF修复相关回归 | **11项全部通过**，含新增迟到错误、当前错误/重试与原阅读器、多文献流程 | .cache/final-reader-regression.log；当前清单24文件76项，未把分批结果写成一次76项全绿 |
+| 真实 Codex 适配器及 Memory | **2 项全通过** | .cache/authorized-codex-live.json |
+| 当前真实 Codex 桌面及在线播放 | **最终产品4项全通过，0失败、0跳过** | .cache/verified-live-final.json、.cache/verified-live-final.log；文献流程额外断言PDF仍可读 |
+| 环境诊断 | 必需环境和 Codex 正常 | .cache/authorized-doctor.log；可选依赖见末表 |
+
+正常权限复验使此前 72 项路径/本机 HTTP 失败全部通过。桌面回归另找到了重复弹窗身份和后台刷新竞争等实际产品问题，均有复现、修复及定向回归；也纠正了 AI 配置初始化和视频导入等待的测试准备时序，没有削弱断言。
 
 ## 用户提出的 11 项问题
 
-| 编号 | 已实现的行为 | 已有证据 | 最新验收仍需做什么 |
-| --- | --- | --- | --- |
-| 1 | 打开笔记栏后选区按文档坐标保持 | `reader.e2e.mjs` 真实多页 PDF、几何坐标与截图早期通过 | 运行当前阅读器回归 |
-| 2 | 取消清理选区；保存后使用紧凑截图入口，不残留全幅选框 | 同上，实际 PNG/索引保存及取消后重选通过 | 运行当前阅读器回归 |
-| 3 | 暗色表单和面板使用语义颜色，修正低对比和滚动区域 | 设置、阅读器、视频、Memory、指南、资料库早期中英 980×680 实测 | 新 AI/Exa/回收站/导航界面及其他弹窗的最终视觉、键盘检查尚未完成 |
-| 4 | Bilibili、YouTube、本地视频三种适配器 | `video.e2e.mjs`、`video.live.mjs`；三种来源实际播放曾通过 | 重跑实际播放；Bilibili 时间点仍需手动填写 |
-| 5 | 没有新增视频实时翻译 | 源码、README、双语指南一致 | 继续保持；不能把文字翻译误记为视频实时翻译 |
-| 6 | 截帧/ROI→图像 AI→笔记，文字 CLI 问答也能保存视频笔记 | `ocr.e2e.mjs` 的实际 UI/IPC/文件＋HTTP 夹具；真实 Codex 视频早期通过 | 新视频记录时序、当前 CLI/云端链路复验 |
-| 7 | 显式选择已有图像 API 进行 OCR，允许校对后追加笔记 | 文档和视频 OCR 两条端到端合成服务流程通过 | 没有云端 OCR 测试密钥，未验证模型准确率；CLI 当前仅文本 |
-| 8 | 删除开发者工具使用教学 | 菜单/指南检查；帮助回归 | 原生调试入口保留，已删除的是用户要求的教学内容 |
-| 9 | 重写双语指南、五步新手引导及关于说明 | `guides.e2e.mjs`；两语言、焦点、失败重试和两个关于入口通过 | 最新构建再验；原生关于窗口参数已验，未宣称系统窗口像素检查 |
-| 10 | 多文献标签、多目录、阅读状态、切换前保存和跨工作区隔离 | `library.e2e.mjs` 四项真实文件流程，缺失/损坏 PDF 恢复通过 | 当前目录权限限制解除后复验；PPT 转换另见下表 |
-| 11 | 文件/窗口/工具/帮助四组与工作视图合并顶栏 | `navigation.e2e.mjs`；双语窄窗、菜单 IPC、快捷键通过 | 新构建复验；只移除无意义顶级组，原有效快捷键保留 |
+| 编号 | 修改与检查结果 | 证据与边界 |
+| --- | --- | --- |
+| 1 | 打开笔记侧栏后，截图选区按文档坐标保持 | reader.e2e.mjs：真实 PDF、侧栏前后坐标与保存的 PNG |
+| 2 | 取消清除选区，保存后只保留紧凑截图入口，不残留全幅选框 | 阅读器覆盖取消、重选、保存、图片索引 |
+| 3 | 暗色表单、文字、错误提示统一语义颜色；修正对比度、滚动、焦点 | 中英文、980×680 最小窗口、键盘、截图亲自复核；PDF 原页颜色保留 |
+| 4 | 支持 Bilibili、YouTube、本地视频，实际播放均通过 | 最终YouTube推进至1.139秒、Bilibili至0.830秒，均readyState=4；本地播放/定位/截图已验。Bilibili时间点需手填，在线仍受平台/网络限制 |
+| 5 | 未增加视频实时翻译 | 源码、README、双语指南一致；保留原文字翻译 |
+| 6 | 截帧/区域截图→附带画面问 AI→保存笔记，包含画面、时间、字幕、回答 | ocr/video-cloud/video-records 实际 UI/IPC/文件；图片 API 使用合成 HTTP 服务 |
+| 7 | OCR 复用已有图像 API，允许校对后追加笔记 | 文档和视频端到端流程；文本 CLI 不作为 OCR 连接；云模型识别准确率未实测 |
+| 8 | 删除“如何使用开发者工具”教学 | 帮助/菜单检查；原生调试入口保留 |
+| 9 | 重写中英文用户指南、五步新手引导及关于说明 | guides：键盘、失败重试、两个关于入口；原生关于参数已验，非系统窗口像素验收 |
+| 10 | 多文献标签、多文件夹、独立阅读状态、切换前保存、跨工作区隔离 | library 四项真实文件流程，缺失/损坏文件恢复；PPT 边界见下表 |
+| 11 | 仅保留文件/窗口/工具/帮助，与文档/视频模式合并顶栏 | navigation 三项：双语窄窗、菜单 IPC、有效快捷键 |
 
 ## 完整功能范围
 
-范围按 [公开 API](../../src/shared/contracts/api.ts) 和用户实际流程核对；辅助内部接口归入所属流程。
+按 [公开 API](../../src/shared/contracts/api.ts) 和用户流程核对；内部接口归入所属模块。下表单元测试均在完整 772 项中通过；当前桌面结果以本报告顶部批次统计为准。
 
-| 功能/入口 | 检查与完善 | 验证入口/当前边界 |
+| 功能/入口 | 已检查与完善 | 验证方式与边界 |
 | --- | --- | --- |
-| 首次启动、引导、退出/重开 | 无工作区空列表；引导状态、失败重试、焦点管理；退出停止任务 | `shell.e2e.mjs`、`guides.e2e.mjs`、agent/Memory 生命周期单元；最新桌面启动受阻 |
-| 工作区选择、恢复、文件定位 | 索引初始化与迁移串行；操作绑定原目录；损坏格式报错而不覆盖 | `workspace-repository.test.ts`、`config-store.test.ts`、`library.e2e.mjs`；当前正常环境文件边界回归待验 |
-| 文件夹添加/枚举/移除/打开 | 多目录、稳定身份、深度/条目限制、避免目录联接越界；移除不删源文件 | `local-folders-service.test.ts`、`library.e2e.mjs`；本轮路径解析 EPERM |
-| PDF 打开、最近列表、文献标签 | 独立阅读位置/缩放/草稿；关闭标签不删除笔记；损坏/缺失可重试 | `document-import.test.ts`、`document-tabs.test.ts`、`reading-resume.test.ts`、真实 library 流程早期通过 |
-| PPT/PPTX | 按文献 id 隔离同名缓存；新转换临时输出；失败保留旧 PDF；旧缓存可读 | 新转换/文档单元通过；没有可用 LibreOffice，真实版式、字体和多页转换待验 |
-| 目录、缩略图、搜索、翻页 | 数字/引用目标正确解析；坏链接不打断目录；取消旧搜索、错误重试、键盘导航 | `document-navigation.test.ts`、`fuzzy-search.test.ts`；新 `reader-navigation.e2e.mjs` 尚未执行 |
-| 缩放、适应模式、分屏/拆窗 | 独立缩放与页内锚点；适应模式取消旧滚轮任务；合并窗口保留笔记 | 早期阅读/拆窗通过；新滚轮与适应时序用例未运行 |
-| 文本选择、高亮、下划线、截图/图片查看 | 归一化选区、清理覆盖层、保持原证据、键盘入口 | 坐标/重叠单元和 reader 实际流程；新版本需统一复验 |
-| 笔记编辑、标签、修订、自动保存、Markdown | 索引事务内合并；固定原工作区；排队后读取最新投影；保留用户 Markdown | region/local-asset/managed-markdown 单元；原子 Markdown 实测当前受路径权限限制 |
-| 删除/恢复/回收站/到期永久清理 | 删除前提交草稿；取消不清草稿；投影可重试；先登记待清理再删图；保留缺失图片记录 | region/service 存储回归通过；`annotation-trash`、`trash` 新桌面用例尚未运行 |
-| AI 连接增删改、启用、旧配置/密钥 | 原子配置合并；凭据绑定地址；清 Key 撤销验证；删除提取连接同步暂停 Memory | connection/config/credentials 单元及早期实际设置流程；最新保存忙状态桌面待验 |
-| AI 模型列表、文本/图片验证 | 列表不自动计费试探模型；草稿版本隔离；推荐其他模型重置验证；重复请求门禁 | model/vision 单元与 `ai-capabilities.e2e.mjs`；后者 4 项仅收集 |
-| 云端 AI 三种协议 | Chat Completions、Responses、Anthropic 请求/错误/图片、重定向和地址策略 | 三种 connector 与预算/端点单元；真实服务因无专用测试凭据未逐厂商验证 |
-| Codex / Claude CLI | 直接 exe、参数与 stdin 隔离、代理继承、UTF-8、管道提前退出、取消与错误分类 | agent/runtime/CLI 单元通过；Codex 实际结果见独立表；Claude 未安装，未宣称实测 |
-| 文档/视频 AI 历史、流式、取消/超时 | 证据准备即纳入取消/总期限；窗口归属；快速完成保存；历史/分支/摘录与 Markdown | domain conversation、AIService、agent、streaming 单元；早期真实 Codex 文献/视频通过；当前全链路待验 |
-| AI Memory 注入/来源预算 | 来源定位、引用关联、查询过滤、冷启动发现、预算打包、范围隔离 | recall/context/token/ranking 与 app-services 冷启动回归；后一项当前 EPERM |
-| Memory 开关/提取连接/来源选择 | 运行授权统一规则；保存事务验证连接；先启用后暂停顺序正确；保存期间保留草稿 | config/settings 单元通过；`ai-settings.e2e.mjs` 延迟保存用例未验 |
-| Memory 显式记忆/事实详情/重要性/修正/忘记/删除 | 本地 Markdown 权威；损坏行保护；防修正回流；永久删除清投影与实体 | store/protocol/dedup/真实数据库回归；早期 `memory.e2e.mjs` 通过，当前 canonical 文件访问受限 |
-| Memory 检索/来源定位/实体/综合 | 个人＋当前工作区；同源去重；准确引用与详情；无文献可综合；本地摘编不自动发 AI | recall/entity/synthesis/source 单元及 8 项早期 Memory 桌面；最终范围/文件实测待验 |
-| Memory 后台队列/手动重试/活动 | 事务领取、跨来源去重、暂停取消、超时/空候选、重试耗尽恢复；清活动不删事实 | job-store/runner/processor/extraction/activity 单元；早期真实 HTTP/CLI 提取通过 |
-| Memory 回填/暂停/继续/取消 | 预览绑定授权和来源；批次独立；阻塞任务恢复但保留暂停；重开可续 | backfill/job-store/eligibility 单元；早期 `memory-jobs` 桌面；新阻塞恢复最终复验待做 |
-| Memory 重建/协调/诊断/删除派生索引 | 事务替换当前范围；失败保留旧索引和 Markdown；共享数据库生命周期；保留任务 | pglite/index/rebuild/reconciler 单元；早期真实重建恢复通过；当前部分文件回归 EPERM |
-| Memory 事件/概览/活动刷新 | 成功提交后合并无正文通知；可信窗口路由；部分失败保留成功状态和未保存草稿 | event/broadcast/state-reader 单元；`memory-refresh.e2e.mjs` 5 项尚未运行 |
-| 视频来源/播放器/定位/字幕 | 三源规范化；本地范围请求；旧 id 兼容；字幕/进度更新绑定工作区并合并最新索引 | shared/video、media stream、video-workspace；真实播放早期通过；完整 VideoService 当前路径失败 |
-| 视频截帧/OCR/知识笔记/保存重开 | 去除覆盖层；固定时间/字幕证据；主进程完成答案；草稿和乱序回执保护 | `ocr`、`video-cloud`、`video-records`；早期 UI 通过，最后的乱序保存用例未执行 |
-| Zotero 本地检测/集合/附件/批注 | 固定原工作区、稳定集合、复制源附件、事务去重（含回收站）、投影失败重试 | local-api/mappers/collections/import/IPC 合成协议与真实临时文件回归；真实 Zotero 未连接 |
-| Zotero Web 配置/偏好/导出 | 同文献串行；版本冲突；远端成功回执回写原目录；同会话避免重复 POST | web-api/export-workspace 单元；无指定测试目标，未真实写入；网络未知结果/重启不承诺幂等 |
-| Exa Key/测试/搜索/正文/打开原页 | 配置版本与测试回执绑定；保留草稿；旧查询/正文失效；IME、错误重试和焦点 | exa/store/client 单元；`exa-settings`、`exa-search` 共 4 项新桌面未执行；无真实 Exa 调用效果声明 |
-| 设置/外观/语言/指南/菜单/快捷键 | 保留原字段，主题 Token、窄窗、焦点与双语；隐藏分区不接收 Tab | 早期 shell/appearance/guides/navigation 通过；最新新增弹窗与字段仍需视觉复验 |
+| 启动、引导、退出/重开 | 空状态、引导持久化、失败重试、焦点、退出停止任务 | shell/guides Electron；agent/Memory 生命周期单元 |
+| 工作区与路径查看 | 初始化/迁移串行、原目录归属、坏格式不覆盖；路径旧请求失效与重试 | workspace/config 单元；library/utility-dialogs Electron |
+| 文件夹 | 多目录、稳定身份、遍历限制、防目录联接越界；移除不删源文件 | local-folders 单元＋真实目录桌面流程 |
+| PDF、最近、多文献标签 | 独立位置/缩放/草稿，关闭不删笔记，缺失/损坏可重试；销毁任务的迟到错误不能污染新PDF | document-import/tabs/resume 单元＋library/reader-reopen Electron；当前页错误与重试仍保留 |
+| PPT/PPTX | id 隔离同名缓存、新临时输出验证后替换、失败保留旧 PDF/元数据 | 真实临时文件＋合成进程；无 LibreOffice，真实转换未验 |
+| 目录、缩略图、搜索、翻页 | 数字/引用目标、坏链接隔离、取消旧搜索、失败重试、方向键 | PDF.js 三页文档单元＋reader-navigation Electron |
+| 缩放、适应、分屏/拆窗 | 独立缩放与锚点、取消旧滚轮任务、合并保留笔记 | reader Electron，含适应与等待中缩放竞争 |
+| 文本、高亮、下划线、截图/放大 | 归一化坐标、覆盖层清理、原证据与键盘入口 | 坐标/重叠单元＋真实 PDF/PNG 桌面流程 |
+| 笔记、标签、修订、自动保存、Markdown | 索引事务合并、原工作区归属、排队后读最新投影、保留用户 Markdown | region/assets/Markdown 单元＋reader/annotation-trash |
+| 删除、恢复、回收站、到期清理 | 先存草稿、取消不丢、投影重试、持久化待清理状态、缺图恢复 | 真实文件单元＋annotation-trash/trash Electron |
+| AI 连接、旧配置、密钥 | 原子合并、地址与凭据绑定、清 Key 撤销验证、忙状态、删除连接暂停提取 | config/credentials/connection 单元＋ai-settings/capabilities |
+| 模型列表、文本/图片验证 | 不自动付费试探模型、草稿版本归属、推荐模型不继承验证、重复门禁 | 模型/图片单元＋4 项 ai-capabilities 桌面流程 |
+| 三种云端 AI 协议 | Chat Completions、Responses、Anthropic 正文/图片/错误、端点/重定向边界 | 合成 HTTP＋连接器单元；无专用凭据，未逐厂商实调 |
+| Codex/Claude CLI | exe/参数/stdin 分离、代理继承、UTF-8、EOF/EPIPE、取消/权限提示 | 真实 Node 子进程单元；Codex 见下表，Claude 未安装 |
+| 文档/视频问答、历史、流式、停止 | 证据准备纳入取消/总期限、窗口归属、快速完成保存、摘录/分支/Markdown | AIService/会话单元＋agent-preparation/video-cloud；Codex 另验 |
+| AI Memory 注入 | 来源/引用、筛选、冷启动、预算打包、个人/项目范围 | recall/context/token/ranking/app-services 真实数据库与临时文件 |
+| Memory 开关/连接/来源 | 授权统一、事务验证、启用后暂停顺序、保存时保留继续编辑的草稿 | settings/config 单元＋ai-settings Electron |
+| 显式记忆、详情、修正、忘记/删除 | Markdown 权威、坏行保护、防修正回流/忘记复活、清投影/实体 | store/protocol/dedup/数据库单元＋memory/memory-jobs |
+| 检索、来源、实体、综合 | 当前范围隔离、同源去重、引用详情、无文献可综合、本地摘编 | recall/entity/synthesis/source 单元＋8 项 memory Electron |
+| 提取、队列、重试、活动 | 事务领取、来源去重、暂停取消、超时/空候选、耗尽后重试、清活动不删事实 | job/runner/processor 单元＋memory-jobs；真实 Codex 提取通过 |
+| 回填、暂停、继续/取消 | 预览绑定授权、批次隔离、阻塞恢复、重开继续、只读刷新不锁操作 | backfill/eligibility 单元＋memory-jobs/feedback |
+| 重建、协调、诊断/删除派生索引 | 范围事务替换、失败保留旧索引/Markdown、共享生命周期、保留队列 | pglite/index/rebuild/reconciler 单元＋memory Electron |
+| Memory 事件/刷新 | 提交后无正文通知、可信窗口、部分成功/草稿保留、迟到响应失效 | event/state-reader 单元＋5 项 refresh/2 项 feedback；修复弹窗 key 冲突 |
+| 视频来源、播放、时间、字幕 | 三源规范化、本地范围请求、旧 id、工作区归属、并发进度合并 | VideoService/media 单元＋video Electron；在线单独 live |
+| 视频截图/OCR/笔记保存 | 去覆盖层、固定证据、主进程保存答案、草稿保留、乱序回执隔离 | ocr/video-cloud/video-records UI/IPC/真实文件＋合成云服务 |
+| Zotero 本地/集合/附件/批注 | 原目录归属、复制附件、事务去重含回收站、投影重试 | 合成 Local API＋临时文件；实际弹窗交互；无真实客户端 |
+| Zotero Web 配置/导出 | 同文献串行、版本冲突、回执存原目录、同会话防重复 POST | web/export 单元及官方协议核对；未真实写库；未知结果/重启不承诺幂等 |
+| Zotero 同步→设置→返回 | 保留选择、同步层暂隐、窄窗底部操作固定、焦点 | utility-dialogs 实际鼠标/键盘/暗色英文；不写远端 |
+| Exa Key/搜索/正文 | 回执归属、草稿保护、旧查询失效、输入法、重试/焦点 | exa 单元＋4 项 settings/search Electron；无真实服务效果声明 |
+| 设置/主题/语言/指南/菜单 | 原字段保留、Token、双语小窗、焦点、隐藏区不接收 Tab | shell/appearance/guides/navigation/utility-dialogs 与截图复核 |
 
-基线已无朗读实现（历史 `5a737ba` 删除），本轮只去除了过期说明，因此没有把不存在的朗读功能列为“测试通过”。
+基线已无朗读实现（历史 5a737ba 删除），本轮只移除过期文档，没有将不存在的功能列为测试通过。
 
-## Codex CLI：用户重点验收项
+## Codex CLI 重点验收
 
-| 检查 | 实际证据 | 当前结论 |
+| 检查 | 证据 | 结论 |
 | --- | --- | --- |
-| 独立安装 | `codex-cli 0.162.0-alpha.17.2`；程序位于本机 OpenAI/Codex/bin 下 | 已找到可执行程序 |
-| 登录 | `login status` 确认已有 ChatGPT 登录 | 没有要求重新登录，没有读取或复制 Token |
-| 最小文本/中文 JSON | 早期真实生产适配器通过，曾返回 `KNOWEX_PROXY_OK` | 已证明存在可用运行条件；不能据此宣称每次连接稳定 |
-| 设置添加/测试/启用/重开 | 早期真实 Electron 链路通过；后续服务网络失败也保留记录 | 最新设置流程仍需完整复测 |
-| 文档、视频、Memory | 早期实际问答/保存/取消、提取/召回/重开通过 | 新代码最终全链路待验 |
-| 最近一次真实调用 | 探测和登录通过；`exec --skip-git-repo-check --sandbox read-only --ephemeral` 初始化 app-server 被拒绝访问（Windows error 5），伴随 `.codex/tmp/arg0` 访问警告 | **当前受限环境下未能完成问答，不能报告为可用验收通过** |
-| 错误恢复 | 共享错误分类、代理与文件权限提示、UTF-8/EOF/EPIPE、退出保因 | 已有单元及真实 Node 子进程证据；不通过修改系统权限来掩盖问题 |
+| 安装与登录 | codex-cli 0.162.0-alpha.17.2；OpenAI/Codex/bin 内已有 exe，ChatGPT 登录 | 无需重新登录；未读取或复制 Token |
+| 生产适配器 | 真实请求返回合成中文 JSON，约9秒 | 当前正常权限环境可用 |
+| Memory | 保存对话→指定 Codex→队列→Markdown→召回→服务重开，约15秒 | 当前真实后端链路通过 |
+| 设置、文献、视频 | 最终真实Electron三条Codex流程通过；含检测/添加/测试/保存/当前连接/重开、问答/摘录/Markdown、取消/历史恢复 | 可实际使用；文献PDF在回答后和重开后均可读 |
+| 错误恢复 | UTF-8、EOF/EPIPE、真实退出诊断、权限分类、代理、超时/取消 | 单元及真实 Node 子进程通过 |
 
-日志在 `.cache/codex-latest-live.json`；失败诊断脚本成功退出仅表示成功捕获原因，不表示模型回答成功。
+后端报告：.cache/authorized-codex-live.json。请求只使用合成资料，并明确不调用工具、不访问文件、不委派开发工作。CLI 当前按文本能力接入，截图/OCR 需图像 API。
 
-## 完成验收所需的剩余条件与顺序
+最后实际媒体检查中，YouTube有2条非媒体请求失败，日志保留；视频媒体仍实际推进，故播放断言通过。该结果只证明本次网络下两个样例可播放，不保证全部公开视频均允许嵌入。
 
-1. 先前受限环境外构建/测试申请的自动审核连续超时，用户确认仍未收到。当前继续保留所有成果；没有绕过审核、反复升级重试或降低生产路径校验。
-2. 获准后先用正式配置运行类型检查、构建及完整单元测试，逐项复核剩余失败。运行当前 70 项桌面用例时保持单实例串行，避免真实窗口焦点冲突。
-3. 对新 AI、Exa、回收站、阅读导航、Memory 刷新、视频记录逐项查看中英/暗色/最小窗口截图、键盘操作和错误恢复；另补齐未覆盖弹窗。断言通过仍需人工检查截图。
-4. 使用已有登录、独立合成资料验证 Codex 设置→文献问答→视频文字问答→Memory 提取/召回/重开。保留失败，不以模拟结果替代实际回答。
-5. LibreOffice、Zotero、Claude、云端 OCR/AI、Exa 分别记录可用依赖、测试目标和实际结果。未具备条件的项目保留待验；第三方写回使用指定测试库，不将用户的真实资料库当作夹具。
-6. 修复实际回归暴露的问题后再做最终构建、README 校对和逐项交付，届时才可决定哪些功能已验收。当前不标记全功能目标完成。
+## 外部条件与未验证范围
 
-## 最新运行记录
+| 项目 | 缺少的条件 | 已完成部分 |
+| --- | --- | --- |
+| PPT/PPTX 真实转换 | 本机未检测到 LibreOffice | 缓存隔离、失败保护、元数据兼容、合成进程回归 |
+| Zotero 客户端/Web 写回 | Local API 未连接；没有指定测试库和写入凭据 | 协议、合成接口、本地文件、设置/弹窗；未触碰个人库 |
+| Claude CLI | 未安装/登录 | 共享运行器与适配器单元 |
+| 云端 AI/OCR、Exa | 无专用实际服务测试凭据 | 真实 HTTP/IPC 配合合成响应；不宣称模型准确率或线上服务全通过 |
+| 桌面整批稳定性 | 一次首次引导关闭点击超时原因尚未确定 | 未改代码三次独立复验通过；失败截图/日志保留，不能声称彻底消除波动 |
+| Windows 安装包 | 未执行 NSIS 安装/卸载 | 正式生产构建、Electron 启动；项目目录可运行 npm start |
 
-2026-10-16，产品代码 `30c67a9`：144 个测试文件中 127 个通过、17 个失败；772 项中 **700 项通过、72 项失败、0 项跳过**，命令退出 1。报告为 `.cache/acceptance-unit-results.json`，日志为 `.cache/acceptance-unit-results.log`。此前 765 项报告不再作为本批统计。
-
-| 未通过范围 | 文件数 | 失败数 | 观察到的阻碍 |
-| --- | ---: | ---: | --- |
-| Memory 权威文件、路径、范围、重建/协调 | 10 | 33 | `realpath` 返回 EPERM；包含前置失败后的连带断言 |
-| VideoService 与视频请求生命周期 | 2 | 25 | Markdown/工作区路径解析 EPERM |
-| 本地文件夹 | 1 | 4 | 注册目录 `realpath` EPERM |
-| AI 本机 HTTP 集成与模型列表 | 2 | 8 | 不能连接测试服务器；需正常环境确认请求与错误行为 |
-| 应用冷启动 Memory 注入 | 1 | 1 | 工作区 `realpath` EPERM |
-| Markdown 实际文件写入 | 1 | 1 | 原子编辑器路径解析 EPERM |
-
-本轮 CLI 运行器、进程环境、连接/配置、共享协议、PPT 缓存和合成 Zotero/Exa 回归均没有失败；这不抵消上表失败，也不证明最新真实 CLI 问答已通过。生产路径校验、超时及正式测试配置均未因受限环境而放宽。
-
-自审再次核对了新请求归属、清 Key 状态、表单忙门禁、真实进程超时夹具、PPT 文件替换与旧缓存兼容；没有重置工作区或已有配置。README 已同步本批产品行为和测试边界。剩余实际桌面/外部集成证据不足，不能将本目标标为完成。
+这些边界仍保留，不能表述为“所有外部集成全部实测完成”。源码、指南、测试与 Git 历史均保留在本地；README 已同步产品行为、配置入口和真实验证范围。回档标签为 `audit-baseline-55319b5`（原始基线）与 `audit-checkpoint-2026-10-16`（本次交付）；后者包含本报告提交。
