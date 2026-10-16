@@ -20,6 +20,9 @@ test('Codex answers local video evidence, saves a note, stops a follow-up and re
   await page.keyboard.press('Escape')
   const path = join(root, 'codex-video.webm'); await makeLocalVideo(page, path); await choosePath(app, path)
   await page.getByRole('button', { name: '打开本地视频', exact: true }).click()
+  // Native import is asynchronous; use its completed UI state before seeding evidence.
+  await expect(page.locator('.video-recent-card.active')).toContainText('codex-video.webm')
+  await expect(page.getByRole('button', { name: '打开本地视频', exact: true })).toBeEnabled()
   const videoId = await page.evaluate(async () => {
     const [video] = await window.knowex.video.list()
     await window.knowex.video.importTranscript({ videoId: video.videoId, segments: [{ startTimeSeconds: 0, endTimeSeconds: 2, text: 'Synthetic evidence: the sample label is KNOWEX-VIDEO-29; 17 + 25 = 42.' }] })

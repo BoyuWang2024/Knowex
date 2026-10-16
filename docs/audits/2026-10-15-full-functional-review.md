@@ -363,3 +363,7 @@ Memory 弹窗 UI 修复前设计：任务是在重开阅读页面后继续查找
 补齐此前在线协议核对：2026-10-16 已访问 [Zotero 官方写入协议](https://www.zotero.org/support/dev/web_api/v3/write_requests)，核对创建使用 POST 数组/写入 Token、逐项成功结果、更新完整 data 与当前 version、412 冲突；本地适配器的 `/api/` 版本探测、用户 0、`file/view/url` 与 [官方 Local API 文档](https://www.zotero.org/support/dev/web_api/v3/local_api) 一致。Knowex 仍只读本地 API，写回走明确确认的 Web API；本次没有向真实 Zotero 库发起写操作，也不将协议核对等同于客户端实测。
 
 辅助弹窗最终布局通过正式构建和整套桌面中的三项回归，确认/取消按钮在英文最小窗口完整可见；截图已亲自复核。最终单元再次 144 文件、772 项全通过（`.cache/final-authorized-units.json`，发生在最后滚动容器样式微调前）。73 项整套桌面本批得到 66 通过、5 失败、2 未运行：其中 4 项视频记录测试在夹具内打开文件后立即读取列表，尚未完成异步导入即解引用空列表；另 1 项回填操作与后台刷新竞争，继续修复。日志 `.cache/final-authorized-desktop.log`，本批截图/错误保留于 `.cache/final-desktop-first-results`，不将整套记录为通过。README 同步已验证流程和辅助弹窗行为。
+
+Memory 刷新 UI 修复前设计：任务是看到回填/重试失败原因后继续操作。新增受控通知测试稳定复现两项失败：后台回填状态读取占用用户操作门禁，点击可能被吞掉或按钮被无关查询禁用；后台活动刷新清空刚出现的重试错误。回填的只读刷新独立于用户动作，并用请求版本避免旧状态覆盖新操作；后台读取不清除已有操作错误，用户主动重试/刷新才清理旧反馈。活动页沿用原加载与序号逻辑，区分前台动作和后台刷新，不让通知清除错误、成功提示或切换动作忙状态。保留预览、授权、任务和数据协议，减少重复点击及猜测失败原因；新增两项 Electron 回归先失败，日志 `.cache/memory-feedback-before.log`。
+
+本批修复后正式构建通过，完整单元再次 144 文件、772 项全通过且无跳过（`.cache/verified-unit-results.json`）；两项新反馈回归、五项 Memory 任务和四项视频记录共 11 项实际 Electron 全部通过（`.cache/feedback-video-after.log`）。视频夹具改为等待当前视频卡片及导入按钮恢复后读取列表，同步修正真实 Codex 视频测试的相同准备时序；没有放宽断言，也未将夹具修复记为产品缺陷。README 已同步后台反馈保留和阅读导航实际验收状态。

@@ -1,4 +1,5 @@
-/** Memory activity panel reads derived job summaries and can retry or clear them without touching canonical facts directly. */
+/** Memory activity reads derived jobs and retries/clears them without touching
+ * canonical facts. Automatic reads retain user feedback and never lock actions. */
 import { useEffect, useRef, useState } from 'react'
 import type { MemoryActivityItem } from '@shared/domain/memory'
 import { useI18n } from '../../i18n/I18nProvider'
@@ -23,23 +24,24 @@ export function MemoryActivityPanel({ refreshKey }: { refreshKey: number }): Rea
       if (mounted.current && sequence === loadSequence.current) throw failure
     }
   }
-  const perform = async (action: () => Promise<unknown>, message = ''): Promise<void> => {
-    pending.current++
-    setBusy(true); setError(''); setNotice('')
+  const perform = async (action: () => Promise<unknown>, message = '', foreground = true): Promise<void> => {
+    if (foreground) { pending.current++; setBusy(true); setError(''); setNotice('') }
     try {
       await action()
       if (!mounted.current) return
       await load()
-      if (mounted.current) setNotice(message)
+      if (mounted.current && foreground) setNotice(message)
     }
-    catch (failure) { if (mounted.current) setError(failure instanceof Error ? failure.message : String(failure)) }
-    finally { pending.current--; if (mounted.current) setBusy(pending.current > 0) }
+    catch (failure) {
+      if (mounted.current) setError(current => !foreground && current ? current : failure instanceof Error ? failure.message : String(failure))
+    }
+    finally { if (foreground) { pending.current--; if (mounted.current) setBusy(pending.current > 0) } }
   }
   // Shared and local refreshes keep the same rows mounted. Late loads cannot
   // replace a newer snapshot or update a closed workspace's activity panel.
   useEffect(() => {
     mounted.current = true
-    void perform(async () => {})
+    void perform(async () => {}, '', false)
     return () => { mounted.current = false; loadSequence.current++ }
   }, [refreshKey])
   return (

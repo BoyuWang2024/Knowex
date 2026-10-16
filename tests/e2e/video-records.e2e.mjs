@@ -11,6 +11,11 @@ async function setup(knowex) {
   await openVideoWorkspace(knowex)
   const path = join(root, 'record.webm'); await makeLocalVideo(page, path); await choosePath(app, path)
   await page.getByRole('button', { name: '打开本地视频', exact: true }).click()
+  // Clicking starts asynchronous native-file import. Seed records only after
+  // the real UI has received the committed video and finished its open workflow.
+  await expect(page.locator('.video-recent-card.active')).toContainText('record.webm')
+  await expect(page.getByRole('button', { name: '打开本地视频', exact: true })).toBeEnabled()
+  await expect.poll(() => page.locator('.video-stage video').evaluate(video => video.readyState)).toBeGreaterThanOrEqual(2)
   const [video] = await page.evaluate(() => window.knowex.video.list())
   const indexPath = join(workspace, '.knowex/index.json')
   const index = JSON.parse(await readFile(indexPath, 'utf8'))
@@ -35,6 +40,7 @@ test('video understanding survives views, reports write failure, retries and reo
   await expect(draft).toHaveValue('保留我的草稿')
   const other = join(root, 'other.webm'); await copyFile(join(root, 'record.webm'), other); await choosePath(app, other)
   await page.getByRole('button', { name: '打开本地视频', exact: true }).click()
+  await expect(page.locator('.video-recent-card.active')).toContainText('other.webm')
   await page.locator('.video-recent-card').filter({ hasText: 'record.webm' }).click(); await records(page)
   await expect(draft).toHaveValue('保留我的草稿')
   // A temporary file at the note directory forces the real filesystem projection

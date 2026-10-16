@@ -1,5 +1,5 @@
-/** Batch controls read persisted state. Preview never starts extraction, and
- * stale polling cannot overwrite an in-flight control's newer result. */
+/** Batch controls read persisted state. Preview never starts extraction;
+ * background reads cannot block user actions, erase errors, or replace newer results. */
 import { useEffect, useRef, useState } from 'react'
 import type { MemoryBackfillPreview, MemoryBackfillRun } from '@shared/domain/memory'
 import { useI18n } from '../../i18n/I18nProvider'
@@ -25,8 +25,20 @@ export function MemoryBackfillDialog({ refreshKey = 0 }: { refreshKey?: number }
   }
   useEffect(() => {
     mounted.current = true
-    void perform(async () => { const current = await window.knowex.memory.getBackfillStatus(); if (mounted.current) setRun(current) })
     return () => { mounted.current = false; revision.current += 1 }
+  }, [])
+  useEffect(() => {
+    if (busyRef.current) return
+    const request = ++revision.current
+    let disposed = false
+    // Notifications are reads, not operations: they must never take the action
+    // lock or clear a failure that tells the user how to recover.
+    void window.knowex.memory.getBackfillStatus().then(current => {
+      if (!disposed && mounted.current && request === revision.current) setRun(current)
+    }).catch(failure => {
+      if (!disposed && mounted.current && request === revision.current) setError(current => current || (failure instanceof Error ? failure.message : String(failure)))
+    })
+    return () => { disposed = true }
   }, [refreshKey])
 
   useEffect(() => {
@@ -41,7 +53,7 @@ export function MemoryBackfillDialog({ refreshKey = 0 }: { refreshKey?: number }
         const current = await window.knowex.memory.getBackfillStatus()
         if (!disposed && currentRevision === revision.current) setRun(current)
       } catch (failure) {
-        if (!disposed && currentRevision === revision.current) setError(failure instanceof Error ? failure.message : String(failure))
+        if (!disposed && currentRevision === revision.current) setError(current => current || (failure instanceof Error ? failure.message : String(failure)))
       } finally { pending = false }
     }, 1500)
     return () => { disposed = true; clearInterval(timer) }
