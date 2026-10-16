@@ -1,3 +1,5 @@
+/** Non-streaming Claude fallback; shares CLI argument validation and carries
+ * the same model/effort snapshot as the streaming backend. */
 import { buildClaudeArgs, mapCliExit, parseClaudeOutput } from '../../ai/connectors/claude-code-cli-connector'
 import { cleanupCliWorkdir, createIsolatedCliWorkdir } from '../../ai/secure-process-runner'
 import type { SecureProcessRunnerLike } from '../../ai/secure-process-runner'
@@ -22,7 +24,7 @@ export class ClaudeJsonBackend implements LocalAgentBackend {
       if (!help.ok) throw mapCliExit(help.text)
       const result = await this.runner.run({
         executablePath: request.executablePath,
-        args: buildClaudeArgs(help.text, request.model),
+        args: buildClaudeArgs(help.text, request.model, request.reasoningEffort),
         cwd: workdir,
         stdin: request.prompt,
         timeoutMs: request.timeoutMs,

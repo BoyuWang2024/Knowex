@@ -76,6 +76,15 @@ const video: VideoRecord = {
 }
 
 describe('AIService', () => {
+  it('passes request choices without changing the stored default and snapshots streaming preparation', async () => {
+    const { service, activeConnector, connections } = makeService({ key: 'synthetic' })
+    const original = await connections.getActiveConnection()
+    const inference = { model: 'request-model', reasoningEffort: 'medium' as const }
+    await service.ask({ ...input, inference })
+    expect(activeConnector.ask).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ connection: expect.objectContaining(inference) }))
+    expect(original.model).toBe('chat-model')
+    expect((await service.prepareAsk({ ...input, inference })).connection).toMatchObject(inference)
+  })
   it('cancels stalled preparation promptly and never dispatches its eventual result', async () => {
     const { service, promptBuilder, activeConnector } = makeService({ local: true })
     let finishBuild!: (request: AIRequest) => void

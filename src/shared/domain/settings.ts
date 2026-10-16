@@ -1,5 +1,6 @@
 /** Renderer-safe settings entities; credentials never cross this domain boundary. */
 import type { AppearanceSettings } from './appearance'
+import type { AIReasoningEffort } from './ai-inference'
 export type AppLanguage = 'zh-CN' | 'en-US'
 
 export type AIProvider = 'openai' | 'anthropic' | 'deepseek' | 'kimi' | 'minimax' | 'glm' | 'custom' | 'codex' | 'claude-code'
@@ -55,6 +56,7 @@ export interface AIConnectionPublic {
   modelDiscovery?: AIModelDiscovery
   modelListEndpoint?: string
   model?: string
+  reasoningEffort?: AIReasoningEffort
   executablePath?: string
   localToolVersion?: string
   localToolStatus?: LocalToolStatus
@@ -85,6 +87,7 @@ export interface AIConnectionInput {
   modelDiscovery?: AIModelDiscovery
   modelListEndpoint?: string
   model?: string
+  reasoningEffort?: AIReasoningEffort
   executablePath?: string
   apiKey?: string
   clearApiKey?: boolean

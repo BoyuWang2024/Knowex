@@ -1,3 +1,5 @@
+/** Claude streaming adapter with bounded protocol output and owned cleanup;
+ * fallback and streaming must preserve identical model/effort choices. */
 import { once } from 'node:events'
 import type { Readable } from 'node:stream'
 import { cleanupCliWorkdir, createIsolatedCliWorkdir, stripAnsi, type SecureProcessRunnerLike } from '../../ai/secure-process-runner'
@@ -36,7 +38,7 @@ export class ClaudeStreamJsonBackend implements LocalAgentBackend {
   private async runStream(request: AgentRequest, options: AgentExecOptions, help: string, controller: ReturnType<typeof createAgentSession>): Promise<void> {
     const workdir = createIsolatedCliWorkdir()
     try {
-      const args = buildClaudeArgs(help, request.model)
+      const args = buildClaudeArgs(help, request.model, request.reasoningEffort)
       const formatIndex = args.findIndex((arg, index) => arg === '--output-format' && args[index + 1] === 'json')
       if (formatIndex >= 0) args[formatIndex + 1] = 'stream-json'
       const child = await this.processRuntime.spawn(request.executablePath, args, {

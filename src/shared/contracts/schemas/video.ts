@@ -1,6 +1,7 @@
 /** Video IPC schemas keep renderer input bounded before main-process capture, storage, or AI calls run. */
 import { z } from 'zod'
 import { normalizedRectSchema, chatMessageSchema } from './annotation'
+import { aiInferenceOptionsSchema } from './inference'
 
 // Stable ids also become note/asset path components, so separators are forbidden.
 export const videoIdSchema = z.string().trim().min(11).max(64).regex(/^[A-Za-z0-9_-]+$/)
@@ -51,6 +52,7 @@ export const captureVideoFrameInputSchema = z.object({
 export type CaptureVideoFrameInput = z.infer<typeof captureVideoFrameInputSchema>
 
 export const askVideoInputSchema = z.object({
+  inference: aiInferenceOptionsSchema.optional(),
   requestId: z.string().trim().min(1).max(120).optional(),
   videoId: videoIdSchema,
   question: z.string().trim().min(1).max(20_000),

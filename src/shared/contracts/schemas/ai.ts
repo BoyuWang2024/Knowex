@@ -1,6 +1,7 @@
 /** AI IPC validation and renderer-visible result contracts; endpoint policy remains localhost-only for HTTP while Memory trace is additive metadata. */
 import { z } from 'zod'
 import type { MemoryUseTrace } from '../../domain/memory'
+import { aiInferenceOptionsSchema, reasoningEffortSchema } from './inference'
 
 export const aiProviderSchema = z.enum(['openai', 'anthropic', 'deepseek', 'kimi', 'minimax', 'glm', 'custom', 'codex', 'claude-code'])
 
@@ -75,6 +76,7 @@ export const saveAISettingsInputSchema = z.object({
 export type SaveAISettingsInput = z.infer<typeof saveAISettingsInputSchema>
 
 const saveCloudAIConnectionInputSchema = z.object({
+  reasoningEffort: reasoningEffortSchema.optional(),
   id: connectionIdSchema.optional(),
   name: z.string().trim().min(1).max(80),
   provider: cloudAIProviderSchema,
@@ -92,6 +94,7 @@ const saveCloudAIConnectionInputSchema = z.object({
 }).strict()
 
 const saveLocalAIConnectionInputSchema = z.object({
+  reasoningEffort: reasoningEffortSchema.optional(),
   id: connectionIdSchema.optional(),
   name: z.string().trim().min(1).max(80),
   provider: localAIProviderSchema,
@@ -165,6 +168,7 @@ export type CancelAIRequestInput = z.infer<typeof cancelAIRequestInputSchema>
 
 /** OCR is an explicit image request through a saved connection, not a path or URL fetch. */
 export const recognizeImageInputSchema = z.object({
+  inference: aiInferenceOptionsSchema.optional(),
   requestId: z.string().trim().min(1).max(120).optional(),
   connectionId: connectionIdSchema,
   imageDataUrl: z.string().regex(/^data:image\/png;base64,[A-Za-z0-9+/=]+$/).max(24_000_000)
@@ -173,6 +177,7 @@ export type RecognizeImageInput = z.infer<typeof recognizeImageInputSchema>
 export interface RecognizeImageResult { text: string }
 
 export const askAIInputSchema = z.object({
+  inference: aiInferenceOptionsSchema.optional(),
   requestId: z.string().trim().min(1).max(120).optional(),
   regionId: z.string().min(1),
   question: z.string().min(1).max(20_000),

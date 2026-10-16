@@ -1,4 +1,7 @@
+/** OpenAI-compatible chat adapter; preserves request model/effort and existing
+ * provider-specific errors without retrying with different settings. */
 import type { AIConnectorContext, AIRequest, AIResponse } from '../ai-types'
+import { providerReasoningFields } from '../inference-options'
 import { AIError, isAbortError, providerErrorFromStatus } from '../ai-errors'
 import type { AIProvider, CloudAIProvider } from '../../../shared/domain/models'
 import { assertResolvedEndpointPolicy, isLocalCompatibleServiceUrl } from '../endpoint-policy'
@@ -49,6 +52,7 @@ export class OpenAIChatConnector implements AIConnector {
         },
         body: JSON.stringify({
           model: context.connection.model,
+          ...providerReasoningFields(context.connection),
           messages
         }),
         signal: context.signal ?? AbortSignal.timeout(context.connection.timeoutMs)

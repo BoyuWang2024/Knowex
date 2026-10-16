@@ -1,4 +1,7 @@
+/** Responses protocol adapter; maps the selected model/effort without changing
+ * evidence serialization, credential destination or cancellation semantics. */
 import type { AIConnectorContext, AIRequest, AIResponse } from '../ai-types'
+import { providerReasoningFields } from '../inference-options'
 import { AIError, isAbortError, providerErrorFromStatus } from '../ai-errors'
 import type { CloudAIProvider } from '../../../shared/domain/models'
 import { assertResolvedEndpointPolicy, isLocalCompatibleServiceUrl } from '../endpoint-policy'
@@ -55,6 +58,7 @@ export class OpenAIResponsesConnector implements AIConnector {
         },
         body: JSON.stringify({
           model: context.connection.model,
+          ...providerReasoningFields(context.connection),
           store: false,
           instructions: request.systemPrompt,
           input

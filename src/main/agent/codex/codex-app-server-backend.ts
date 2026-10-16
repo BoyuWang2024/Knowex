@@ -1,3 +1,5 @@
+/** Codex app-server adapter with exec fallback; each isolated turn carries the
+ * selected model/effort and retains existing read-only approval boundaries. */
 import { cleanupCliWorkdir, createIsolatedCliWorkdir, type SecureProcessRunnerLike } from '../../ai/secure-process-runner'
 import { mapCliExit } from '../../ai/connectors/claude-code-cli-connector'
 import type { AgentExecOptions, AgentRequest, AgentSession, LocalProcessRuntime } from '../core/agent-types'
@@ -90,7 +92,8 @@ export class CodexAppServerBackend implements LocalAgentBackend {
         turnTrigger: 'user',
         approvalPolicy: 'never',
         cwd: workdir,
-        model: request.model ?? null
+        model: request.model ?? null,
+        effort: request.reasoningEffort && request.reasoningEffort !== 'default' ? request.reasoningEffort : null
       })
       const terminal = await Promise.race([
         turnCompleted.then(() => ({ kind: 'completed' as const })),

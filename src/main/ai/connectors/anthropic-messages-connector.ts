@@ -1,4 +1,7 @@
+/** Anthropic message adapter; effort is a protocol field, never an instruction
+ * in evidence. Explicit reasoning gets output room for both thought and answer. */
 import type { AIConnectorContext, AIImageInput, AIRequest, AIResponse } from '../ai-types'
+import { explicitReasoningEffort, providerReasoningFields } from '../inference-options'
 import { AIError, isAbortError, providerErrorFromStatus } from '../ai-errors'
 import type { CloudAIProvider } from '../../../shared/domain/models'
 import { assertResolvedEndpointPolicy, isLocalCompatibleServiceUrl } from '../endpoint-policy'
@@ -50,8 +53,9 @@ export class AnthropicMessagesConnector implements AIConnector {
         },
         body: JSON.stringify({
           model: context.connection.model,
+          ...providerReasoningFields(context.connection),
           system: request.systemPrompt,
-          max_tokens: 1024,
+          max_tokens: explicitReasoningEffort(context.connection.reasoningEffort) ? 16_384 : 1024,
           messages
         }),
         signal: context.signal ?? AbortSignal.timeout(context.connection.timeoutMs)

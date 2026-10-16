@@ -8,6 +8,7 @@ import { normalizeAppearance } from '../../shared/domain/appearance'
 import { DEFAULT_MEMORY_SETTINGS, isBrainId, requiresMemoryExtractionConnection, type MemorySettings } from '../../shared/domain/memory'
 import type { AICapabilities, AIConnectionTestPublic, AIProvider, AISettingsPublic, AITransport, AppLanguage, AppSettingsPublic, CapabilityVerificationPublic, LocalToolStatus, SaveZoteroSyncPreferenceInput, ZoteroOpenOptions, ZoteroSyncPreference, ZoteroWebSettingsPublic } from '../../shared/domain/models'
 import type { CredentialDestinationFingerprint } from '../ai/credential-destination'
+import type { AIReasoningEffort } from '../../shared/domain/ai-inference'
 import { serializeFileOperation } from './file-operation-queue'
 
 interface AppConfig {
@@ -41,6 +42,7 @@ export interface StoredAIConnection {
   modelDiscovery?: 'openai-models' | 'anthropic-models' | 'custom-models-endpoint' | 'unsupported'
   modelListEndpoint?: string
   model?: string
+  reasoningEffort?: AIReasoningEffort
   secretRevision?: number
   executablePath?: string
   localToolVersion?: string
@@ -470,6 +472,7 @@ function aiConfigToPublic(ai: StoredAIConfigV2): AISettingsPublic {
       modelDiscovery: connection.modelDiscovery,
       modelListEndpoint: connection.modelListEndpoint,
       model: connection.model,
+      reasoningEffort: connection.reasoningEffort,
       executablePath: connection.executablePath,
       localToolVersion: connection.localToolVersion,
       localToolStatus: connection.localToolStatus,

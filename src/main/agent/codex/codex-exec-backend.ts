@@ -22,7 +22,7 @@ export class CodexExecBackend implements LocalAgentBackend {
     try {
       const help = await probeHelp({ runner: this.runner, executablePath: request.executablePath, args: ['exec', '--help'], cwd: workdir, maxOutputBytes: 200_000, signal: options.signal })
       if (!help.ok) throw mapCliExit(help.text)
-      const args = buildCodexExecArgs(help.text, request.model)
+      const args = buildCodexExecArgs(help.text, request.model, request.reasoningEffort)
       const result = await this.runner.run({
         executablePath: request.executablePath,
         args,

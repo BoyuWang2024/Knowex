@@ -79,6 +79,18 @@ type DeepSeekInput = Omit<typeof baseInput, 'capabilities'> & {
 }
 
 describe('AIConnectionService', () => {
+  it('saves effort defaults without losing credentials and preserves them for older callers', async () => {
+    const { config, credentials } = makeConfig()
+    const service = new AIConnectionService(config, credentials)
+    const first = await service.saveConnection({ ...baseInput, reasoningEffort: 'high' })
+    const id = first.connections[0].id
+    expect(first.connections[0].reasoningEffort).toBe('high')
+    await service.saveConnection({ ...baseInput, id, apiKey: '', model: 'changed' })
+    expect((await service.getConnection(id)).reasoningEffort).toBe('high')
+    expect(await credentials.getAIKey(id)).toBe(baseInput.apiKey)
+    await service.saveConnection({ ...baseInput, id, apiKey: '', reasoningEffort: 'default' })
+    expect((await service.getConnection(id)).reasoningEffort).toBe('default')
+  })
   it.each([
     ['LOCAL_TOOL_NETWORK_ERROR', 'unavailable'], ['LOCAL_TOOL_EMPTY_OUTPUT', 'unavailable'],
     ['LOCAL_TOOL_INVALID_JSON', 'unavailable'], ['LOCAL_TOOL_EXIT_ERROR', 'unavailable'],

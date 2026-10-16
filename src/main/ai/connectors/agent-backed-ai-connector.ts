@@ -23,6 +23,7 @@ export class AgentBackedAIConnector implements AIConnector {
       provider: context.connection.provider,
       executablePath: context.connection.executablePath,
       model: context.connection.model,
+      reasoningEffort: context.connection.reasoningEffort,
       timeoutMs: context.connection.timeoutMs,
       prompt: serializeCliPrompt(request)
     }, { signal: context.signal })

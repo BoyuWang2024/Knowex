@@ -5,6 +5,8 @@ import { AIError, localToolFileAccessError } from '../ai-errors'
 import { cleanupCliWorkdir, createIsolatedCliWorkdir, stripAnsi, type SecureProcessRunnerLike } from '../secure-process-runner'
 import { serializeCliPrompt } from '../cli-prompt-serializer'
 import type { AIConnector } from './ai-connector'
+import type { AIReasoningEffort } from '../../../shared/domain/ai-inference'
+import { explicitReasoningEffort } from '../inference-options'
 
 export class ClaudeCodeCliConnector implements AIConnector {
   readonly transport = 'claude-code-cli' as const
@@ -17,7 +19,7 @@ export class ClaudeCodeCliConnector implements AIConnector {
     const help = await this.readHelp(context.connection.executablePath)
     const workdir = createIsolatedCliWorkdir()
     try {
-      const args = buildClaudeArgs(help, context.connection.model)
+      const args = buildClaudeArgs(help, context.connection.model, context.connection.reasoningEffort)
       const result = await this.runner.run({
         executablePath: context.connection.executablePath,
         args,
@@ -67,7 +69,7 @@ export function parseClaudeOutput(output: string): string {
   }
 }
 
-export function buildClaudeArgs(help: string, model?: string): string[] {
+export function buildClaudeArgs(help: string, model?: string, reasoningEffort?: AIReasoningEffort): string[] {
   if (!/(^|\s)-p\b/.test(help) && !/--print\b/.test(help)) {
     throw new AIError('LOCAL_TOOL_VERSION_UNSUPPORTED', 'This Claude Code version does not support non-interactive print mode.')
   }
@@ -87,7 +89,16 @@ export function buildClaudeArgs(help: string, model?: string): string[] {
   }
   if (/--max-turns\b/.test(help)) args.push('--max-turns', '1')
   if (/--safe-mode\b/.test(help)) args.push('--safe-mode')
-  if (model && /--model\b/.test(help)) args.push('--model', model)
+  if (model) {
+    if (!/--model\b/.test(help)) throw new AIError('LOCAL_TOOL_VERSION_UNSUPPORTED', 'This Claude CLI cannot accept the selected model.')
+    args.push('--model', model)
+  }
+  const effort = explicitReasoningEffort(reasoningEffort)
+  if (effort) {
+    if (!/--effort\b/.test(help)) throw new AIError('LOCAL_TOOL_VERSION_UNSUPPORTED', 'This Claude CLI cannot set reasoning effort; update it or choose default.')
+    if (effort === 'none' || effort === 'minimal') throw new AIError('UNSUPPORTED_CAPABILITY', 'Claude CLI does not support this effort level.')
+    args.push('--effort', effort)
+  }
   return args
 }
 

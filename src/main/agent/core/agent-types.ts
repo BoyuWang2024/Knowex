@@ -1,4 +1,7 @@
+/** Local runtime contracts: model/effort are immutable request choices; process
+ * adapters own execution and cancellation and never rewrite user CLI settings. */
 import type { Readable, Writable } from 'node:stream'
+import type { AIReasoningEffort } from '../../../shared/domain/ai-inference'
 
 export type LocalAgentProvider = 'codex' | 'claude-code' | string
 
@@ -6,6 +9,7 @@ export interface AgentRequest {
   provider: LocalAgentProvider
   prompt: string
   model?: string
+  reasoningEffort?: AIReasoningEffort
   executablePath: string
   timeoutMs?: number
 }

@@ -21,7 +21,7 @@ export class CodexCliConnector implements AIConnector {
 
     const workdir = createIsolatedCliWorkdir()
     try {
-      const args = buildCodexExecArgs(execHelp, context.connection.model)
+      const args = buildCodexExecArgs(execHelp, context.connection.model, context.connection.reasoningEffort)
       const result = await this.runner.run({
         executablePath: context.connection.executablePath,
         args,

@@ -14,6 +14,8 @@ import { ProviderRegistry } from './provider-registry'
 import { assertAIRequestBudget } from './request-budget'
 import { buildImageOcrRequest } from './image-ocr'
 import { normalizeAIRequestTimeoutMs, waitForRequest } from './request-lifecycle'
+import type { AIInferenceOptions } from '../../shared/domain/ai-inference'
+import { applyInferenceOptions } from './inference-options'
 export { normalizeAIRequestTimeoutMs } from './request-lifecycle'
 
 export interface PreparedAIAsk {
@@ -40,22 +42,23 @@ export class AIService {
   ) {}
 
   async ask(input: AskAIInput): Promise<AskAIResult> {
-    return this.execute(input.requestId, () => this.promptBuilder.build(input), input.question, input.useMemory !== false)
+    return this.execute(input.requestId, () => this.promptBuilder.build(input), input.question, input.useMemory !== false, input.inference)
   }
 
   async recognizeImage(input: RecognizeImageInput): Promise<RecognizeImageResult> {
-    const result = await this.execute(input.requestId, async () => buildImageOcrRequest(input.imageDataUrl), '', false, input.connectionId)
+    if (input.inference?.connectionId && input.inference.connectionId !== input.connectionId) throw new AIError('INVALID_CONFIG', 'OCR connection and model selection must refer to the same connection.')
+    const result = await this.execute(input.requestId, async () => buildImageOcrRequest(input.imageDataUrl), '', false, { ...input.inference, connectionId: input.connectionId })
     const text = result.answer.trim()
     if (!text || text.length > 40_000) throw new AIError('INVALID_RESPONSE', 'OCR 返回为空或过长，请缩小识别区域后重试。 / OCR returned empty or excessive text; try a smaller image region.')
     return { text }
   }
 
   async prepareAsk(input: Omit<AskAIInput, 'requestId'>): Promise<PreparedAIAsk> {
-    return this.prepareRequest(() => this.promptBuilder.build(input), input.question, input.useMemory !== false)
+    return this.prepareRequest(() => this.promptBuilder.build(input), input.question, input.useMemory !== false, input.inference)
   }
 
   async prepareVideoAsk(input: AskVideoInput, video: VideoRecord, imageAssetPath?: string): Promise<PreparedAIAsk> {
-    return this.prepareRequest(() => this.promptBuilder.buildVideo(input, video, imageAssetPath), input.question, true)
+    return this.prepareRequest(() => this.promptBuilder.buildVideo(input, video, imageAssetPath), input.question, true, input.inference)
   }
 
   async askVideo(input: AskVideoInput, video: VideoRecord, imageAssetPath?: string): Promise<AskAIResult> {
@@ -69,7 +72,7 @@ export class AIService {
       const evidence = await prepare(signal)
       signal.throwIfAborted()
       return this.promptBuilder.buildVideo(evidence.input, evidence.video, evidence.imageAssetPath)
-    }, input.question, true)
+    }, input.question, true, input.inference)
   }
 
   cancel(requestId: string): { cancelled: boolean } {
@@ -79,7 +82,7 @@ export class AIService {
     return { cancelled: true }
   }
 
-  private async execute(requestId: string | undefined, buildRequest: (signal: AbortSignal) => Promise<AIRequest>, query: string, useMemory: boolean, connectionId?: string): Promise<AskAIResult> {
+  private async execute(requestId: string | undefined, buildRequest: (signal: AbortSignal) => Promise<AIRequest>, query: string, useMemory: boolean, inference?: AIInferenceOptions): Promise<AskAIResult> {
     if (requestId && this.activeRequests.has(requestId)) {
       throw new AIError('INVALID_CONFIG', 'An AI request with this id is already in progress.')
     }
@@ -91,7 +94,7 @@ export class AIService {
     let timeout = setTimeout(onTimeout, normalizeAIRequestTimeoutMs(undefined))
     if (requestId) this.activeRequests.set(requestId, controller)
     const operation = async (): Promise<AskAIResult> => {
-      const connection = connectionId ? await this.connections.getConnection(connectionId) : await this.connections.getActiveConnection()
+      const connection = await this.resolveConnection(inference)
       controller.signal.throwIfAborted()
       clearTimeout(timeout)
       const remaining = normalizeAIRequestTimeoutMs(connection.timeoutMs) - (Date.now() - started)
@@ -123,12 +126,17 @@ export class AIService {
     }
   }
 
-  private async prepareRequest(buildRequest: () => Promise<AIRequest>, query: string, useMemory: boolean): Promise<PreparedAIAsk> {
-    const connection = await this.connections.getActiveConnection()
+  private async prepareRequest(buildRequest: () => Promise<AIRequest>, query: string, useMemory: boolean, inference?: AIInferenceOptions): Promise<PreparedAIAsk> {
+    const connection = await this.resolveConnection(inference)
     return {
       connection,
       ...await this.prepareRequestForConnection(connection, buildRequest, query, useMemory)
     }
+  }
+
+  private async resolveConnection(inference?: AIInferenceOptions): Promise<StoredAIConnection> {
+    const connection = inference?.connectionId ? await this.connections.getConnection(inference.connectionId) : await this.connections.getActiveConnection()
+    return applyInferenceOptions(connection, inference)
   }
 
   private async prepareRequestForConnection(connection: StoredAIConnection, buildRequest: () => Promise<AIRequest>, query: string, useMemory: boolean): Promise<Omit<PreparedAIAsk, 'connection'>> {

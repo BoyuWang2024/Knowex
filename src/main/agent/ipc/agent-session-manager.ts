@@ -1,3 +1,5 @@
+/** Owns renderer-scoped agent requests and terminal receipts. Preparation freezes
+ * connection/model/effort; cancellation cannot affect another sender's request. */
 import { randomUUID } from 'node:crypto'
 import type { WebContents } from 'electron'
 import type { AgentIPCEvent, AgentStartInput } from '../../../shared/contracts/schemas/agent'
@@ -161,6 +163,7 @@ export class AgentSessionManager {
         provider: prepared.connection.provider,
         executablePath: prepared.connection.executablePath ?? '',
         model: prepared.connection.model,
+        reasoningEffort: prepared.connection.reasoningEffort,
         timeoutMs: prepared.connection.timeoutMs,
         prompt: serializeCliPrompt(prepared.request)
       }, { signal: active.controller.signal }), timeoutPromise, abortPromise])

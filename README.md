@@ -59,6 +59,8 @@ Knowex 不替代 Zotero，不自动上传整篇文档，也不构建云端知识
 
 ### 本地优先、格式开放
 
+当前开发分支的 AI 请求契约已增加可选的模型与推理强度覆盖；未提供时保持原连接行为，覆盖不修改密钥或保存的默认模型。Responses、Chat Completions、Anthropic 及本地 Codex/Claude 适配器已接入参数并完成合成回归。各操作界面的统一控件与科研 Skills 正在实现，进度与验证边界见 [实施记录](docs/audits/2026-10-16-ai-skills-progress.md)。
+
 - Markdown 笔记可直接阅读、编辑、版本管理或导入其他工具；
 - 截图以独立 PNG 文件保存，并通过相对路径嵌入 Markdown；
 - JSON 索引管理文档、批注和回收站状态；
