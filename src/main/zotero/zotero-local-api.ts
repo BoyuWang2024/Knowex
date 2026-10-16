@@ -1,5 +1,6 @@
 /** Reads Zotero's local API and passes the workflow's original workspace to
- * DocumentService; network and file waits must never select a new destination. */
+ * DocumentService; network and file waits must never select a new destination.
+ * Explicit annotation queries avoid client defaults silently omitting evidence. */
 import type { OpenDocumentResult, ZoteroAttachment, ZoteroConnectionStatus } from '../../shared/domain/models'
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
@@ -95,6 +96,9 @@ export class ZoteroLocalApi {
   async listImportedRecords(attachmentKey: string, parentItemKey?: string): Promise<ZoteroImportedRecord[]> {
     const childGroups = await Promise.all([
       this.client.getItems(`${ZOTERO_API}/users/0/items/${attachmentKey}/children`),
+      // Zotero 10 can omit annotations from unfiltered children. Keep the default
+      // query for notes/older clients and merge by key with the explicit result.
+      this.client.getItems(`${ZOTERO_API}/users/0/items/${attachmentKey}/children?itemType=annotation`),
       parentItemKey ? this.client.getItems(`${ZOTERO_API}/users/0/items/${parentItemKey}/children`) : Promise.resolve([])
     ])
     const unique = new Map<string, ZoteroItem>()

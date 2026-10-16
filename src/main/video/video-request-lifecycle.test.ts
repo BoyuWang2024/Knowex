@@ -1,5 +1,6 @@
 /** Real VideoService + AIService lifecycle with isolated disk storage and a
- * controlled connector. Preparation cancellation must precede any provider call. */
+ * controlled connector. Preparation cancellation must precede any provider call;
+ * provider cancellation waits for its start event, not a one-second disk budget. */
 import { mkdtemp, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -59,14 +60,23 @@ it('applies the selected connection deadline to stalled video preparation', asyn
 it('removes captured evidence and ignores a provider that answers after cancellation', async () => {
   const { root, repository, service, video, ask } = await setup()
   let release!: () => void
-  ask.mockImplementationOnce(() => new Promise(resolve => { release = () => resolve({ text: 'Too late.' }) }))
+  let markStarted!: () => void
+  const started = new Promise<void>(resolve => { markStarted = resolve })
+  ask.mockImplementationOnce(() => new Promise(resolve => { release = () => resolve({ text: 'Too late.' }); markStarted() }))
   const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
   const pending = service.ask({ requestId: 'waiting-video', videoId: video.videoId, question: 'Synthetic question.', timestampSeconds: 0, history: [], includeImage: true, imageDataUrl: png })
   const outcome = expect(pending).rejects.toMatchObject({ code: 'REQUEST_CANCELLED' })
-  await vi.waitFor(() => expect(ask).toHaveBeenCalled())
-  expect(service.cancel('waiting-video')).toEqual({ cancelled: true })
-  await outcome
-  release()
+  try {
+    // Real PNG preparation can exceed vi.waitFor's default second under suite
+    // load. A failed request still rejects this race instead of hiding failure.
+    await Promise.race([started, pending.then(() => { throw new Error('Request completed before the controlled provider started.') })])
+    expect(service.cancel('waiting-video')).toEqual({ cancelled: true })
+    await outcome
+  } finally {
+    service.cancel('waiting-video')
+    release?.()
+    await pending.catch(() => undefined)
+  }
   await new Promise(resolve => setImmediate(resolve))
   expect(await repository.listVideoKnowledge(video.videoId)).toEqual([])
   expect((await readdir(join(root, 'assets'), { recursive: true })).filter(name => name.endsWith('.png'))).toEqual([])

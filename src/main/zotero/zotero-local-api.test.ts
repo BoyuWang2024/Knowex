@@ -1,5 +1,6 @@
-/** Synthetic local API replies and a disposable attachment verify diagnostics
- * and workspace propagation without reading any user Zotero library. */
+/** Synthetic local API replies and a disposable attachment verify diagnostics,
+ * workspace propagation and the explicit annotation query required by Zotero 10.
+ * Fixtures reflect observed live behavior without storing user library data. */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mkdtemp, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -10,6 +11,30 @@ import { ZoteroLocalApi } from './zotero-local-api'
 
 describe('Zotero Local API diagnostics', () => {
   afterEach(() => vi.unstubAllGlobals())
+
+  it('imports explicitly queried annotations across pages alongside notes without duplicates', async () => {
+    const annotations = Array.from({ length: 102 }, (_, index) => ({
+      key: `ANNO${String(index).padStart(4, '0')}`,
+      data: { itemType: 'annotation', annotationType: 'highlight', annotationText: `Evidence ${index}`, annotationComment: `Comment ${index}`, annotationPosition: JSON.stringify({ pageIndex: index }), annotationColor: '#5fb236', tags: [{ tag: 'checked' }] }
+    }))
+    const note = { key: 'NOTE0001', data: { itemType: 'note', note: '<p>A parent note</p>' } }
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request) => {
+      const url = new URL(String(input))
+      const start = Number(url.searchParams.get('start') || 0)
+      if (url.pathname.endsWith('/ATTACH01/children')) {
+        // Observed Zotero 10 behavior: annotations need an explicit item type.
+        return Response.json(url.searchParams.get('itemType') === 'annotation' ? annotations.slice(start, start + 100) : [])
+      }
+      if (url.pathname.endsWith('/PARENT01/children')) return Response.json([note, note, { key: 'EXPORT01', data: { itemType: 'note', note: '<p>Knowex Annotations</p>' } }])
+      throw new Error('Unexpected test URL')
+    }))
+    const records = await new ZoteroLocalApi({} as DocumentService).listImportedRecords('ATTACH01', 'PARENT01')
+    expect(records).toHaveLength(103)
+    expect(new Set(records.map(record => record.key)).size).toBe(103)
+    expect(records).toContainEqual(expect.objectContaining({ key: 'ANNO0101', page: 102, selectedText: 'Evidence 101', annotation: 'Comment 101', tags: ['checked'], color: 'green', externalKind: 'highlight' }))
+    expect(records).toContainEqual(expect.objectContaining({ key: 'NOTE0001', annotation: 'A parent note', externalKind: 'note' }))
+    expect(records.some(record => record.key === 'EXPORT01')).toBe(false)
+  })
 
   it('passes the workflow workspace through local metadata and attachment reads', async () => {
     const root = await mkdtemp(join(tmpdir(), 'knowex-zotero-local-'))
