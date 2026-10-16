@@ -21,13 +21,21 @@ beforeEach(() => { processFixture.run.mockReset() })
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(), 'knowex-presentation-')); roots.push(root)
   const output = join(root, 'output'); await mkdir(output)
-  const source = join(root, 'deck.pptx'); await writeFile(source, 'Synthetic presentation')
+  const source = join(root, 'deck.pptx'); await writeFile(source, Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.from('Synthetic presentation')]))
   const pdf = join(output, 'deck.pdf'); await writeFile(pdf, '%PDF-1.7\nprevious-good')
   return { output, source, pdf, converter: new PresentationConverter() }
 }
 function outputFile(args: string[]) { return join(args[args.indexOf('--outdir') + 1], `${basename(args[args.length - 1], '.pptx')}.pdf`) }
 
 describe('PresentationConverter', () => {
+  it('rejects plain text renamed as a presentation before LibreOffice can replace the cache', async () => {
+    const { output, source, pdf, converter } = await fixture()
+    await writeFile(source, 'invalid presentation')
+    processFixture.run.mockImplementation(async (exe, args) => { if (exe !== 'where.exe') await writeFile(outputFile(args), '%PDF-1.7\ntext-import') })
+    await expect(converter.convert(source, output)).rejects.toThrow(/presentation|演示文稿/)
+    expect(await readFile(pdf, 'utf8')).toContain('previous-good')
+    expect(processFixture.run).not.toHaveBeenCalled()
+  })
   it('rejects a zero-exit conversion that produced no fresh PDF and keeps the previous copy', async () => {
     const { output, source, pdf, converter } = await fixture()
     processFixture.run.mockResolvedValue(undefined)
@@ -71,6 +79,6 @@ describe('PresentationConverter', () => {
     expect(maximum).toBe(1)
     expect(await readFile(pdf, 'utf8')).toBe('%PDF-1.7\nfresh-2')
     expect(await readdir(output)).toEqual(['deck.pdf'])
-    expect(await readFile(source, 'utf8')).toBe('Synthetic presentation')
+    expect(await readFile(source, 'utf8')).toBe('PK\x03\x04Synthetic presentation')
   })
 })

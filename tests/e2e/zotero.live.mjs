@@ -1,5 +1,5 @@
 /** Opt-in real Zotero read/import regression through the production Electron UI.
- * Set KNOWEX_ZOTERO_LIVE_ATTACHMENT to a locally readable PDF with annotations.
+ * Set KNOWEX_ZOTERO_LIVE_ATTACHMENT to comma-separated local PDF keys with annotations.
  * Only GET requests reach Zotero; copies/notes stay in the isolated test workspace.
  * Private titles, notes and screenshots are confined to ignored test output. */
 import { createHash } from 'node:crypto'
@@ -8,7 +8,7 @@ import { relative, isAbsolute } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { test, expect, choosePath, finishOnboarding } from './fixtures.mjs'
 
-const key = process.env.KNOWEX_ZOTERO_LIVE_ATTACHMENT
+const keys = process.env.KNOWEX_ZOTERO_LIVE_ATTACHMENT?.split(',').map(key => key.trim()).filter(Boolean) || [undefined]
 const base = 'http://127.0.0.1:23119/api/users/0'
 async function get(path) {
   const response = await fetch(base + path, { headers: { 'Zotero-API-Version': '3' }, signal: AbortSignal.timeout(15_000) })
@@ -25,7 +25,7 @@ async function all(path) {
 }
 function hash(bytes) { return createHash('sha256').update(bytes).digest('hex') }
 
-test('real Zotero library lists PDFs and imports annotations exactly once without modifying the source', async ({ knowex }, testInfo) => {
+for (const [caseIndex, key] of keys.entries()) test(`real Zotero sample ${caseIndex + 1} lists PDFs and imports annotations exactly once without modifying the source`, async ({ knowex }, testInfo) => {
   test.skip(!key, 'Explicit local PDF selection is required; no arbitrary user document is selected by the suite.')
   const { app, page, workspace, errors } = knowex
   const item = await (await get(`/items/${key}`)).json()

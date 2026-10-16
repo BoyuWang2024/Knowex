@@ -11,6 +11,7 @@ const execFileAsync = promisify(execFile)
 
 export class PresentationConverter {
   async convert(sourcePath: string, outputDirectory: string): Promise<string> {
+    await assertPresentationHeader(sourcePath)
     const executable = await this.findLibreOffice()
     const outputRoot = resolve(outputDirectory)
     const filename = `${basename(sourcePath, extname(sourcePath))}.pdf`
@@ -74,4 +75,19 @@ export class PresentationConverter {
 
     throw new Error('LibreOffice is required for PPT/PPTX import. Install it or add soffice.exe to PATH.')
   }
+}
+
+/** LibreOffice's auto-detection also accepts plain text with a .pptx suffix.
+ * Reject that case before launching it, so text cannot replace a cached deck. */
+async function assertPresentationHeader(path: string): Promise<void> {
+  const handle = await open(path, 'r')
+  try {
+    const header = Buffer.alloc(8)
+    const { bytesRead } = await handle.read(header, 0, header.length, 0)
+    const extension = extname(path).toLowerCase()
+    const valid = extension === '.pptx'
+      ? bytesRead >= 4 && header.subarray(0, 4).equals(Buffer.from([0x50, 0x4b, 0x03, 0x04]))
+      : extension === '.ppt' && bytesRead === 8 && header.equals(Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]))
+    if (!valid) throw new Error('演示文稿格式无效或已加密，请从 PowerPoint 重新另存为 PPT/PPTX。 / Invalid or encrypted presentation; save it again as PPT/PPTX.')
+  } finally { await handle.close() }
 }

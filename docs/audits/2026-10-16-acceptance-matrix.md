@@ -11,7 +11,13 @@
 - 首轮完整773项单元有1项视频取消测试失败：等待真实PNG准备仅用 `vi.waitFor` 默认1秒，失败后后台仍写临时目录。该文件不改代码独立3项通过；改为等待受控提供商的实际启动事件，并在finally取消/释放/等待请求，保留所有功能断言。完整复验144文件773项通过、0失败0跳过（`.cache/zotero-full-unit-fixed.json`）；原失败保留于 `.cache/zotero-full-unit.json`。
 - 首次真实复验另纠正了新测试对笔记位置的假设：Zotero笔记按集合分目录，改由公开路径接口读取实际文件。未改变产品存储规则，原失败日志未记为产品缺陷。
 
-下方首轮统计保留为历史；追加桌面整批、其他批注类型、本地CLI和安装包结果尚在验证，不提前写成通过。
+下方首轮统计保留为历史。追加结果：
+
+- 框选显示修改前，完整桌面24文件76项通过，0失败0跳过（`.cache/zotero-full-desktop.json`）；之后相关12项通过，最终新增功能完成后仍需跑最终全套。
+- 真实Zotero扩大到3个附件，覆盖37条高亮、5条高亮/下划线及首个批注与父笔记样例，导入/去重/重开/源条目不变均通过（`.cache/zotero-cli-live-desktop.json`）。实际库内容未进入仓库。
+- 本地Codex后端2项通过；桌面设置与视频问答通过。文献问答整批曾在正确回答后记录cancelled，失败时界面处于阅读视图；未改产品代码的独立复验通过完成、摘录、取消与重开（`.cache/codex-document-recheck.json`）。尚无证据确认那次视图变化的触发原因，不能宣称修复了此问题；保留失败证据并在最终套件复查。
+- NSIS构建、打包程序启动、实际隔离目录静默安装→启动→卸载均成功（`.cache/zotero-package.log`、`.cache/packaged-smoke.log`、`.cache/installer-acceptance.json`）。启动/卸载期间已有个人配置哈希不变，测试注册项/快捷方式已移除；安装包基于框选修改前版本，交付前须重建。
+- 官方LibreOffice26.8.1 MSI的SHA256与官方清单一致，Authenticode为The Document Foundation且有效；仅行政解包到`.cache/libreoffice`，测试配置独立，未全局安装。真实PPT/PPTX发现损坏PPTX会被当作纯文本转换并覆盖缓存（`.cache/presentation-live-after.json`），增加输入签名校验后5项转换单元及实际桌面转换通过（`.cache/presentation-live-fixed.json`），覆盖2页/中文、同名隔离、笔记保留、损坏输入与重开。首次用例错误地检查连续阅读中的第一页，已改为第二页选择器；此项测试修正未算作产品缺陷。
 
 ### 阅读框选显示调整：修改前设计
 
