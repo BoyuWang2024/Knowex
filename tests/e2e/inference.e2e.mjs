@@ -64,6 +64,10 @@ test('note AI controls send selected models and effort without rewriting connect
     await expect(darkControls).toBeVisible()
     await page.evaluate(() => Promise.all(document.getAnimations().map(animation => animation.finished.catch(() => {}))))
     for (const sample of await textContrasts(darkControls, 'legend, input, select, .field > span')) expect.soft(sample.ratio, sample.label).toBeGreaterThanOrEqual(4.5)
+    const modelBox = await darkControls.getByLabel('Model', { exact: true }).boundingBox()
+    const effortBox = await darkControls.getByRole('combobox', { name: 'Reasoning effort', exact: true }).boundingBox()
+    expect(modelBox.width).toBeGreaterThan(180)
+    expect(effortBox.y).toBeGreaterThanOrEqual(modelBox.y + modelBox.height)
     await page.screenshot({ path: testInfo.outputPath('note-ai-options-dark-980.png') })
     expect(errors).toEqual([])
   } finally { server.closeAllConnections(); server.close() }

@@ -140,6 +140,7 @@ Knowex runs instruction documents. Packages requiring scripts or unsupported too
 | Text works but images fail | Test image capability separately; the model, API and connection must support it. |
 | Codex does not respond or reports a login error | Its independent executable, login, model and network. Test a short request again. |
 | OCR has no available connection | Configure an image-capable API; a text CLI cannot perform OCR. |
+| GitHub Skill import is rate limited | Retry later, or download a ZIP and import it under Settings → Skills. |
 | Memory is absent from an answer | Memory and injection switches, current workspace and query relevance. |
 | Notes seem missing | The workspace, tab and selected annotation, then Trash. |
 | Pages remain white in dark mode | App and PDF themes are separate. Change the page theme in Reading appearance. |

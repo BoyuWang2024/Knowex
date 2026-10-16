@@ -1,6 +1,6 @@
-/* Shared compact AI controls reuse the application tokens and remain usable in
-   narrow note/video panes; controls never force their containing pane wider. */
-.ai-model-controls { min-width: 0; margin: 0; padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-sm); }
+/* Shared AI controls reuse application tokens. The fieldset owns the query
+   container so narrow reader panes stack fields without truncating the model. */
+.ai-model-controls { container-type: inline-size; min-width: 0; margin: 0; padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-sm); }
 .ai-model-controls legend { font-size: var(--text-secondary); color: var(--muted); padding-inline: var(--space-1); }
 .ai-model-controls .field { min-width: 0; }
 .ai-model-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-2); }
