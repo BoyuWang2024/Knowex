@@ -44,3 +44,5 @@ GitHub真实导入首次遇到公共IP的匿名API限流（HTTP403、remaining=0
 窄窗参数控件补充设计：用户任务是在阅读旁栏直接核对并修改型号/强度；当前路径虽无需打开设置，但980×680截图显示两个字段各约100px，型号截断且英文标签换行。已有容器查询未声明查询容器，规则未生效。给共享控件声明容器，使小于260px的内宽自动上下排列，复用原控件与尺寸Token，不增加点击步骤；以真实窗口字段宽度、垂直位置和暗色截图确认。
 
 完整Electron回归26文件81项全部通过，0失败0跳过（`.cache/final-skills-desktop.json`），包括文件夹/ZIP导入、设置草稿保留、所有Memory流程、框选显示和视频笔记；截图保留于`.cache/final-skills-desktop-artifacts`。之后仅修复窄栏控件容器声明：先实测型号框107.59px失败（`.cache/ai-controls-narrow-red.log`），最终6项参数/OCR/Skills回归全部通过（`.cache/ai-controls-narrow-final.json`），人工确认980×680英文暗色窗口型号完整可读、强度单列显示；宽Skills面板保持双列。最终构建通过（`.cache/final-narrow-build.log`）。两次桌面批次分别报告，不把6项复验计入81项新功能数量。
+
+最终封装与运行时：`.cache/final-runtime-live.json`三项全部通过（真实Codex文献问答/取消/重开、PPT/PPTX实际转换、YouTube/Bilibili播放）。`.cache/final-skills-package.log`NSIS构建成功；`.cache/final-skills-installer.json`实际隔离安装/启动/卸载均退出0、个人配置哈希不变、注册项/快捷方式已清理。启动冒烟实际通过IPC读取7项可运行内置Skills。安装包无正式签名，仍使用默认图标。完整结论与哈希见[最终交付报告](2026-10-16-final-delivery.md)。
