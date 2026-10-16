@@ -238,6 +238,7 @@ export function createAppServices(config: ConfigStore): AppServices {
     zoteroWeb: new ZoteroWebApi(config, repository),
     maintenance: new WorkspaceMaintenance(config, regions, assets),
     dispose: async () => {
+      skillRuns.dispose()
       memoryEvents.dispose()
       await agentSessions.dispose()
       await memoryJobRunner.dispose()

@@ -27,4 +27,7 @@ describe('Skill ZIP and network boundaries', () => {
   it('limits streaming downloads without trusting content-length', async () => {
     await expect(fetchBounded('https://github.com', 4, async () => new Response('12345'))).rejects.toThrow(/size/)
   })
+  it('explains GitHub rate limits without exposing response contents', async () => {
+    await expect(fetchBounded('https://api.github.com/repos/a/b', 100, async () => new Response('private upstream details', { status: 403, headers: { 'x-ratelimit-remaining': '0' } }))).rejects.toThrow(/GitHub.*ZIP/)
+  })
 })

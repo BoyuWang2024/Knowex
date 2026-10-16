@@ -15,8 +15,10 @@ interface Receipt { result: SkillRunResult; workspace?: { workspaceId: string; w
 export class SkillRunService {
   private results = new Map<string, Receipt>()
   private active = new Map<string, AbortController>()
+  private stopped = false
   constructor(private readonly library: SkillLibrary, private readonly ai: AIService, private readonly repository: WorkspaceRepository, private readonly search: LiteratureSearch) {}
   async run(input: SkillRunInput): Promise<SkillRunResult> {
+    if (this.stopped) throw new Error('Skill service stopped / 技能服务已停止')
     if (this.active.has(input.requestId)) throw new Error('Skill request already running')
     const controller = new AbortController(); this.active.set(input.requestId, controller)
     try { return await this.execute(input, controller.signal) }
@@ -27,6 +29,12 @@ export class SkillRunService {
     if (!controller) return { cancelled: false }
     controller.abort(new Error('Skill cancelled / 技能任务已停止')); this.ai.cancel(requestId)
     return { cancelled: true }
+  }
+  /** Shutdown also aborts pre-AI preparation, so a late file read cannot launch a CLI. */
+  dispose(): void {
+    this.stopped = true
+    for (const requestId of this.active.keys()) this.cancel(requestId)
+    this.results.clear()
   }
   private async execute(input: SkillRunInput, signal: AbortSignal): Promise<SkillRunResult> {
     const detail = await this.library.detail(input.skillId)

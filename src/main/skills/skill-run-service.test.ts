@@ -19,3 +19,17 @@ it('keeps evidence separate and refuses to save into a different workspace', asy
   path = '/other'
   await expect(service.save(result.runId, result.answer)).rejects.toThrow(/workspace/i)
 })
+
+it('cancels preparation on shutdown and refuses any late AI work', async () => {
+  let resolveDetail!: (value: typeof detail) => void
+  const pending = new Promise<typeof detail>(resolve => { resolveDetail = resolve })
+  const askTask = vi.fn(), cancel = vi.fn()
+  const service = new SkillRunService({ detail: () => pending } as never, { askTask, cancel } as never, {} as never, {} as never)
+  const running = service.run({ skillId: detail.id, requestId: 'pending', question: 'translate', material: 'text' })
+  service.dispose()
+  resolveDetail(detail)
+  await expect(running).rejects.toThrow(/stopped|停止|cancel/i)
+  expect(cancel).toHaveBeenCalledWith('pending')
+  expect(askTask).not.toHaveBeenCalled()
+  await expect(service.run({ skillId: detail.id, requestId: 'later', question: 'translate', material: '' })).rejects.toThrow(/stopped|停止/i)
+})

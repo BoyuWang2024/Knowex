@@ -30,3 +30,13 @@
 真实桌面测试发现并修复：从独立启动脚本运行时资源目录错误、技能原文未进入Chat请求、启停勾选异步状态回弹。失败证据`.cache/skills-desktop.json`、`.cache/skills-desktop-recheck.json`；修复后2项全流程通过`.cache/skills-desktop-fixed.json`。已查看980×680英文暗色截图，模型和强度可键盘操作、无横向越界、对比度检查通过。原文从手工复制到AI再复制回笔记，缩减为在同一面板提交/校对/保存。
 
 `.cache/skills-ai-unit.log`：43文件294项通过；追加检索/同名冲突后Skills专项7文件25项通过`.cache/skills-unit-final.log`。`.cache/skills-live.json`：本地Codex逐项运行7个预置流程并保存7份笔记通过，人工读取全部输出，翻译数字/限定语、摘要精读范围、缺失引文、非系统综述边界、置信区间、模拟审稿和无来源检索均符合测试材料；未使用subagent。首次Crossref实测406源于误用GitHub Accept头，已拆分为通用JSON下载器；复验已返回实际题录。GitHub及ZIP最终桌面回归和安装包验收仍在继续。
+
+## 最终边界与依赖复核
+
+GitHub真实导入首次遇到公共IP的匿名API限流（HTTP403、remaining=0），未改变已安装内容。新增可操作的ZIP替代提示并关闭失败响应流；限流恢复后固定提交子目录、许可证、工具依赖预览和安装完整通过（`.cache/skills-github-live-final.json`）。补充固定SHA下载、链接拒绝单元。关闭应用会取消所有Skills准备/运行中的请求，后续迟到读取不能启动CLI；先复现2项缺失行为，再验证30项相关测试通过（`.cache/skills-final-boundaries-red.log`、`-green.log`）。
+
+依赖检查后升级Electron43.7.11、PDF.js6.4.299、electron-builder26.17.0和Vitest4.1.12，兼容更新间接依赖；公式插件统一使用应用已有KaTeX0.19.0，避免旧渲染器与新版CSS错配。运行依赖审计为0项（`.cache/final-runtime-audit.json`）；开发工具链仍有8项中等告警，来自electron-builder的旧@electron/get→global-agent→roarr→sprintf-js依赖链。没有采用审计建议的强制降级。最终构建已通过，升级后的完整桌面回归进行中。
+
+首次全套单元154文件815项：814通过、1项失败，失败为旧设置源代码断言写死分区列表；改为要求原分区与Skills全部存在，保留凭据隔离断言，另增加“更换内置资源后用户库内容及停用状态不变”回归。最终完整批次另行记录，不将该失败归为产品缺陷。
+
+完整单元复验：154文件816项全部通过，0失败0跳过（`.cache/final-skills-unit-fixed.json`）。升级用户库回归确认新的7项内置资源与原用户技能并存，用户文件逐字节不变。正式构建通过（`.cache/final-skills-build.log`）；GitHub目录导入真实界面截图已人工检查。全套桌面与最后安装包结果仍待追加。

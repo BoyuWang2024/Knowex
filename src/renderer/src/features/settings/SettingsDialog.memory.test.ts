@@ -1,4 +1,5 @@
-/** Settings guardrails for Stage 5; Memory must be additive to the 0.7 settings categories. */
+/** Settings composition guardrails: new categories must preserve existing
+ * configuration panes and keep credentials out of Memory's public inputs. */
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -7,7 +8,8 @@ const settingsSource = readFileSync(resolve('src/renderer/src/features/settings/
 
 describe('SettingsDialog Memory integration', () => {
   it('adds Memory without removing AI, Exa, or Zotero panes', () => {
-    expect(settingsSource).toContain("export type SettingsSection = 'general' | 'appearance' | 'ai' | 'exa' | 'memory' | 'zotero' | 'help'")
+    const categories = settingsSource.match(/export type SettingsSection = (.*)/)?.[1].match(/'([^']+)'/g)?.map(value => value.slice(1, -1))
+    expect(categories).toEqual(expect.arrayContaining(['general', 'appearance', 'ai', 'exa', 'memory', 'skills', 'zotero', 'help']))
     expect(settingsSource).toContain('AIConnectionsPanel')
     expect(settingsSource).toContain('ExaSettingsPanel')
     expect(settingsSource).toContain('MemorySettingsPanel')

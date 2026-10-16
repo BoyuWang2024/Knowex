@@ -102,7 +102,7 @@ function createWindow(): BrowserWindow {
           const after = document.querySelector('.zoom-value')?.textContent
           return { ok: Boolean(canvas && text && singleClickSafe && selectionToolbar && contextMenu && secondaryView && document.querySelector('.reader-navigator') && document.querySelectorAll('.page-stage').length > 1 && before !== after), stage: 'reader', before, after }
         })()
-      ` : "window.knowex ? Promise.all([window.knowex.workspace.get(), window.knowex.zotero.check()]).then(([workspace, zotero]) => ({ ok: Boolean(document.querySelector('.app-shell') && typeof workspace.ready === 'boolean' && typeof zotero.state === 'string'), stage: 'shell' })) : { ok: false, stage: 'bridge' }"
+      ` : "window.knowex ? Promise.all([window.knowex.workspace.get(), window.knowex.zotero.check(), window.knowex.skills.list()]).then(([workspace, zotero, skills]) => ({ ok: Boolean(document.querySelector('.app-shell') && typeof workspace.ready === 'boolean' && typeof zotero.state === 'string' && skills.filter(item => item.builtin && item.runnable).length === 7), stage: 'shell-and-bundled-skills' })) : { ok: false, stage: 'bridge' }"
       void window.webContents.executeJavaScript(expression)
         .then((result: { ok: boolean; stage: string; before?: string; after?: string }) => {
           console.log(result.ok ? `KNOWEX_${readerSmokeTest ? 'READER_' : ''}SMOKE_OK` : `KNOWEX_SMOKE_FAILED_AT_${result.stage}`, result.before && result.after ? `${result.before} -> ${result.after}` : '')

@@ -1,6 +1,6 @@
 /** Installation commits the reviewed snapshot, protects builtin IDs and survives restart. */
 import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { expect, it } from 'vitest'
 import { SkillLibrary } from './skill-library'
@@ -26,5 +26,23 @@ it('previews, installs immutable content, toggles, restarts and removes only use
     await expect(reopened.remove('builtin:paper')).rejects.toThrow(/Bundled/)
     await reopened.remove(installed.id); expect(await reopened.list()).toEqual([])
     expect(await readFile(join(source, 'SKILL.md'), 'utf8')).toContain('Do not overwrite')
+  } finally { await rm(root, { recursive: true, force: true }) }
+})
+
+it('keeps installed content and disabled state when a new app ships its bundled library', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'knowex-skills-upgrade-'))
+  try {
+    const oldBundle = join(root, 'old-bundle'), source = join(root, 'import'), user = join(root, 'profile-skills')
+    await mkdir(oldBundle); await mkdir(source)
+    await writeFile(join(source, 'SKILL.md'), '---\nname: upgrade-fixture\ndescription: Keep installed research workflow\n---\nPreserve this custom instruction.')
+    const oldApp = new SkillLibrary(oldBundle, user)
+    const preview = await oldApp.previewFolder(source)
+    await oldApp.install(preview.token, ['upgrade-fixture'])
+    await oldApp.setEnabled('user:upgrade-fixture', false)
+    const before = await readFile(join(user, 'library.json'))
+    const updatedApp = new SkillLibrary(resolve('resources/skills'), user)
+    expect((await updatedApp.list()).filter(item => item.builtin)).toHaveLength(7)
+    expect(await updatedApp.detail('user:upgrade-fixture')).toMatchObject({ enabled: false, body: 'Preserve this custom instruction.' })
+    expect(await readFile(join(user, 'library.json'))).toEqual(before)
   } finally { await rm(root, { recursive: true, force: true }) }
 })
