@@ -351,3 +351,7 @@ PPT/PPTX 缓存复核：文档矩阵发现此前只有目录枚举测试，没�
 用户明确允许受限环境外构建和测试后，正式配置 `npm run build` 通过（类型检查及生产构建）；完整单元 144 文件、772 项全部通过，无跳过，报告 `.cache/authorized-unit-results.json`。此前 72 项权限/本机 HTTP 失败在正常执行条件下消失，没有放宽产品校验或修改正式测试配置。`npm run test:codex-live` 两项通过，真实生产适配器返回中文 JSON，Memory 完成已保存对话→指定 Codex→队列→Markdown→召回→重开；日志 `.cache/authorized-codex-live.json`。环境诊断必需项全部通过，LibreOffice、Zotero Local API、Claude 仍未就绪。
 
 首次当前桌面批次 24 项通过、5 项失败、41 项未执行（达到五项失败即停止）。四项 AI 能力测试失败在准备阶段：直接 IPC 写入配置后没有刷新 App 初始设置，未找到连接卡片；增加保存后 reload 后四项实际流程全部通过。没有削弱功能断言，也没有将夹具问题计为产品修复。Memory 修正/重开后的点击阻塞重复出现，仍在单独诊断。第一批证据保留于 `.cache/authorized-desktop-first`，日志 `.cache/authorized-desktop.log`。README 同步 AI 测试范围；最终矩阵待桌面批次收敛后统一更新。
+
+Memory 弹窗 UI 修复前设计：任务是在重开阅读页面后继续查找、修正记忆和管理回填；原路径为打开记忆中心→选择标签。三项实际 Electron 流程在重开后持续失败，DOM 起初只有一个弹窗，但后续更新产生多个同名弹窗，诊断实际观察到 10 个搜索标签；鼠标坐标点击也不能可靠选择。根因是 App 同级 MemoryCenterDialog 和 TrashDialog 的 React key 都直接使用工作区路径，造成身份冲突。分别增加组件前缀，保留工作区切换时重置各自状态的行为，不改变界面布局或用户操作路径；去除遮挡及反复重启恢复的需要。诊断文件 `.cache/memory-hit-diagnostic.log`、`.cache/memory-mouse-diagnostic.log`；最终测试恢复标准 locator.click，不使用强制点击绕过。
+
+弹窗标识修复验证：正式类型检查/构建通过；14 项实际 Electron 回归全部通过（`.cache/dialog-identity-e2e.log`），此前三个稳定失败的 Memory 重开用例均在约 5 秒内完成。覆盖修正不回流、忘记不复活、回填暂停/继续/取消、重试预算、清活动不删事实、未保存草稿、迟到刷新、部分失败、删除/回收站。临时 DOM/坐标诊断代码已移除，新增单一弹窗断言；没有更改存储格式或已有数据。README 已同步行为及验收范围。

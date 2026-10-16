@@ -62,7 +62,10 @@ test('manual corrections survive re-extraction and forgetting after reopening', 
     await expect.poll(succeeded).toBe(1)
     const openFact = async () => {
       await page.getByRole('button', { name: '记忆', exact: true }).click()
+      // Sibling dialog identities must not leave orphan overlays after reload.
+      await expect(page.locator('.memory-center')).toHaveCount(1)
       await page.getByRole('tab', { name: '搜索', exact: true }).click()
+      await expect(page.locator('.memory-center')).toHaveCount(1)
       await page.locator('.memory-fact-card').first().click()
     }
     const corrected = 'Synthetic corrected memory: use twenty-five degrees for this sample.'
