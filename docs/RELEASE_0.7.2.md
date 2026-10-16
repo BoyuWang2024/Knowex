@@ -13,4 +13,4 @@
 
 安装包已构建，尚未配置代码签名。最终打包程序在本机被 Windows Device Guard 策略拦截，因此最终安装版完整运行回归未完成；源码桌面与真实 CLI 流程已通过。受管理设备需遵循管理员的软件分发策略。
 
-Windows x64 安装包不写入 Git。GitHub Release 附件需要有仓库访问权的 GitHub API / 网页登录；SSH 推送权限与附件上传权限不同。
+Windows x64 安装包和 SHA-256 校验清单已上传至 [GitHub Release v0.7.2](https://github.com/BoyuWang2024/Knowex/releases/tag/v0.7.2)，远端文件大小和摘要与本地核对一致。GitHub 上的安装包名称为 `Knowex.Setup.0.7.2.exe`。仓库为私有，下载需登录有仓库访问权限的 GitHub 账号；安装包不写入 Git。

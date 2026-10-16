@@ -6,11 +6,11 @@ Knowex 聚焦一条明确的研究阅读流程：
 
 > 阅读文献 → 标记页面证据 → 记录理解与问题 → 可选地询问 AI 或检索来源 → 保存为可迁移的本地记录
 
-Knowex 不替代 Zotero，不自动上传整篇文档，也不构建云端知识库或 RAG 系统。可按需通过已配置的图像 API 识别截图文字。源文档不会因批注而被修改，工作区中的 Markdown 和 PNG 文件才是用户可直接管理、备份与迁移的阅读成果。
+Knowex 不替代 Zotero，不自动上传整篇文档，也不构建云端知识库或 RAG 系统。可按需通过已配置的图像 API 或本机 Codex CLI 识别截图文字。源文档不会因批注而被修改，工作区中的 Markdown 和 PNG 文件才是用户可直接管理、备份与迁移的阅读成果。
 
 ## 下载与安装
 
-Windows 安装版适用于 Windows 10 及以上的 x64 系统，已包含运行环境，无需安装 Node.js 或 npm。0.7.2 修复本机 Codex 截图/OCR、增加模型下拉与双通路文献检索，保留启动动画，安装包为 `Knowex Setup 0.7.2.exe`，运行安装向导即可选择安装目录。GitHub Release 上传尚待账号授权；发布后可在 [Releases 页面](https://github.com/BoyuWang2024/Knowex/releases) 下载。仓库目前为私有，下载时须登录有仓库访问权限的 GitHub 账号。
+Windows 安装版适用于 Windows 10 及以上的 x64 系统，已包含运行环境，无需安装 Node.js 或 npm。0.7.2 修复本机 Codex 截图/OCR、增加模型下拉与双通路文献检索，保留启动动画。已在 [0.7.2 Release 页面](https://github.com/BoyuWang2024/Knowex/releases/tag/v0.7.2) 发布，可下载 [Windows x64 安装包](https://github.com/BoyuWang2024/Knowex/releases/download/v0.7.2/Knowex.Setup.0.7.2.exe) 和 [SHA-256 校验清单](https://github.com/BoyuWang2024/Knowex/releases/download/v0.7.2/SHA256SUMS.txt)。运行安装向导即可选择安装目录。仓库目前为私有，下载时须登录有仓库访问权限的 GitHub 账号。
 
 安装包附带 `SHA256SUMS.txt` 校验清单。此版本尚未配置代码签名；最终打包程序在测试机器上被 Windows Device Guard 拦截，安装版完整回归尚未完成，受管理设备需遵循管理员的软件分发策略。升级保留原有设置、用户 Skills 和独立工作区。首次使用参阅[新手指南](docs/GETTING_STARTED.md)，各功能的已验证范围见[验证状态](docs/VALIDATION.md)。
 

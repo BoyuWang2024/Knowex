@@ -69,4 +69,6 @@ npm run test:e2e
 
 本机 CLI 仍可能调用在线模型；Crossref 通路需要网络且仅提供索引题录与可用摘要，不能替代 Exa 正文抓取或全文核验。未实测 Claude 和云端 AI；未签名安装包可能被设备策略拦截。最终安装包与校验清单保存在仓库外，版本说明见 [0.7.2](RELEASE_0.7.2.md)。
 
-最终 `Knowex Setup 0.7.2.exe` 为 163,469,218 字节，SHA-256：`AFFB0170700E486485A9662E3C13CBEB6A3484385E800BF94EE1C7B6E98761C5`。副本校验一致后清除仓库内依赖、构建产物与测试结果；源码、可复跑测试和 Git 历史保留，仓库含 Git 约 78.82 MiB。产品提交 `4529b9f` 已推送并核对远端 main；Release 附件仍待 GitHub API 登录，未将已构建等同于已上传。
+最终 `Knowex Setup 0.7.2.exe` 为 163,469,218 字节，SHA-256：`AFFB0170700E486485A9662E3C13CBEB6A3484385E800BF94EE1C7B6E98761C5`。副本校验一致后清除仓库内依赖、构建产物与测试结果；源码、可复跑测试和 Git 历史保留，仓库含 Git 约 78.82 MiB。产品提交 `4529b9f` 已推送并核对远端 main。
+
+2026-10-16，[Release v0.7.2](https://github.com/BoyuWang2024/Knowex/releases/tag/v0.7.2) 已正式发布，目标提交 `b5d0518`。GitHub 返回安装包 `Knowex.Setup.0.7.2.exe` 状态为 uploaded，大小 163,469,218 字节，SHA-256 与上述值一致；随附校验清单使用 GitHub 实际文件名并核对摘要。发布记录更新仅涉及文档，没有重构建或替换安装包。
