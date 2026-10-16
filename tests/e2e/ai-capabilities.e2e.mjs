@@ -6,6 +6,9 @@ import { textContrasts } from './visual-checks.mjs'
 async function prepare({ app, page }) {
   await finishOnboarding(page)
   await page.evaluate(() => window.knowex.ai.saveConnection({ id: 'capability-fixture', name: 'Capability fixture', provider: 'custom', transport: 'openai-chat-completions', baseUrl: 'https://example.org/v1', model: 'model-a', modelDiscovery: 'openai-models', apiKey: 'synthetic-key', capabilities: { text: true, vision: true, streaming: false } }))
+  // Direct IPC setup bypasses the form's state update; reload the saved profile
+  // before testing user interactions, just as a fresh application would.
+  await page.reload()
   await app.evaluate(({ ipcMain }) => {
     globalThis.capabilityImages = []
     globalThis.capabilityModels = []

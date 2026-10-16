@@ -347,3 +347,7 @@ PPT/PPTX 缓存复核：文档矩阵发现此前只有目录枚举测试，没�
 补充旧缓存仍可读取、重新转换保留 id/元数据且不删除旧共享副本、源 PPTX 字节不变等验证。4 文件 24 项定向回归、类型检查及临时配置构建通过；首次类型检查发现测试回调隐式 any，明确 unknown 后通过。没有可用 LibreOffice，进程响应均为合成，不能声称实际 PPT/PPTX 渲染保真或已修复历史上被覆盖的旧 PDF。README 已同步隔离、失败保留与旧缓存兼容；本阶段未改 UI 操作路径。
 
 本批检查收口：产品代码 30c67a9 最后完整单元运行 144 文件（127 通过、17 失败），772 项（700 通过、72 失败、0 跳过），退出 1；报告 .cache/acceptance-unit-results.json。失败分组与最新 70 项桌面清单、用户 11 项、全部公开功能范围和真实 Codex 状态已汇总到 [逐功能验收矩阵](2026-10-16-acceptance-matrix.md)。这份矩阵明确区分早期实测、当前单元、合成服务与待验，不作完成声明。README 增加入口，AI 技术说明更正为三种视频来源；过期“朗读”清单同步删除。没有真实 LibreOffice、Zotero/Claude 或云端凭据，也仍未收到此前受限环境外运行确认；不重复升级请求。
+
+用户明确允许受限环境外构建和测试后，正式配置 `npm run build` 通过（类型检查及生产构建）；完整单元 144 文件、772 项全部通过，无跳过，报告 `.cache/authorized-unit-results.json`。此前 72 项权限/本机 HTTP 失败在正常执行条件下消失，没有放宽产品校验或修改正式测试配置。`npm run test:codex-live` 两项通过，真实生产适配器返回中文 JSON，Memory 完成已保存对话→指定 Codex→队列→Markdown→召回→重开；日志 `.cache/authorized-codex-live.json`。环境诊断必需项全部通过，LibreOffice、Zotero Local API、Claude 仍未就绪。
+
+首次当前桌面批次 24 项通过、5 项失败、41 项未执行（达到五项失败即停止）。四项 AI 能力测试失败在准备阶段：直接 IPC 写入配置后没有刷新 App 初始设置，未找到连接卡片；增加保存后 reload 后四项实际流程全部通过。没有削弱功能断言，也没有将夹具问题计为产品修复。Memory 修正/重开后的点击阻塞重复出现，仍在单独诊断。第一批证据保留于 `.cache/authorized-desktop-first`，日志 `.cache/authorized-desktop.log`。README 同步 AI 测试范围；最终矩阵待桌面批次收敛后统一更新。
