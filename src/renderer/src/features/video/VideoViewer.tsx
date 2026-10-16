@@ -78,4 +78,3 @@ export function VideoViewer({ video, timestampSeconds, seekRequest, roi, capture
     {capturedFrame && <div className="video-capture-preview"><img src={capturedFrame.dataUrl} alt={en ? 'Captured video evidence' : '截取的视频证据'} /><span>{capturedFrame.width}×{capturedFrame.height} · {en ? 'Attach to a question to save as a note.' : '附带画面提问后，回答与画面自动保存为笔记。'}</span></div>}
   </div>
 }
-

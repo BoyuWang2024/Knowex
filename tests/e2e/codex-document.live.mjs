@@ -50,6 +50,7 @@ test('Codex answers document evidence, persists the turn, and cancels a follow-u
   await answer.getByRole('button', { name: '摘录到笔记', exact: true }).click()
   await expect.poll(async () => page.evaluate(async ({ documentId, regionId }) => (await window.knowex.region.list(documentId)).find(item => item.note.id === regionId).note.annotation, { documentId, regionId })).toContain(completed[1].content)
   await page.screenshot({ path: testInfo.outputPath('codex-document-answer.png') })
+  await expect(page.locator('.textLayer')).toContainText('Knowex test document')
   // Immediate stop also exercises the interval before start() acknowledges.
   await composer.fill('Write a detailed explanation of the provided arithmetic example. Do not use tools or delegate work.')
   await page.getByRole('button', { name: '发送', exact: true }).click()
@@ -63,5 +64,6 @@ test('Codex answers document evidence, persists the turn, and cancels a follow-u
   await expect(page.locator('article.chat-message.assistant')).toHaveCount(2)
   expect(await readConversation()).toEqual(cancelled)
   await page.screenshot({ path: testInfo.outputPath('codex-reopened.png') })
+  await expect(page.locator('.textLayer')).toContainText('Knowex test document')
   expect(errors).toEqual([])
 })

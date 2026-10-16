@@ -1,4 +1,5 @@
-/** Reader composition; page-local evidence intents are forwarded to the application workflow. */
+/** Reader composition forwards evidence intents to the application workflow.
+ * Page/fit errors belong to a live PDF task and cannot poison a replacement. */
 import { ChevronLeft, ChevronRight, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import * as pdfjs from 'pdfjs-dist'
@@ -53,7 +54,11 @@ export function PdfReader(props: Props): React.JSX.Element {
   const [document, setDocument] = useState<pdfjs.PDFDocumentProxy | null>(null)
   const [loadError, setLoadError] = useState(false)
   const [retry, setRetry] = useState(0)
-  const onLoadError = useCallback(() => setLoadError(true), [])
+  // Reopening the same file keeps this component but destroys its old worker.
+  // Pending page/fit work can still reject after the replacement has loaded.
+  const onLoadError = useCallback(() => {
+    if (document && !document.loadingTask.destroyed) setLoadError(true)
+  }, [document])
   const [renderingPages, setRenderingPages] = useState<Set<number>>(() => new Set())
   const [mode, setMode] = useState<ReadingMode>(() => localStorage.getItem('knowex:reading-mode') === 'single' ? 'single' : 'continuous')
   const [navigatorOpen, setNavigatorOpen] = useState(false)
