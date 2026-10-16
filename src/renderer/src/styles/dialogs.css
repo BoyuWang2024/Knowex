@@ -147,7 +147,10 @@
 .zotero-list button:hover { border-color: #9eb4a8; background: var(--surface-3); }
 
 .sync-dialog-backdrop { z-index: 92; }
-.zotero-sync-dialog { width: min(570px, 100%); }
+.zotero-sync-dialog { display: flex; flex-direction: column; width: min(570px, 100%); overflow: hidden; }
+.zotero-sync-dialog > .dialog-header, .zotero-sync-dialog > .dialog-actions { flex-shrink: 0; }
+.zotero-sync-body { min-height: 0; overflow: auto; overscroll-behavior: contain; padding: var(--space-1); }
+.zotero-sync-dialog .dialog-eyebrow { color: var(--accent-label); }
 .dialog-eyebrow { display: block; margin-bottom: 4px; color: var(--orange); font-size: var(--text-meta); font-weight: 800; letter-spacing: .12em; }
 .sync-document { display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; padding: 11px; border-radius: 9px; background: var(--surface-2); }
 .sync-document strong { font: 650 14px Georgia, "Noto Serif SC", serif; }

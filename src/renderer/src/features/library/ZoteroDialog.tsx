@@ -1,4 +1,7 @@
+/** Read-only Zotero attachment picker; uses the shared modal keyboard lifecycle
+ * while connection/list operations remain owned by useZoteroIntegration. */
 import { BookOpen, CheckCircle2, CircleAlert, Power, RefreshCw, Settings2, X } from 'lucide-react'
+import { useModalFocus } from '../../components/useModalFocus'
 import type { ZoteroAttachment, ZoteroConnectionStatus } from '@shared/domain/models'
 import { useI18n } from '../../i18n/I18nProvider'
 import { ZoteroCollectionTree } from './ZoteroCollectionTree'
@@ -17,6 +20,7 @@ interface Props {
 
 export function ZoteroDialog(props: Props): React.JSX.Element | null {
   const { t } = useI18n()
+  const dialogRef = useModalFocus(props.open, props.onClose)
   if (!props.open) return null
   const statusMessage = props.status
     ? t(props.status.state === 'ready' ? 'zotero.status.ready'
@@ -28,8 +32,8 @@ export function ZoteroDialog(props: Props): React.JSX.Element | null {
   const version = props.status?.clientVersion ? ` · Zotero ${props.status.clientVersion}` : ''
   return (
     <div className="dialog-backdrop" role="presentation" onMouseDown={props.onClose}>
-      <section className="dialog zotero-dialog" role="dialog" aria-modal="true" onMouseDown={(event) => event.stopPropagation()}>
-        <div className="dialog-header"><h2>{t('zotero.title')}</h2><button type="button" className="icon-button" onClick={props.onClose}><X size={18} /></button></div>
+      <section ref={dialogRef} className="dialog zotero-dialog" role="dialog" aria-modal="true" aria-labelledby="zotero-picker-title" onMouseDown={(event) => event.stopPropagation()}>
+        <div className="dialog-header"><h2 id="zotero-picker-title">{t('zotero.title')}</h2><button type="button" className="icon-button" aria-label={t('common.close')} onClick={props.onClose}><X size={18} /></button></div>
         {props.status && (
           <div className={`zotero-status ${props.status.state}`}>
             {props.status.state === 'ready' ? <CheckCircle2 size={19} /> : <CircleAlert size={19} />}
