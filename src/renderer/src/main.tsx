@@ -12,6 +12,7 @@ import './styles/appearance.css'
 import './styles/workspace.css'
 import './styles/library.css'
 import './styles/ai-controls.css'
+import './styles/skills.css'
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

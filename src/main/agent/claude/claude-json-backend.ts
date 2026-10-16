@@ -24,7 +24,7 @@ export class ClaudeJsonBackend implements LocalAgentBackend {
       if (!help.ok) throw mapCliExit(help.text)
       const result = await this.runner.run({
         executablePath: request.executablePath,
-        args: buildClaudeArgs(help.text, request.model, request.reasoningEffort),
+        args: buildClaudeArgs(help.text, request.model, request.reasoningEffort, request.instructionOnly),
         cwd: workdir,
         stdin: request.prompt,
         timeoutMs: request.timeoutMs,

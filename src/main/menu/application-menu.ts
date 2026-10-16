@@ -74,6 +74,7 @@ export function installApplicationMenu({ window, language, onLanguageChange }: M
         { type: 'separator' },
         { label: t.exa, click: () => send('open-exa') },
         { label: t.memory, accelerator: 'CmdOrCtrl+Shift+M', click: () => send('show-memory-center') },
+        { label: language === 'en-US' ? 'Research Skills…' : '科研 Skills…', accelerator: 'CmdOrCtrl+Shift+K', click: () => send('show-skills') },
         { label: t.trash, click: () => send('show-trash') },
         { label: t.storagePaths, click: () => send('show-storage-paths') },
         { label: t.settings, accelerator: 'CmdOrCtrl+,', click: () => send('settings') },

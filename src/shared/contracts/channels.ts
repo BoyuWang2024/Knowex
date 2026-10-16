@@ -1,5 +1,17 @@
 /** Single authority for privileged renderer/main channel names. */
 export const IPC_CHANNELS = {
+  skillsList: 'skills:list',
+  skillsDetail: 'skills:detail',
+  skillsPreview: 'skills:preview',
+  skillsInstall: 'skills:install',
+  skillsSetEnabled: 'skills:set-enabled',
+  skillsRemove: 'skills:remove',
+  skillsRun: 'skills:run',
+  skillsCancel: 'skills:cancel',
+  skillsSearch: 'skills:search',
+  skillsSave: 'skills:save',
+  skillsHistory: 'skills:history',
+  skillsReadSaved: 'skills:read-saved',
   workspaceGet: 'workspace:get',
   workspaceChoose: 'workspace:choose',
   workspacePaths: 'workspace:paths',

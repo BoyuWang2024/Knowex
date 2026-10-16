@@ -13,6 +13,7 @@ import { ExaSettingsPanel } from '../exa/ExaSettingsPanel'
 import { MarkdownPreview } from './MarkdownPreview'
 import { AIConnectionsPanel } from './ai/AIConnectionsPanel'
 import { MemorySettingsPanel } from './MemorySettingsPanel'
+import { SkillManager } from '../skills/SkillManager'
 import { AppearanceSettingsPanel } from './AppearanceSettingsPanel'
 import { appearanceColorIssue, normalizeAppearance } from '@shared/domain/appearance'
 
@@ -33,7 +34,7 @@ interface Props {
   onError(error: unknown): void
 }
 
-export type SettingsSection = 'general' | 'appearance' | 'ai' | 'exa' | 'memory' | 'zotero' | 'help'
+export type SettingsSection = 'general' | 'appearance' | 'ai' | 'exa' | 'memory' | 'skills' | 'zotero' | 'help'
 type SaveReceipt = 'general' | 'zotero'
 
 export function SettingsDialog({ open, initialSection = 'general', settings, providerPresets, memorySettings, zoteroSettings, appSettings, onClose, onAISettingsChanged, onMemorySettingsChanged, onSaveZotero, onSaveApp, onShowGettingStarted, onError }: Props): React.JSX.Element | null {
@@ -120,6 +121,7 @@ export function SettingsDialog({ open, initialSection = 'general', settings, pro
             <SettingsNavButton active={section === 'ai'} icon={<Bot size={17} />} label={text.ai} detail={configuredAI ? text.connections(configuredAI) : text.notConfigured} ready={configuredAI > 0} onClick={() => setSection('ai')} />
             <SettingsNavButton active={section === 'exa'} icon={<Search size={17} />} label={text.exa} detail={text.searchDetail} onClick={() => setSection('exa')} />
             <SettingsNavButton active={section === 'memory'} icon={<Brain size={17} />} label={text.memory} detail={memorySettings.enabled ? text.memoryEnabled : text.memoryDisabled} ready={memorySettings.enabled} onClick={() => setSection('memory')} />
+            <SettingsNavButton active={section === 'skills'} icon={<BookOpen size={17} />} label="Skills" detail={language === 'en-US' ? 'Bundled and installed workflows' : '内置与用户安装的科研流程'} onClick={() => setSection('skills')} />
             <SettingsNavButton active={section === 'zotero'} icon={<BookOpen size={17} />} label={text.zotero} detail={zoteroSettings.configured ? text.savedLocally : text.notConfigured} ready={zoteroSettings.configured} onClick={() => setSection('zotero')} />
             <SettingsNavButton active={section === 'help'} icon={<CircleHelp size={17} />} label={text.help} detail={text.helpDetail} onClick={() => setSection('help')} />
             <div className="settings-nav-security"><KeyRound size={15} /><span>{text.security}</span></div>
@@ -157,6 +159,7 @@ export function SettingsDialog({ open, initialSection = 'general', settings, pro
             <RetainedSettingsPane active={section === 'exa'} title={text.exa}><ExaSettingsPanel onError={onError} /></RetainedSettingsPane>
 
             <RetainedSettingsPane active={section === 'memory'} title={text.memory} description={text.memoryDescription}><MemorySettingsPanel settings={memorySettings} connections={settings.connections} onSaved={onMemorySettingsChanged} onError={onError} /></RetainedSettingsPane>
+            <RetainedSettingsPane active={section === 'skills'} title="Skills"><SkillManager /></RetainedSettingsPane>
 
             {section === 'zotero' && (
               <SettingsPane title={text.zotero} description={text.zoteroDescription}>

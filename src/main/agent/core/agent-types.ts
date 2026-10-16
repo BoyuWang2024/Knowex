@@ -6,6 +6,7 @@ import type { AIReasoningEffort } from '../../../shared/domain/ai-inference'
 export type LocalAgentProvider = 'codex' | 'claude-code' | string
 
 export interface AgentRequest {
+  instructionOnly?: boolean
   provider: LocalAgentProvider
   prompt: string
   model?: string

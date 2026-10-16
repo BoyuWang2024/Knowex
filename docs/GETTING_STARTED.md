@@ -21,6 +21,8 @@
 | 导出笔记到 Zotero | 单独配置 Web API 用户 ID 和有写权限的 Key，再从文件菜单发起并确认。 |
 | 搜索外部研究资料 | 单独配置 Exa，通过检索视图或工具菜单发起。 |
 | 保存长期偏好和研究知识 | 启用记忆；注入与后台提取分别配置。后台提取使用单独选定的连接。 |
+| 文献翻译、精读、引文核对等 | 从“工具 → 科研 Skills”选择流程、模型与强度，提供材料后运行；检查结果再保存为笔记。 |
+| 安装自己的 Skills | 在“设置 → Skills”导入目录、ZIP 或公开 GitHub 子目录，先查看来源和依赖再安装；升级保留用户技能。 |
 
 记忆默认关闭。开启后台提取会把所选来源的已保存内容发送给指定服务，和主动问答是两条流程；暂停/停用后停止后续自动处理。
 
@@ -43,6 +45,8 @@
 3. Select text or capture a figure, save the evidence and write a note.
 4. Switch document tabs to restore individual reading positions. Closing a tab retains its notes.
 5. Configure optional API or Codex CLI connections only when needed. Image questions and OCR require an image-capable API; an existing Codex CLI login supports text questions and Memory extraction.
+
+Use Tools → Research Skills for seven bundled research workflows. Choose a model and reasoning effort, provide evidence, review the result and save it as a note. Install compatible instruction packages under Settings → Skills; user packages survive app upgrades.
 
 Video supports Bilibili, YouTube and local files; enter Bilibili timestamps manually. Memory is off by default, and injection and background extraction have independent switches. Enabled extraction can send selected saved content automatically to its configured service.
 

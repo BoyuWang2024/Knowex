@@ -1,0 +1,3 @@
+/** Friendly names for the bundled catalog; user package names remain unchanged. */
+const labels: Record<string, [string, string]> = { 'literature-search': ['文献检索', 'Literature search'], 'paper-translation': ['文献翻译', 'Paper translation'], 'paper-deep-reading': ['论文精读', 'Deep reading'], 'citation-verification': ['引文核对', 'Citation verification'], 'literature-synthesis': ['文献综述', 'Evidence synthesis'], 'scientific-writing': ['学术写作', 'Scientific writing'], 'peer-review': ['模拟审稿', 'Manuscript review'] }
+export const skillLabel = (name: string, en: boolean): string => labels[name]?.[en ? 1 : 0] ?? name

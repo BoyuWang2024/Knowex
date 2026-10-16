@@ -20,6 +20,7 @@ export class AgentBackedAIConnector implements AIConnector {
     if (!context.connection.executablePath) throw new AIError('LOCAL_TOOL_INVALID_PATH', 'Choose a local agent executable before asking a question.')
 
     const session = await this.runtime.execute(this.backendId, {
+      instructionOnly: request.instructionOnly,
       provider: context.connection.provider,
       executablePath: context.connection.executablePath,
       model: context.connection.model,

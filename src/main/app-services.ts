@@ -1,6 +1,7 @@
 /** Main-process dependency composition; services are constructed once and do not register IPC here. */
 import { app } from 'electron'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { MEMORY_EXTRACTION_SIGNAL_KINDS } from '../shared/domain/memory'
 import { AIConnectionService } from './ai/ai-connection-service'
 import { AIService } from './ai/ai-service'
@@ -57,8 +58,14 @@ import { WorkspaceRepository } from './storage/workspace-repository'
 import { VideoService } from './video/video-service'
 import { ZoteroLocalApi } from './zotero/zotero-local-api'
 import { ZoteroWebApi } from './zotero/zotero-web-api'
+import { SkillLibrary } from './skills/skill-library'
+import { SkillRunService } from './skills/skill-run-service'
+import { LiteratureSearch } from './skills/literature-search'
 
 export interface AppServices {
+  skills: SkillLibrary
+  skillRuns: SkillRunService
+  literatureSearch: LiteratureSearch
   config: ConfigStore
   repository: WorkspaceRepository
   documents: DocumentService
@@ -194,9 +201,18 @@ export function createAppServices(config: ConfigStore): AppServices {
   const exa = new ExaService(new ExaSettingsStore(), new ExaClient())
   const ai = new AIService(aiConnections, credentials, new PromptBuilder(repository, assets), registry, new MemoryContextAssembler(memorySettings, memory))
   const agentSessions = new AgentSessionManager(ai, localAgentRuntime)
+  // Resolve relative to the main module, not Electron's entry script: test and
+  // custom launchers can set app.getAppPath() to a directory outside the app.
+  const skillsRoot = app.isPackaged ? join(process.resourcesPath, 'resources', 'skills') : join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'resources', 'skills')
+  const skills = new SkillLibrary(skillsRoot, join(app.getPath('userData'), 'skills'))
+  const literatureSearch = new LiteratureSearch()
+  const skillRuns = new SkillRunService(skills, ai, repository, literatureSearch)
   const appVersion = (app as { getVersion?: () => string }).getVersion?.() ?? 'unknown'
   const memoryDiagnostics = new MemoryDiagnosticsService(memory, memorySettings, memoryActivity, appVersion)
   return {
+    skills,
+    skillRuns,
+    literatureSearch,
     config,
     repository,
     documents,

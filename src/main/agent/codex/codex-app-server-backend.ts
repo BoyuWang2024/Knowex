@@ -19,7 +19,7 @@ export class CodexAppServerBackend implements LocalAgentBackend {
   ) {}
 
   async execute(request: AgentRequest, options: AgentExecOptions): Promise<AgentSession> {
-    if (!this.isEnabled()) return this.execFallback.execute(request, options)
+    if (request.instructionOnly || !this.isEnabled()) return this.execFallback.execute(request, options)
     const probeWorkdir = createIsolatedCliWorkdir()
     try {
       const help = await probeHelp({ runner: this.runner, executablePath: request.executablePath, args: ['app-server', '--help'], cwd: probeWorkdir })

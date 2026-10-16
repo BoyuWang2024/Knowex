@@ -49,8 +49,24 @@ import type { SaveVideoConversationInput, AskVideoInput, CaptureVideoFrameInput,
 
 import type { LocalFolder, LocalFolderListing } from '../domain/document'
 import type { LocalFolderLocationInput } from './schemas/library-folders'
+import type { SkillDetail, SkillImportPreview, SkillSummary, SkillRunResult, LiteratureSearchResult } from '../domain/skills'
+import type { SkillImportInput, SkillRunInput } from './schemas/skills'
 
 export interface KnowexApi {
+  skills: {
+    list(): Promise<SkillSummary[]>
+    detail(id: string): Promise<SkillDetail>
+    preview(input: SkillImportInput): Promise<SkillImportPreview | null>
+    install(input: { token: string; names: string[] }): Promise<SkillSummary[]>
+    setEnabled(input: { id: string; enabled: boolean }): Promise<SkillSummary[]>
+    remove(id: string): Promise<SkillSummary[]>
+    run(input: SkillRunInput): Promise<SkillRunResult>
+    cancel(requestId: string): Promise<{ cancelled: boolean }>
+    search(query: string): Promise<LiteratureSearchResult & { token: string }>
+    save(input: { runId: string; content: string }): Promise<string>
+    history(): Promise<Array<{ id: string; title: string }>>
+    readSaved(id: string): Promise<string>
+  }
   folders: {
     list(): Promise<LocalFolder[]>
     add(): Promise<LocalFolder[]>

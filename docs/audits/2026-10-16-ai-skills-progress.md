@@ -22,3 +22,11 @@
 先复现缺少界面控件（`.cache/inference-ui-before.log`）。后续测试的 textbox 和精确隐式 label 定位错误通过实际 DOM 快照区分为测试问题，改为正确的 combobox 角色查询；没有降低协议字段或持久化断言。文献、设置、视频、OCR 4项全通过（`.cache/inference-surfaces-recheck.json`），追加记忆切换回归2项通过（`.cache/inference-stage2-final.json`）。已有设置相关6项回归通过，保留未提交草稿。
 
 亲自查看980×680英文暗色文献/OCR截图，内容可读、无横向越界，自动对比度至少4.5；英语键盘选择通过。各控件直接在任务中操作，无需反复打开设置。`.cache/inference-codex-live.json`：真实本地Codex明确选择`gpt-6.1-sol / low`，回答、完成状态、摘录、取消和重开1项全通过；只发送生成的测试资料，无开发委托。真实云端AI仍按用户要求不测试。
+
+## 阶段3/4：Skills 包、界面与运行
+
+安装库、原生选择器、ZIP路径/大小/链接限制、固定提交的GitHub子目录读取、许可证与来源、启停/卸载、纯指令运行、结果校对保存和重开均已实现。用户库独立于安装包；内置7项含6项K-Dense MIT固定版本适配和1项原创翻译。CLI技能模式以单次参数隔离用户工具/插件/MCP/脚本钩子和代理委托，不修改原登录或配置。旧CLI不支持隔离参数时明确报错。
+
+真实桌面测试发现并修复：从独立启动脚本运行时资源目录错误、技能原文未进入Chat请求、启停勾选异步状态回弹。失败证据`.cache/skills-desktop.json`、`.cache/skills-desktop-recheck.json`；修复后2项全流程通过`.cache/skills-desktop-fixed.json`。已查看980×680英文暗色截图，模型和强度可键盘操作、无横向越界、对比度检查通过。原文从手工复制到AI再复制回笔记，缩减为在同一面板提交/校对/保存。
+
+`.cache/skills-ai-unit.log`：43文件294项通过；追加检索/同名冲突后Skills专项7文件25项通过`.cache/skills-unit-final.log`。`.cache/skills-live.json`：本地Codex逐项运行7个预置流程并保存7份笔记通过，人工读取全部输出，翻译数字/限定语、摘要精读范围、缺失引文、非系统综述边界、置信区间、模拟审稿和无来源检索均符合测试材料；未使用subagent。首次Crossref实测406源于误用GitHub Accept头，已拆分为通用JSON下载器；复验已返回实际题录。GitHub及ZIP最终桌面回归和安装包验收仍在继续。

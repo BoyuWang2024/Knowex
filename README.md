@@ -59,7 +59,15 @@ Knowex 不替代 Zotero，不自动上传整篇文档，也不构建云端知识
 
 ### 本地优先、格式开放
 
-文献问答（含翻译、整理）、AI 标签、视频问答、OCR 都可在当前任务中选择连接、模型与推理强度；任务选择不改写连接默认值。设置中的 AI 连接可保存默认强度，记忆后台提炼可另存模型与强度；记忆“综合”是本地事实汇总，不调用模型。已知不支持的组合会提示，未知型号以服务实际支持为准。“默认”沿用服务或 CLI 的默认强度。Responses、Chat Completions、Anthropic 与本地 Codex/Claude 参数路径已完成合成回归；本地 Codex 的 `gpt-6.1-sol / low` 文献问答、保存、取消与重开已实测。科研 Skills 正在实现，进度与验证边界见 [实施记录](docs/audits/2026-10-16-ai-skills-progress.md)。
+文献问答（含翻译、整理）、AI 标签、视频问答、OCR 与科研 Skills 都可在当前任务中选择连接、模型与推理强度；任务选择不改写连接默认值。设置中的 AI 连接可保存默认强度，记忆后台提炼可另存模型与强度；记忆“综合”是本地事实汇总，不调用模型。已知不支持的组合会提示，未知型号以服务实际支持为准。“默认”沿用服务或 CLI 的默认强度。Responses、Chat Completions、Anthropic 与本地 Codex/Claude 参数路径已完成合成回归；本地 Codex 的 `gpt-6.1-sol / low` 文献问答、保存、取消与重开已实测。进度与验证边界见 [实施记录](docs/audits/2026-10-16-ai-skills-progress.md)。
+
+### 可随安装包分发的科研 Skills
+
+**工具 → 科研 Skills** 提供文献检索、翻译、精读、引文核对、综述、学术写作和模拟审稿7个流程。6个依据 MIT 许可的高星 [K-Dense 科研技能库](https://github.com/K-Dense-AI/scientific-agent-skills) 固定版本适配，1个为 Knowex 原创翻译流程，随包保留来源与许可。七个流程均以本地 Codex 和合成材料实测，材料不足时保留未核实状态。
+
+在 **设置 → Skills** 导入本地文件夹、ZIP 或公开 GitHub 技能目录；先查看来源、许可和依赖再安装。用户技能保存在用户目录，软件升级时保留；内置技能可停用，同名包不会覆盖。Skills 使用指令模式，依赖脚本或外部工具的原版技能须适配后运行。GitHub 导入固定提交，不自动更新。
+
+运行前明确选择材料、模型与强度；结果可编辑并保存到 `notes/skills/`，附参数和来源留痕。Crossref 检索由用户单独触发，只发送检索词，返回题录不能替代全文证据。Codex 的 Skills 模式要求支持隔离参数的新版本，保留现有登录但不加载用户自定义工具/模型路由配置；普通问答配置不受影响。详细安装格式、体积限制及适配方法见 [Skills 指南](docs/SKILLS.md)。
 
 - Markdown 笔记可直接阅读、编辑、版本管理或导入其他工具；
 - 截图以独立 PNG 文件保存，并通过相对路径嵌入 Markdown；
@@ -543,6 +551,7 @@ Knowex/
 │  │  ├─ memory/         # Memory Markdown canonical store、AI context、后台 extraction jobs、PGLite 派生索引、scope routing、rebuild 和 reconcile
 │  │  ├─ notes/          # Markdown 投影
 │  │  ├─ shortcuts/      # 全局截图快捷键生命周期
+│  │  ├─ skills/         # 指令包解析、导入预览、用户安装库、Crossref 题录及 AI 运行/笔记保存
 │  │  ├─ storage/        # 配置、凭据、工作区索引和维护；共享文件操作队列
 │  │  ├─ video/          # 多来源视频、只读本地媒体通道、字幕、截图、Markdown 和 AI 后端
 │  │  └─ zotero/         # Local API、数据映射、导入和 Web API 导出
@@ -550,7 +559,7 @@ Knowex/
 │  ├─ renderer/src/
 │  │  ├─ app/            # 界面组合和应用级 hooks
 │  │  ├─ components/     # 可复用布局、动作菜单和右键菜单
-│  │  ├─ features/       # 阅读器、批注、证据工作流、截图、聊天、Exa、Memory、Video、文献库和设置
+│  │  ├─ features/       # 阅读器、批注、证据工作流、截图、聊天、Exa、Memory、Video、Skills、文献库和设置
 │  │  ├─ i18n/           # 中英文类型化词典和语言状态
 │  │  └─ styles/         # 基础、外壳、阅读器、批注和对话框样式
 │  ├─ renderer/public/fonts/ # 离线字体、许可证、来源与 SHA-256 清单；构建时复制，打包时保留可安装文件
@@ -564,7 +573,7 @@ Knowex/
 │  └─ ensure-electron-runtime.mjs   # Electron 安装和注册修复
 ├─ docs/                  # 架构、开发、能力、安全和审计文档
 ├─ tests/e2e/             # 隔离配置的真实 Electron 端到端测试
-├─ resources/             # 打包资源和非私密测试资产
+├─ resources/             # 用户指南、只读预置 Skills/许可证和非私密测试资产
 └─ package.json           # 开发、验证、构建和 Windows 打包命令
 ```
 

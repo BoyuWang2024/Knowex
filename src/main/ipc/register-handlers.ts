@@ -13,6 +13,7 @@ import { registerSettingsHandlers } from './register-settings-handlers'
 import { registerVideoHandlers } from './register-video-handlers'
 import { registerWorkspaceHandlers } from './register-workspace-handlers'
 import { registerZoteroHandlers } from './register-zotero-handlers'
+import { registerSkillsHandlers } from './register-skills-handlers'
 
 interface HandlerOptions {
   config: ConfigStore
@@ -33,5 +34,6 @@ export function registerIpcHandlers({ config, onLanguageChanged, onAppSettingsCh
   registerAgentHandlers(services)
   registerSettingsHandlers(services, onLanguageChanged, onAppSettingsChanged)
   registerZoteroHandlers(services)
+  registerSkillsHandlers(services)
   return services
 }

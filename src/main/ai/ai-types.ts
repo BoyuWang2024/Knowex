@@ -14,6 +14,7 @@ export interface AIMessage {
 }
 
 export interface AIRequest {
+  instructionOnly?: boolean
   systemPrompt: string
   evidenceText: string
   memoryText?: string

@@ -19,7 +19,7 @@ export class ClaudeCodeCliConnector implements AIConnector {
     const help = await this.readHelp(context.connection.executablePath)
     const workdir = createIsolatedCliWorkdir()
     try {
-      const args = buildClaudeArgs(help, context.connection.model, context.connection.reasoningEffort)
+      const args = buildClaudeArgs(help, context.connection.model, context.connection.reasoningEffort, request.instructionOnly)
       const result = await this.runner.run({
         executablePath: context.connection.executablePath,
         args,
@@ -69,7 +69,8 @@ export function parseClaudeOutput(output: string): string {
   }
 }
 
-export function buildClaudeArgs(help: string, model?: string, reasoningEffort?: AIReasoningEffort): string[] {
+export function buildClaudeArgs(help: string, model?: string, reasoningEffort?: AIReasoningEffort, instructionOnly = false): string[] {
+  if (instructionOnly && !['--tools', '--strict-mcp-config', '--disable-slash-commands'].every(flag => help.includes(flag))) throw new AIError('LOCAL_TOOL_VERSION_UNSUPPORTED', 'This Claude CLI cannot provide isolated instruction mode. Update Claude to run Skills.')
   if (!/(^|\s)-p\b/.test(help) && !/--print\b/.test(help)) {
     throw new AIError('LOCAL_TOOL_VERSION_UNSUPPORTED', 'This Claude Code version does not support non-interactive print mode.')
   }

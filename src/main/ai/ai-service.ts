@@ -45,6 +45,12 @@ export class AIService {
     return this.execute(input.requestId, () => this.promptBuilder.build(input), input.question, input.useMemory !== false, input.inference)
   }
 
+  /** Explicit Skills tasks share connection selection, request budget and cancel
+   * handling. Memory is excluded unless a user supplies it as task material. */
+  async askTask(requestId: string, request: AIRequest, inference?: AIInferenceOptions): Promise<AskAIResult> {
+    return this.execute(requestId, async () => request, '', false, inference)
+  }
+
   async recognizeImage(input: RecognizeImageInput): Promise<RecognizeImageResult> {
     if (input.inference?.connectionId && input.inference.connectionId !== input.connectionId) throw new AIError('INVALID_CONFIG', 'OCR connection and model selection must refer to the same connection.')
     const result = await this.execute(input.requestId, async () => buildImageOcrRequest(input.imageDataUrl), '', false, { ...input.inference, connectionId: input.connectionId })

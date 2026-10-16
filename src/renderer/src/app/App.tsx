@@ -23,6 +23,7 @@ import { StoragePathsDialog } from '../features/workspace/StoragePathsDialog'
 import { TrashDialog } from '../features/workspace/TrashDialog'
 import { ExaResearchDialog } from '../features/exa/ExaResearchDialog'
 import { MemoryCenterDialog } from '../features/memory/MemoryCenterDialog'
+import { SkillsDialog } from '../features/skills/SkillsDialog'
 import { MEMORY_TEXT } from '../features/memory/memory-text'
 import { VideoContextPanel } from '../features/video/VideoContextPanel'
 import { VideoLibraryPanel } from '../features/video/VideoLibraryPanel'
@@ -58,6 +59,7 @@ export function App(): React.JSX.Element {
   const [settingsSection, setSettingsSection] = useState<SettingsSection>('general')
   const [exaOpen, setExaOpen] = useState(false)
   const [memoryOpen, setMemoryOpen] = useState(false)
+  const [skillsOpen, setSkillsOpen] = useState(false)
   const [contentMode, setContentMode] = useState<ContentMode>('documents')
   const [annotationToolRequest, setAnnotationToolRequest] = useState<AnnotationToolRequest>()
   const [storagePathsOpen, setStoragePathsOpen] = useState(false)
@@ -220,6 +222,7 @@ export function App(): React.JSX.Element {
     if (command === 'show-storage-paths') setStoragePathsOpen(true)
     if (command === 'show-trash') setTrashDialogOpen(true)
     if (command === 'show-memory-center') setMemoryOpen(true)
+    if (command === 'show-skills') setSkillsOpen(true)
     if (command === 'settings') openSettings()
     if (command === 'show-onboarding') setOnboardingOpen(true)
     if (command === 'show-user-guide') openSettings('help')
@@ -321,6 +324,7 @@ export function App(): React.JSX.Element {
       <ZoteroSyncDialog suspended={settingsOpen} attachment={zotero.pendingAttachment} webConfigured={zotero.webConfigured} loading={zotero.loading} initialOptions={zotero.pendingOptions} preferenceScope={zotero.preferenceScope} onCancel={() => zotero.setPendingAttachment(undefined)} onConfigure={() => openSettings('zotero')} onConfirm={(options) => { setContentMode('documents'); void zotero.open(options) }} />
       <SettingsDialog open={settingsOpen} initialSection={settingsSection} settings={aiSettings} providerPresets={providerPresets} memorySettings={memory.settings} zoteroSettings={zoteroWebSettings} appSettings={appSettings} onClose={() => setSettingsOpen(false)} onAISettingsChanged={(next) => { setAISettings(next); window.dispatchEvent(new Event(AI_SETTINGS_CHANGED)); flash('success', t('notice.settingsSaved')) }} onMemorySettingsChanged={() => { void memory.refresh(); flash('success', t('notice.settingsSaved')) }} onShowGettingStarted={() => { setSettingsOpen(false); setOnboardingOpen(true) }} onError={showError} onSaveApp={async (input) => { try { setAppSettings(await window.knowex.preferences.save(input)) } catch (error) { showError(error); throw error } }} onSaveZotero={async (input) => { try { setZoteroWebSettings(await window.knowex.zotero.saveSettings(input)) } catch (error) { showError(error); throw error } }} />
       <MemoryCenterDialog onRefresh={memory.refresh} key={`memory:${session.workspace.path ?? 'none'}`} open={memoryOpen} memory={memory} documentId={session.current?.document.id} onClose={() => setMemoryOpen(false)} onOpenSource={async source => { await session.openSource(source); setContentMode('documents'); setMemoryOpen(false) }} />
+      <SkillsDialog key={`skills:${session.workspace.path ?? 'none'}`} open={skillsOpen} onClose={() => setSkillsOpen(false)} material={activeRegion ? [activeRegion.asset.selectedText, activeRegion.note.annotation].filter(Boolean).join('\n\n') : undefined} />
       <ExaResearchDialog open={exaOpen} initialContext={exaInitialContext} initialInstruction={exaInitialInstruction} documentTitle={session.current?.document.title} onClose={() => setExaOpen(false)} onConfigure={() => { setExaOpen(false); openSettings('exa') }} />
       <StoragePathsDialog open={storagePathsOpen} documentId={session.current?.document.id} onClose={() => setStoragePathsOpen(false)} onError={showError} />
       <TrashDialog key={`trash:${session.workspace.path ?? 'none'}`} open={trashDialogOpen} documents={session.documents} onClose={() => setTrashDialogOpen(false)} onChanged={async (documentId) => { if (session.current?.document.id === documentId) await session.refreshRegions() }} />

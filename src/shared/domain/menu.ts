@@ -23,5 +23,6 @@ export type MenuCommand =
   | 'show-storage-paths'
   | 'show-trash'
   | 'show-memory-center'
+  | 'show-skills'
   | 'show-onboarding'
   | 'show-user-guide'

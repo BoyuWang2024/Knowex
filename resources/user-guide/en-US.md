@@ -119,6 +119,18 @@ Knowex maintains generated Markdown sections. Add your prose outside them and le
 
 Local reading does not need a network. AI/OCR, Exa and Zotero Web API contact their services; enabled background Memory extraction also calls its selected connection automatically. Opening a document does not upload the entire PDF to AI.
 
+## Research Skills and task parameters
+
+Document chat, AI tags, video chat, OCR and Skills provide model and reasoning controls beside the task. These choices leave saved connection defaults intact. Save defaults in AI Connections; configure Memory extraction separately.
+
+Open **Tools → Research Skills** for literature search, translation, deep reading, citation checks, synthesis, writing or manuscript review. Choose a workspace and AI connection, then supply your task and evidence. Review the editable answer and save it as a note; reopen it under Saved notes. Markdown files under `notes/skills/` include source and model receipts.
+
+Crossref search is a separate action that sends only your query and returns up to 12 DOI metadata records with a timestamp. A metadata record does not verify full text or scientific claims. Attach or remove the retrieved evidence explicitly.
+
+**Settings → Skills** supports local folders, ZIPs and public GitHub skill-folder URLs. Review source, license and dependencies before installation. Installed user packages remain in the profile's `skills/library.json` across app upgrades. Bundled packages can be disabled; duplicate names cannot overwrite them. GitHub imports pin a commit and never update silently. Download private repositories with your own Git/SSH first, then import their folders.
+
+Knowex runs instruction documents. Packages requiring scripts or unsupported tools need adaptation. Codex Skills require a version supporting isolated invocation flags; login is reused but custom user tool/model routing config is excluded for this invocation. Select an available model explicitly. A local CLI can still use an online model. Closing an active task stops it; save results before restarting the app.
+
 ## Troubleshooting
 
 | Problem | Check first |
