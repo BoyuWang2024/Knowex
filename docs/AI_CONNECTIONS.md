@@ -37,4 +37,6 @@ Remote custom endpoints must use HTTPS and may not target localhost, private net
 
 Knowex only accepts direct `.exe` paths for local CLI tools on Windows. `.cmd`, `.bat`, and `.ps1` launchers are rejected because they require a shell boundary.
 
-Codex CLI and Claude Code CLI manage their own login state. Knowex does not read, copy, parse, or store CLI tokens. Local CLI connections are text-only until image input support is separately verified.
+Codex CLI and Claude Code CLI manage their own login state. Knowex does not read, copy, parse, or store CLI tokens. Codex supports explicit PNG attachments through its native `exec --image` interface; the selected model must support images. Claude Code remains text-only. Text and image tests are separate; the Codex image test can use the CLI's default model.
+
+Pre-0.7.2 Codex connections were hard-coded as text-only, which blocked screenshot questions despite a successful text test. A one-time additive migration enables image input without replacing saved paths, model choices, credentials, or other settings. Request-owned PNG files are bounded by the shared image budget and removed after completion, cancellation, or failure. The experimental app-server route falls back to the verified exec path for images. See the [official CLI reference](https://learn.chatgpt.com/docs/cli/reference).

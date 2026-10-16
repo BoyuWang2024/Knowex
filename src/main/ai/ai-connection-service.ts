@@ -289,22 +289,30 @@ export class AIConnectionService {
 
   async verifyImageCapability(input: VerifyAIImageCapabilityInput): Promise<CapabilityVerificationPublic> {
     if (!this.registry) throw new AIError('UNSUPPORTED_TRANSPORT', 'AI connector registry is unavailable.')
-    this.assertCloudConnection(input.provider, input.transport)
     if (input.capabilities && !input.capabilities.vision) {
       return verificationResult('not-tested', 'unsupported', input.model, 'This connection is declared as text-only.')
     }
     const existing = await this.findExisting(input.id)
-    const connection = this.connectionFromInput(input, existing, input.model)
+    let connection: StoredAIConnection
+    let apiKey: string | undefined
+    if ('executablePath' in input) {
+      if (input.provider !== 'codex') return verificationResult('not-tested', 'unsupported', input.model, 'Local image verification currently requires Codex.')
+      connection = await this.localConnectionFromInput(input, existing)
+    } else {
+      this.assertCloudConnection(input.provider, input.transport)
+      connection = this.connectionFromInput(input, existing, input.model)
+      assertCloudEndpointPolicy(connection)
+      apiKey = await this.readCloudApiKey(input.apiKey, existing, connection)
+    }
     if (!connection.capabilities.vision) {
       return verificationResult('not-tested', 'unsupported', connection.model, 'This connection is declared as text-only.')
     }
-    assertCloudEndpointPolicy(connection)
-    const apiKey = await this.readCloudApiKey(input.apiKey, existing, connection)
+    const timeoutMs = normalizeConnectionTimeoutMs(connection.timeoutMs, 10_000, connection.transport === 'codex-cli' ? 90_000 : 45_000)
     const started = Date.now()
     try {
       const request = minimalImageRequest()
       assertAIRequestBudget(request, TEST_AI_REQUEST_BUDGET)
-      const response = await this.registry.get(connection.transport).ask(request, { connection: { ...connection, timeoutMs: normalizeConnectionTimeoutMs(connection.timeoutMs, 10_000, 45_000) }, apiKey, signal: AbortSignal.timeout(normalizeConnectionTimeoutMs(connection.timeoutMs, 10_000, 45_000)) })
+      const response = await this.registry.get(connection.transport).ask(request, { connection: { ...connection, timeoutMs }, apiKey, signal: AbortSignal.timeout(timeoutMs) })
       const parsed = parseVisionTestAnswer(response.text)
       return verificationResult('not-tested', parsed.status, connection.model, parsed.message, Date.now() - started)
     } catch (error) {
@@ -374,6 +382,7 @@ export class AIConnectionService {
         capabilities: input.capabilities ?? existing?.capabilities ?? preset?.defaultCapabilities ?? { text: true, vision: false, streaming: false },
         localToolStatus: 'unknown',
         localToolVersion: existing?.localToolVersion,
+        localImageInputVersion: input.provider === 'codex' ? 1 : undefined,
         lastTest: existing?.lastTest,
         verification: input.verification ?? existing?.verification,
         timeoutMs: normalizeConnectionTimeoutMs(existing?.timeoutMs ?? 90_000),
@@ -390,13 +399,11 @@ export class AIConnectionService {
     return this.getSettings()
   }
 
-  private async testLocalConnection(input: Extract<TestAIConnectionInput, { provider: 'codex' | 'claude-code' }>): Promise<AIConnectionTestPublic> {
-    if (!this.registry) throw new AIError('UNSUPPORTED_TRANSPORT', 'AI connector registry is unavailable.')
+  /** Text and image checks share routing and never read cloud credentials. */
+  private async localConnectionFromInput(input: Extract<TestAIConnectionInput, { provider: 'codex' | 'claude-code' }>, existing?: StoredAIConnection): Promise<StoredAIConnection> {
     this.assertLocalConnection(input.provider, input.transport)
     const invalidStatus = await validateExecutablePath(input.executablePath)
     if (invalidStatus) throw new AIError('LOCAL_TOOL_INVALID_PATH', 'Choose a valid local AI tool executable.')
-    const ai = await this.config.getAIConfig()
-    const existing = input.id ? ai.connections.find((connection) => connection.id === input.id) : undefined
     const now = new Date().toISOString()
     const connection: StoredAIConnection = {
       id: existing?.id ?? input.id ?? 'draft-local-connection',
@@ -406,11 +413,18 @@ export class AIConnectionService {
       executablePath: input.executablePath.trim(),
       model: input.model?.trim() || undefined,
       reasoningEffort: input.reasoningEffort ?? existing?.reasoningEffort,
-      capabilities: input.capabilities ?? existing?.capabilities ?? { text: true, vision: false, streaming: false },
-      timeoutMs: normalizeConnectionTimeoutMs(existing?.timeoutMs ?? 30_000),
+      capabilities: input.capabilities ?? existing?.capabilities ?? { text: true, vision: input.provider === 'codex', streaming: false },
+      timeoutMs: normalizeConnectionTimeoutMs(existing?.timeoutMs ?? 90_000),
       createdAt: existing?.createdAt ?? now,
       updatedAt: now
     }
+    return connection
+  }
+
+  private async testLocalConnection(input: Extract<TestAIConnectionInput, { provider: 'codex' | 'claude-code' }>): Promise<AIConnectionTestPublic> {
+    if (!this.registry) throw new AIError('UNSUPPORTED_TRANSPORT', 'AI connector registry is unavailable.')
+    const existing = await this.findExisting(input.id)
+    const connection = await this.localConnectionFromInput(input, existing)
     const connector = this.registry.get(connection.transport)
     const started = Date.now()
     const request: AIRequest = {

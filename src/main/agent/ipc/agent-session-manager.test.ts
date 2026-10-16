@@ -1,3 +1,5 @@
+/** Exercises request ownership, cancellation and evidence handoff without
+ * launching providers or reading user workspaces. */
 import { EventEmitter } from 'node:events'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AgentStartInput } from '../../../shared/contracts/schemas/agent'
@@ -6,7 +8,7 @@ import { createAgentSession, type AgentSessionController } from '../core/agent-s
 import type { LocalAgentBackend } from '../core/agent-backend'
 import type { PreparedAIAsk } from '../../ai/ai-service'
 import { AgentSessionManager } from './agent-session-manager'
-import type { AgentEvent, AgentResult, AgentSession } from '../core/agent-types'
+import type { AgentEvent, AgentRequest, AgentResult, AgentSession } from '../core/agent-types'
 
 const input: AgentStartInput = {
   regionId: 'region-1',
@@ -204,9 +206,21 @@ describe('AgentSessionManager', () => {
 
     const claudeImageManager = new AgentSessionManager({ prepareAsk: vi.fn(async () => prepared({ transport: 'claude-code-cli' }, true)) }, runtimeWithBackend({ execute }))
     await expect(claudeImageManager.start(new FakeWebContents(1) as never, input)).rejects.toMatchObject({ code: 'UNSUPPORTED_TRANSPORT' })
-    const codexImageManager = new AgentSessionManager({ prepareAsk: vi.fn(async () => prepared({ provider: 'codex', transport: 'codex-cli' }, true)) }, runtimeWithBackend({ execute }))
-    await expect(codexImageManager.start(new FakeWebContents(1) as never, input)).rejects.toMatchObject({ code: 'UNSUPPORTED_TRANSPORT' })
     expect(execute).not.toHaveBeenCalled()
+  })
+
+  it('forwards Codex screenshot evidence through the reader streaming route', async () => {
+    const evidence = prepared({ provider: 'codex', transport: 'codex-cli' }, true)
+    const execute = vi.fn(async (_request: AgentRequest) => {
+      const controller = createAgentSession()
+      controller.complete({ status: 'completed', output: 'image answer' })
+      return controller.session
+    })
+    const manager = new AgentSessionManager({ prepareAsk: vi.fn(async () => evidence) }, runtimeWithBackend({ execute }))
+    const owner = new FakeWebContents(1)
+    await manager.start(owner as never, input)
+    await waitFor(() => owner.sent.some(entry => entry.payload.event.type === 'completed'))
+    expect(execute.mock.calls[0][0]).toMatchObject({ images: evidence.request.images })
   })
 
   it('starts already prepared domain requests through the same local agent safety checks', async () => {
@@ -523,6 +537,7 @@ describe('AgentSessionManager', () => {
 function runtimeWithBackend(backend: LocalAgentBackend): LocalAgentRuntime {
   const runtime = new LocalAgentRuntime()
   runtime.register('claude-code', backend)
+  runtime.register('codex', backend)
   return runtime
 }
 

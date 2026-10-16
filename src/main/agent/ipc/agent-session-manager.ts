@@ -165,6 +165,8 @@ export class AgentSessionManager {
         model: prepared.connection.model,
         reasoningEffort: prepared.connection.reasoningEffort,
         timeoutMs: prepared.connection.timeoutMs,
+        images: prepared.request.images,
+        instructionOnly: prepared.request.instructionOnly,
         prompt: serializeCliPrompt(prepared.request)
       }, { signal: active.controller.signal }), timeoutPromise, abortPromise])
       iterator = session.events[Symbol.asyncIterator]()
@@ -200,7 +202,7 @@ export class AgentSessionManager {
   private startPreparedAfterSlotReserved(owner: WebContents, prepared: PreparedAIAsk, hooks?: AgentSessionLifecycleHooks, initial?: { requestId: string; controller: AbortController; startedAt: number }): { requestId: string } {
     if (this.disposed) throw new AgentSessionManagerError('DISPOSED', 'Local agent streaming is shutting down.')
     assertLocalAgentConnection(prepared.connection)
-    if (prepared.request.images.length > 0) throw new AgentSessionManagerError('UNSUPPORTED_TRANSPORT', 'Local agent streaming does not support image input in Phase 2A.')
+    if (prepared.request.images.length > 0 && prepared.connection.transport !== 'codex-cli') throw new AgentSessionManagerError('UNSUPPORTED_TRANSPORT', '此本机连接尚不支持图片，请选择 Codex 或支持图片的连接。 / Image input requires Codex or another image-capable connection.')
     if (!prepared.connection.executablePath) throw new AgentSessionManagerError('NOT_CONFIGURED', 'Choose a local agent executable before starting a streaming request.')
     if (owner.isDestroyed()) throw new AgentSessionManagerError('START_FAILED', 'The renderer is no longer available.')
 

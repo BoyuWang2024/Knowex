@@ -1,3 +1,5 @@
+/** Provider defaults describe transport support; per-model image checks remain
+ * explicit and never imply that a successful text test verified images. */
 import type { AIProviderPresetPublic } from '../../shared/domain/models'
 
 export const CLOUD_PROVIDER_PRESETS: AIProviderPresetPublic[] = [
@@ -152,13 +154,13 @@ export const LOCAL_PROVIDER_PRESETS: AIProviderPresetPublic[] = [
     defaultTransport: 'codex-cli',
     baseUrlEditable: false,
     apiKeyRequired: false,
-    defaultCapabilities: { text: true, vision: false, streaming: false },
+    defaultCapabilities: { text: true, vision: true, streaming: false },
     allowCustomBaseUrl: false,
     endpointStrategy: 'custom-explicit',
     modelDiscovery: 'unsupported',
-    capabilities: { text: true, image: 'unsupported', streaming: 'unsupported' },
+    capabilities: { text: true, image: 'unknown', streaming: 'unsupported' },
     modelPlaceholder: 'optional model',
-    helpText: { zhCN: '调用本机已安装的 Codex CLI。登录状态由 CLI 自身管理，Knowex 不读取 Token。', enUS: 'Uses the locally installed Codex CLI. Sign-in is managed by the CLI; Knowex does not read tokens.' },
+    helpText: { zhCN: '调用本机 Codex CLI，可发送文字和截图。所选模型需支持图片，可单独测试图片能力。登录由 CLI 管理。', enUS: 'Uses local Codex CLI for text and screenshots. Choose an image-capable model and test images separately. Sign-in is managed by the CLI.' },
     custom: false,
     localTool: 'codex'
   },

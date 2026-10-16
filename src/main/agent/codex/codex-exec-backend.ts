@@ -3,6 +3,7 @@
 import { cleanupCliWorkdir, createIsolatedCliWorkdir, type SecureProcessRunnerLike } from '../../ai/secure-process-runner'
 import { mapCliExit } from '../../ai/connectors/claude-code-cli-connector'
 import { buildCodexExecArgs, parseCodexOutput } from '../../ai/codex-exec-protocol'
+import { codexImageArgs } from '../../ai/codex-image-input'
 import type { AgentExecOptions, AgentRequest, AgentSession } from '../core/agent-types'
 import type { LocalAgentBackend } from '../core/agent-backend'
 import { createAgentSession } from '../core/agent-session'
@@ -23,6 +24,7 @@ export class CodexExecBackend implements LocalAgentBackend {
       const help = await probeHelp({ runner: this.runner, executablePath: request.executablePath, args: ['exec', '--help'], cwd: workdir, maxOutputBytes: 200_000, signal: options.signal })
       if (!help.ok) throw mapCliExit(help.text)
       const args = buildCodexExecArgs(help.text, request.model, request.reasoningEffort, request.instructionOnly)
+      args.push(...await codexImageArgs(help.text, request.images ?? [], workdir, options.signal))
       const result = await this.runner.run({
         executablePath: request.executablePath,
         args,

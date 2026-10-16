@@ -6,6 +6,7 @@ import { cleanupCliWorkdir, createIsolatedCliWorkdir, type SecureProcessRunnerLi
 import { serializeCliPrompt } from '../cli-prompt-serializer'
 import { mapCliExit } from './claude-code-cli-connector'
 import { buildCodexExecArgs, parseCodexOutput } from '../codex-exec-protocol'
+import { codexImageArgs } from '../codex-image-input'
 export { parseCodexOutput } from '../codex-exec-protocol'
 import type { AIConnector } from './ai-connector'
 
@@ -15,13 +16,13 @@ export class CodexCliConnector implements AIConnector {
   constructor(private readonly runner: SecureProcessRunnerLike) {}
 
   async ask(request: AIRequest, context: AIConnectorContext): Promise<AIResponse> {
-    if (request.images.length) throw new AIError('UNSUPPORTED_CAPABILITY', 'Codex CLI image input has not been verified in Knowex. Switch to an image-capable cloud connection.')
     if (!context.connection.executablePath) throw new AIError('LOCAL_TOOL_INVALID_PATH', 'Choose a Codex CLI executable before asking a question.')
     const execHelp = await this.readExecHelp(context.connection.executablePath, context.signal)
 
     const workdir = createIsolatedCliWorkdir()
     try {
       const args = buildCodexExecArgs(execHelp, context.connection.model, context.connection.reasoningEffort, request.instructionOnly)
+      args.push(...await codexImageArgs(execHelp, request.images, workdir, context.signal))
       const result = await this.runner.run({
         executablePath: context.connection.executablePath,
         args,

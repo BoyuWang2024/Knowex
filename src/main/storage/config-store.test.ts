@@ -29,6 +29,28 @@ const { MemorySettingsService } = await import('../memory/memory-settings-servic
 
 const tempDirs: string[] = []
 
+it('upgrades the old fixed Codex text-only flag once without replacing user settings or secrets', async () => {
+  const { store, configPath } = await makeStore()
+  await store.setWorkspacePath('D:\\Keep workspace')
+  const raw = JSON.parse(await readFile(configPath, 'utf8'))
+  const codex = { id: 'existing-codex', name: 'My CLI', provider: 'codex', transport: 'codex-cli', executablePath: 'C:\\Keep\\codex.exe', model: 'user-model', reasoningEffort: 'high', capabilities: { text: true, vision: false, streaming: false }, timeoutMs: 90000, createdAt: '2026-01-01', updatedAt: '2026-01-02' }
+  raw.ai.connections.push(codex)
+  raw.ai.activeConnectionId = codex.id
+  raw.ai.encryptedSecrets = { 'legacy-openai': 'keep-cipher' }
+  await writeFile(configPath, JSON.stringify(raw))
+  const migrated = await store.getAIConfig()
+  expect(migrated.connections.find(item => item.id === codex.id)).toMatchObject({ ...codex, capabilities: { ...codex.capabilities, vision: true } })
+  const disk = JSON.parse(await readFile(configPath, 'utf8'))
+  expect({ ...disk, ai: raw.ai }).toEqual({ ...raw, onboardingCompleted: false })
+  expect(disk.ai.encryptedSecrets).toEqual(raw.ai.encryptedSecrets)
+  expect(disk.ai.activeConnectionId).toBe(codex.id)
+  expect(disk.ai.connections[0]).toEqual(raw.ai.connections[0])
+  // A later explicit capability choice must not be reset every time the app reads settings.
+  await store.updateAIConfig(ai => { ai.connections.find(item => item.id === codex.id)!.capabilities.vision = false })
+  expect((await new ConfigStore().getAIConfig()).connections.find(item => item.id === codex.id)?.capabilities.vision).toBe(false)
+  expect(JSON.stringify(await store.getAISettings())).not.toContain('keep-cipher')
+})
+
 describe('configuration transactions', () => {
   async function extractionFixture() {
     const { store, configPath } = await makeStore()

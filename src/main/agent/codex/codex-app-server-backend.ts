@@ -19,7 +19,8 @@ export class CodexAppServerBackend implements LocalAgentBackend {
   ) {}
 
   async execute(request: AgentRequest, options: AgentExecOptions): Promise<AgentSession> {
-    if (request.instructionOnly || !this.isEnabled()) return this.execFallback.execute(request, options)
+    // The verified image route uses exec's native attachment arguments.
+    if (request.images?.length || request.instructionOnly || !this.isEnabled()) return this.execFallback.execute(request, options)
     const probeWorkdir = createIsolatedCliWorkdir()
     try {
       const help = await probeHelp({ runner: this.runner, executablePath: request.executablePath, args: ['app-server', '--help'], cwd: probeWorkdir })

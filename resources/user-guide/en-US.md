@@ -56,7 +56,7 @@ Knowex can call an independently installed **Codex CLI** and reuse its existing 
 2. Name the connection. Leave the model empty to use the CLI configuration, or specify an available model.
 3. Test, save and set it as current. Ask a short question about selected text and confirm that the answer completes and saves.
 
-This text connection supports document questions and Memory extraction. Use an image-capable API for screenshot questions and OCR. Check the executable, login, model access and network if testing fails. Installing the Codex desktop app does not necessarily provide an independently runnable CLI.
+Codex supports text, screenshot and video-frame questions, OCR, and Memory extraction. Test images separately in settings; leaving the model empty tests your CLI default. Older connections upgrade automatically without re-entry. Check the executable, login, model access and network if testing fails. Installing the Codex desktop app does not necessarily provide an independently runnable CLI.
 
 Knowex preserves proxy environment variables present at launch. If none are set, it uses the enabled Windows manual HTTP/HTTPS proxy without changing system settings. PAC scripts are not inherited automatically; for those networks, launch Knowex from a terminal with explicit proxy environment variables. Keep your proxy service running.
 
@@ -70,7 +70,7 @@ Use Cancel while generating. Saved questions and evidence remain; unfinished tur
 
 Open **Recognize image text (OCR)** in a screenshot note or video context. Select a saved image-capable API and start recognition. Only the selected image is submitted; this does not scan the whole document or change the current chat connection.
 
-Review and edit the result before appending it to a note or using it as video question context. Appending preserves existing notes. You can cancel recognition. If no connection is available, configure and verify image support in AI settings. Text-only Codex connections are not offered for OCR.
+Review and edit the result before appending it to a note or using it as video question context. Appending preserves existing notes. You can cancel recognition. If no connection is available, configure and verify image support in AI settings. Codex is available for OCR; text-only Claude Code connections are excluded.
 
 ## Bilibili, YouTube and local video
 
@@ -139,7 +139,7 @@ Knowex runs instruction documents. Packages requiring scripts or unsupported too
 | PPT/PPTX will not open | LibreOffice availability. Conversion preserves static pages, not animations. |
 | Text works but images fail | Test image capability separately; the model, API and connection must support it. |
 | Codex does not respond or reports a login error | Its independent executable, login, model and network. Test a short request again. |
-| OCR has no available connection | Configure an image-capable API; a text CLI cannot perform OCR. |
+| OCR has no available connection | Configure an image-capable API or Codex and test image support. |
 | GitHub Skill import is rate limited | Retry later, or download a ZIP and import it under Settings → Skills. |
 | Memory is absent from an answer | Memory and injection switches, current workspace and query relevance. |
 | Notes seem missing | The workspace, tab and selected annotation, then Trash. |

@@ -151,7 +151,7 @@ export function AIConnectionEditor({ mode, connection, draft, presets, busy, tes
   const isMiniMax = provider === 'minimax'
   const isKimi = provider === 'kimi'
   const supportsModelSpecificImageTest = provider === 'minimax' || provider === 'glm'
-  const canVerifyImage = Boolean(model.trim() && (capabilities.vision || supportsModelSpecificImageTest))
+  const canVerifyImage = Boolean((model.trim() || (provider === 'codex' && executablePath.trim())) && (capabilities.vision || supportsModelSpecificImageTest))
   const requiresFreshKey = !isLocal && mode === 'edit' && Boolean(connection?.configured) && !apiKey.trim() && credentialDestinationChanged(connection, {
     provider,
     transport,
@@ -308,7 +308,7 @@ export function AIConnectionEditor({ mode, connection, draft, presets, busy, tes
     setVerifyingImage(true)
     try {
       const testCapabilities = supportsModelSpecificImageTest ? { ...capabilities, vision: true } : capabilities
-      const result = await window.knowex.ai.verifyImageCapability({ ...cloudInput(), model: model.trim(), capabilities: testCapabilities } as Parameters<typeof window.knowex.ai.verifyImageCapability>[0])
+      const result = await window.knowex.ai.verifyImageCapability({ ...(isLocal ? input() : cloudInput()), model: model.trim() || undefined, capabilities: testCapabilities } as Parameters<typeof window.knowex.ai.verifyImageCapability>[0])
       if (revision !== draftRevision.current) return
       setVerification(current => ({ text: current.text, image: result.image }))
       if (supportsModelSpecificImageTest) setCapabilities({ ...capabilities, vision: result.image.status === 'verified' })
@@ -361,7 +361,7 @@ export function AIConnectionEditor({ mode, connection, draft, presets, busy, tes
           <label className="field"><span>{text.executablePath}</span><input value={executablePath} maxLength={1024} onChange={(event) => { setExecutablePath(event.target.value); clearNetworkDerivedState() }} /></label>
           <p className="settings-help">{text.cliPathHelp}</p>
           <label className="field"><span>{text.optionalModel}</span><input value={model} placeholder={preset.modelPlaceholder} maxLength={160} onChange={(event) => changeModel(event.target.value)} /></label>
-          <p className="settings-help">{text.cliNoImage}</p>
+          <p className="settings-help">{provider === 'codex' ? (language === 'en-US' ? 'Supports text and screenshot input. Test image capability with the selected model; an empty model uses your CLI default.' : '支持文字和截图输入。请单独测试所选模型的图片能力；模型留空时沿用 CLI 默认配置。') : text.cliNoImage}</p>
         </>
       ) : (
         <>
@@ -444,7 +444,7 @@ export function AIConnectionEditor({ mode, connection, draft, presets, busy, tes
       ) : (
         <p className="settings-help ai-capability-note">{capabilityText(capabilities, language)}. {testScopeNote(language)}</p>
       )}
-      {!isLocal && (
+      {(!isLocal || provider === 'codex') && (
         <div className="ai-verification-panel">
           <strong>{text.verificationTitle}</strong>
           <span>{text.textStatus}: {verificationStatusText(verification.text.status, language)}{verification.text.checkedAt ? ` · ${formatCheckedAt(verification.text.checkedAt, language)}` : ''}</span>

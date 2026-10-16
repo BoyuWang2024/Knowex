@@ -13,6 +13,7 @@ import { AIConnectionService } from './ai-connection-service'
 import { AIError } from './ai-errors'
 import { ProviderRegistry } from './provider-registry'
 import type { AIConnector } from './connectors/ai-connector'
+import type { AIRequest } from './ai-types'
 import type { ModelDiscoveryService } from './model-discovery-service'
 
 function makeConfig(initial?: Partial<StoredAIConfigV2>): { ai: StoredAIConfigV2; config: ConfigStore; credentials: CredentialStore } {
@@ -79,6 +80,20 @@ type DeepSeekInput = Omit<typeof baseInput, 'capabilities'> & {
 }
 
 describe('AIConnectionService', () => {
+  it('verifies Codex images with CLI defaults without requesting cloud credentials or changing saved settings', async () => {
+    const { config, credentials } = makeConfig()
+    const registry = new ProviderRegistry()
+    const ask = vi.fn(async (_request: AIRequest) => ({ text: '{"black_dots":3,"left_side_dots":2,"center_dot":1}' }))
+    registry.register({ transport: 'codex-cli', ask })
+    const service = new AIConnectionService(config, credentials, registry)
+    const input = { name: 'Codex', provider: 'codex' as const, transport: 'codex-cli' as const, executablePath: process.execPath }
+    const before = await config.getAIConfig()
+    const result = await service.verifyImageCapability(input)
+    expect(result.image.status).toBe('verified')
+    expect(ask.mock.calls[0][0].images).toHaveLength(1)
+    expect(credentials.getAIKey).not.toHaveBeenCalled()
+    expect(await config.getAIConfig()).toEqual(before)
+  })
   it('saves effort defaults without losing credentials and preserves them for older callers', async () => {
     const { config, credentials } = makeConfig()
     const service = new AIConnectionService(config, credentials)

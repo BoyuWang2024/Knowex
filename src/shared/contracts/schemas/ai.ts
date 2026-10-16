@@ -142,7 +142,10 @@ export const verifyAITextCapabilityInputSchema = saveCloudAIConnectionInputSchem
 
 export type VerifyAITextCapabilityInput = z.infer<typeof verifyAITextCapabilityInputSchema>
 
-export const verifyAIImageCapabilityInputSchema = verifyAITextCapabilityInputSchema
+export const verifyAIImageCapabilityInputSchema = z.union([
+  verifyAITextCapabilityInputSchema,
+  saveLocalAIConnectionInputSchema.refine(input => input.provider === 'codex', { message: 'Local image verification currently requires Codex.' })
+])
 
 export type VerifyAIImageCapabilityInput = z.infer<typeof verifyAIImageCapabilityInputSchema>
 

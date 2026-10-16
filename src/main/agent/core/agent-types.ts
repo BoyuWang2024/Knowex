@@ -2,6 +2,7 @@
  * adapters own execution and cancellation and never rewrite user CLI settings. */
 import type { Readable, Writable } from 'node:stream'
 import type { AIReasoningEffort } from '../../../shared/domain/ai-inference'
+import type { AIImageInput } from '../../ai/ai-types'
 
 export type LocalAgentProvider = 'codex' | 'claude-code' | string
 
@@ -9,6 +10,7 @@ export interface AgentRequest {
   instructionOnly?: boolean
   provider: LocalAgentProvider
   prompt: string
+  images?: AIImageInput[]
   model?: string
   reasoningEffort?: AIReasoningEffort
   executablePath: string

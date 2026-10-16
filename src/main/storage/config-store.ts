@@ -46,6 +46,8 @@ export interface StoredAIConnection {
   secretRevision?: number
   executablePath?: string
   localToolVersion?: string
+  /** Version 1 replaces pre-0.7.2's hard-coded Codex text-only capability. */
+  localImageInputVersion?: number
   localToolStatus?: LocalToolStatus
   capabilities: AICapabilities
   lastTest?: AIConnectionTestPublic
@@ -377,13 +379,17 @@ function createDefaultAIConfig(): StoredAIConfigV2 {
 
 function normalizeAIConfig(value: unknown): { config: StoredAIConfigV2; migrated: boolean } {
   if (isStoredAIConfigV2(value)) {
+    let migrated = false
     const normalizedAt = new Date().toISOString()
     const connections = value.connections.map((connection) => {
       // Early V2 builds did not expose these fields, so tolerate missing audit metadata in local files.
       const createdAt = typeof connection.createdAt === 'string' ? connection.createdAt : normalizedAt
+      const upgradeCodexImages = connection.transport === 'codex-cli' && connection.localImageInputVersion === undefined
+      if (upgradeCodexImages) migrated = true
       return {
         ...connection,
-        capabilities: { ...connection.capabilities },
+        ...(upgradeCodexImages ? { localImageInputVersion: 1 } : {}),
+        capabilities: { ...connection.capabilities, ...(upgradeCodexImages ? { vision: true } : {}) },
         lastTest: connection.lastTest ? { ...connection.lastTest } : undefined,
         verification: connection.verification ? cloneVerification(connection.verification) : undefined,
         createdAt,
@@ -401,7 +407,7 @@ function normalizeAIConfig(value: unknown): { config: StoredAIConfigV2; migrated
         encryptedSecrets: { ...value.encryptedSecrets },
         credentialFingerprints: cloneCredentialFingerprints(value.credentialFingerprints)
       },
-      migrated: false
+      migrated
     }
   }
 

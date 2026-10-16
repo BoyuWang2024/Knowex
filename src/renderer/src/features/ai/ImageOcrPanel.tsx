@@ -24,7 +24,7 @@ export function ImageOcrPanel({ imageDataUrl, applyLabel, onApply, onConfigure }
   const sequence = useRef(0)
   const refresh = async (): Promise<void> => {
     const settings = await window.knowex.ai.getSettings()
-    const available = settings.connections.filter(c => c.configured && c.capabilities.vision && c.transport !== 'codex-cli' && c.transport !== 'claude-code-cli')
+    const available = settings.connections.filter(c => c.configured && c.capabilities.vision && c.transport !== 'claude-code-cli')
     setConnections(available)
     setConnectionId(current => available.some(c => c.id === current) ? current : available.find(c => c.active)?.id ?? available[0]?.id ?? '')
   }
@@ -54,14 +54,14 @@ export function ImageOcrPanel({ imageDataUrl, applyLabel, onApply, onConfigure }
     <summary>{en ? 'Recognize image text (OCR)' : '识别图片文字（OCR）'}</summary>
     <div className="image-ocr-body">
       <label className="field"><span>{en ? 'Recognition connection' : '识别服务'}</span><select value={connectionId} disabled={busy} onChange={event => { setConnectionId(event.target.value); setInference({}) }}>
-        {!connections.length && <option value="">{en ? 'No image API configured' : '尚未配置图像 API'}</option>}
+        {!connections.length && <option value="">{en ? 'No image-capable connection configured' : '尚未配置支持图片的连接'}</option>}
         {connections.map(c => <option key={c.id} value={c.id}>{c.name} · {c.model}</option>)}
       </select></label>
       <AIModelControls connections={connections} value={{ ...inference, connectionId }} onChange={setInference} disabled={busy} showConnection={false} />
-      <p className="settings-help">{en ? 'Sends only this image to the selected API. Review the text before applying.' : '仅向所选 API 发送这张图片，识别后请校对文字。'}</p>
+      <p className="settings-help">{en ? 'Sends only this image through the selected connection. Review the text before applying.' : '仅通过所选连接发送这张图片，识别后请校对文字。'}</p>
       <div className="image-ocr-actions">
         {busy ? <button className="button" onClick={cancel}>{en ? 'Stop recognition' : '停止识别'}</button> : <button className="button" disabled={!connectionId} onClick={() => void recognize()}>{en ? 'Recognize text' : '识别文字'}</button>}
-        <button className="button" disabled={busy} onClick={onConfigure}>{en ? 'Configure API' : '配置 API'}</button>
+        <button className="button" disabled={busy} onClick={onConfigure}>{en ? 'Configure connection' : '配置连接'}</button>
         <button className="button" disabled={busy} onClick={() => void refresh().catch(e => setError(String(e)))}>{en ? 'Refresh connections' : '刷新服务'}</button>
       </div>
       {error && <p className="inline-error" role="alert">{error}</p>}

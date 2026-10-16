@@ -16,11 +16,12 @@ export class AgentBackedAIConnector implements AIConnector {
   ) {}
 
   async ask(request: AIRequest, context: AIConnectorContext): Promise<AIResponse> {
-    if (request.images.length) throw new AIError('UNSUPPORTED_CAPABILITY', 'Local agent image input has not been verified in Knowex. Switch to an image-capable cloud connection.')
+    if (request.images.length && this.transport !== 'codex-cli') throw new AIError('UNSUPPORTED_CAPABILITY', '此本机连接尚不支持图片，请选择 Codex 或支持图片的连接。 / Image input requires Codex or another image-capable connection.')
     if (!context.connection.executablePath) throw new AIError('LOCAL_TOOL_INVALID_PATH', 'Choose a local agent executable before asking a question.')
 
     const session = await this.runtime.execute(this.backendId, {
       instructionOnly: request.instructionOnly,
+      images: request.images,
       provider: context.connection.provider,
       executablePath: context.connection.executablePath,
       model: context.connection.model,
@@ -61,6 +62,7 @@ function classifyLocalAgentError(error = 'The local AI tool exited with an error
   const fileAccess = localToolFileAccessError(error)
   if (fileAccess) return fileAccess
   const lower = error.toLowerCase()
+  if (lower.includes('does not support image input')) return new AIError('LOCAL_TOOL_VERSION_UNSUPPORTED', '此 Codex CLI 不支持图片输入，请更新 CLI。 / This Codex CLI does not support image input; update it.')
   if (lower.includes('path does not exist') || lower.includes('invalid path') || lower.includes('must be a file')) {
     return new AIError('LOCAL_TOOL_INVALID_PATH', 'The local AI tool path is invalid.')
   }

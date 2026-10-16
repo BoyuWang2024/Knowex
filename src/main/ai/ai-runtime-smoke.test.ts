@@ -1,3 +1,4 @@
+/** Cloud protocol regressions use local HTTP fixtures and never external keys. */
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { describe, expect, it, vi } from 'vitest'
 import type { VerifyAIImageCapabilityInput } from '../../shared/contracts/ipc'
@@ -15,7 +16,7 @@ import { ModelDiscoveryService } from './model-discovery-service'
 import { ProviderRegistry } from './provider-registry'
 
 const testKey = 'test-key-not-real'
-type SmokeConnectionInput = VerifyAIImageCapabilityInput & { apiKey: string }
+type SmokeConnectionInput = Extract<VerifyAIImageCapabilityInput, { model: string }> & { apiKey: string }
 
 describe('AI runtime smoke with local mock API', () => {
   it.each([
