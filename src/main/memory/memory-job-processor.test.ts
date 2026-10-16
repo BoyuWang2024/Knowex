@@ -12,6 +12,13 @@ const settings = { ...DEFAULT_MEMORY_SETTINGS, enabled: true, extractionConnecti
 const settingsService = { getSettings: async () => settings }
 
 describe('MemoryExtractionJobProcessor', () => {
+  it('forwards extraction choices from the same consent snapshot as its connection', async () => {
+    const region = makeRegion('Saved source.')
+    const extract = vi.fn(async () => ({ candidates: [] }))
+    const processor = new MemoryExtractionJobProcessor({ getRegion: async () => region }, { extract } as never, { listFacts: async () => [], remember: vi.fn() }, { getSettings: async () => ({ ...settings, extractionInference: { model: 'memory-model', reasoningEffort: 'medium' as const } }) })
+    await processor.process(job(region))
+    expect(extract).toHaveBeenCalledWith(expect.objectContaining({ connectionId: 'memory-provider', inference: { model: 'memory-model', reasoningEffort: 'medium' } }))
+  })
   it('reports a duplicate found under the file lock as skipped, including a correction after the preflight read', async () => {
     const region = makeRegion('The original claim may still be returned by the provider.')
     const processor = new MemoryExtractionJobProcessor({ getRegion: async () => region }, { extract: async () => ({ candidates: [{ claim: region.note.annotation, kind: 'fact', evidenceQuote: region.note.annotation, confidence: 1, entitySlugs: [] }] }) } as never, {

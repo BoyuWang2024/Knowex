@@ -7,6 +7,7 @@ import { sha256 } from './memory-eligibility'
 import { persistedRegionText } from './memory-source-text'
 import { shouldQueueMemorySignal } from './memory-signal-service'
 import type { MemorySettingsService } from './memory-settings-service'
+import type { MemorySettings } from '../../shared/domain/memory'
 import { MemoryProviderUnavailableError, MemoryExtractionPausedError } from './memory-job-runner'
 
 export { persistedRegionText } from './memory-source-text'
@@ -32,8 +33,8 @@ export class MemoryExtractionJobProcessor {
   async process(job: MemoryJobRecord, signal?: AbortSignal): Promise<{ committed: number; skipped: number }> {
     signal?.throwIfAborted()
     const sourceText = await this.readSource(job)
-    const connectionId = await this.assertRunnable(job, signal)
-    const extracted = await this.extraction.extract({ sourceText, connectionId, signal })
+    const settings = await this.assertRunnable(job, signal)
+    const extracted = await this.extraction.extract({ sourceText, connectionId: settings.extractionConnectionId, inference: settings.extractionInference, signal })
     // Sources and opt-in settings can change while the external request is running.
     // A late response must not write into a new workspace or a cancelled job.
     await this.assertRunnable(job, signal)
@@ -70,13 +71,13 @@ export class MemoryExtractionJobProcessor {
     return { committed, skipped }
   }
 
-  private async assertRunnable(job: MemoryJobRecord, signal?: AbortSignal): Promise<string> {
+  private async assertRunnable(job: MemoryJobRecord, signal?: AbortSignal): Promise<MemorySettings> {
     signal?.throwIfAborted()
     const settings = await this.settings.getSettings()
     signal?.throwIfAborted()
     if (!settings.extractionConnectionId) throw new MemoryProviderUnavailableError('Select a Memory extraction connection.')
     if (!shouldQueueMemorySignal(settings, job.kind)) throw new MemoryExtractionPausedError('Memory extraction is paused for this source.')
-    return settings.extractionConnectionId
+    return settings
   }
 
   private async readSource(job: MemoryJobRecord): Promise<string> {

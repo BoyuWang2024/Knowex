@@ -274,6 +274,7 @@ function connectionToTestInput(connection: AIConnectionPublic): TestAIConnection
       transport: connection.transport,
       executablePath: connection.executablePath ?? '',
       model: connection.model,
+      reasoningEffort: connection.reasoningEffort,
       capabilities: connection.capabilities
     } as TestAIConnectionInput
   }
@@ -285,6 +286,7 @@ function connectionToTestInput(connection: AIConnectionPublic): TestAIConnection
     baseUrl: connection.baseUrl,
     endpointMode: connection.endpointMode,
     model: connection.model,
+    reasoningEffort: connection.reasoningEffort,
     capabilities: connection.capabilities
   } as TestAIConnectionInput
 }

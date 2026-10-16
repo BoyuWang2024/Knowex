@@ -1,4 +1,5 @@
 /** Document-session state and persistence workflows; UI intents may consume returned regions. */
+import type { AIInferenceOptions } from '@shared/domain/ai-inference'
 import { useRef, useState } from 'react'
 import type { DocumentRecord, NormalizedRect, OpenDocumentResult, RegionRecord, TrashedRegionRecord, WorkspaceStatus } from '@shared/domain/models'
 import { parseTags } from '../../features/annotations/note-discovery'
@@ -278,9 +279,9 @@ export function useDocumentSession({ flash, showError, onRestore }: Options) {
     setPage(region.asset.anchor.pageOrSlide)
   }
 
-  const askAI = async (region: RegionRecord, question: string, history: RegionRecord['note']['conversation'], annotationContext: string, includeRegionImage: boolean, imageDataUrls: string[], requestId: string): Promise<string> => {
+  const askAI = async (region: RegionRecord, question: string, history: RegionRecord['note']['conversation'], annotationContext: string, includeRegionImage: boolean, imageDataUrls: string[], requestId: string, inference?: AIInferenceOptions): Promise<string> => {
     try {
-      const result = await window.knowex.ai.ask({ requestId, regionId: region.note.id, question, annotationContext, includeRegionImage, imageDataUrls, history: history.map(({ role, content }) => ({ role, content })) })
+      const result = await window.knowex.ai.ask({ requestId, inference, regionId: region.note.id, question, annotationContext, includeRegionImage, imageDataUrls, history: history.map(({ role, content }) => ({ role, content })) })
       return result.answer
     } catch (error) {
       showError(error)

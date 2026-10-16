@@ -18,6 +18,10 @@ import { EvidenceImage } from '../../components/EvidenceImage'
 import { findNotes, frequentTags, parseTags, parseSuggestedTags, TAG_SUGGESTION_PROMPT } from './note-discovery'
 import { AnnotationToolAccordion } from './AnnotationToolAccordion'
 import { ImageOcrPanel } from '../ai/ImageOcrPanel'
+import { AIModelControls } from '../ai/AIModelControls'
+import { useAIInference } from '../ai/useAIInference'
+import type { AIInferenceOptions } from '@shared/domain/ai-inference'
+
 
 export interface RegionDraft {
   title: string
@@ -55,7 +59,7 @@ interface Props {
   onRestore(entry: TrashedRegionRecord): Promise<boolean>
   onPurge(entry: TrashedRegionRecord): Promise<void>
   onRemoveTransientImage(id: string): void
-  onAsk(region: RegionRecord, question: string, history: ChatMessage[], annotationContext: string, includeRegionImage: boolean, imageDataUrls: string[], requestId: string): Promise<string>
+  onAsk(region: RegionRecord, question: string, history: ChatMessage[], annotationContext: string, includeRegionImage: boolean, imageDataUrls: string[], requestId: string, inference?: AIInferenceOptions): Promise<string>
   onCancelAsk(requestId: string): Promise<void>
   onMemoryChanged(): void
   onMemoryError(error: unknown): void
@@ -65,6 +69,7 @@ export function RegionPanel({ beforeLeave, draftScope, onConfigureAI, section, o
   const { t, language } = useI18n()
   const memoryText = MEMORY_TEXT[language]
   const active = useMemo(() => regions.find((region) => region.note.id === activeRegionId), [regions, activeRegionId])
+  const inference = useAIInference(`note:${draftScope}:${active?.note.id ?? 'none'}`)
   const [draft, setDraft] = useState<RegionDraft>({ title: '', annotation: '', tags: '', color: 'yellow', conversation: [] })
   const [query, setQuery] = useState('')
   const matches = useMemo(() => findNotes(regions, query), [regions, query])
@@ -143,7 +148,7 @@ export function RegionPanel({ beforeLeave, draftScope, onConfigureAI, section, o
     setTagStatus('loading')
     setSuggestions([])
     try {
-      const answer = await onAsk(active, TAG_SUGGESTION_PROMPT, [], `标题：${draft.title}\n批注：${draft.annotation}`, annotationKind(active) === 'snapshot', [], requestId)
+      const answer = await onAsk(active, TAG_SUGGESTION_PROMPT, [], `标题：${draft.title}\n批注：${draft.annotation}`, annotationKind(active) === 'snapshot', [], requestId, inference.snapshot())
       if (tagRequest.current !== requestId) return
       const tags = parseSuggestedTags(answer)
       if (!tags.length) throw new Error('Empty suggestions')
@@ -211,6 +216,8 @@ export function RegionPanel({ beforeLeave, draftScope, onConfigureAI, section, o
         </div>
       ) : (
         <div className="region-editor">
+          <AIModelControls connections={inference.connections} value={inference.value} onChange={inference.setValue} disabled={tagStatus === 'loading'} />
+          {inference.error && <p className="inline-error" role="alert">{inference.error}</p>}
           <button type="button" className="editor-back" onClick={onCloseEditor}><ArrowLeft size={14} />{section === 'ai' ? (language === 'en-US' ? 'Back to conversations' : '返回对话列表') : t('region.back')}</button>
           <details className="source-context" open={openSection === 'notes'}><summary>{language === 'en-US' ? 'Source' : '原文依据'} · {titleFor(active)} · P{active.asset.anchor.pageOrSlide}</summary>
           {activeKind === 'snapshot' && active.asset.previewDataUrl && <EvidenceImage key={active.note.id} src={active.asset.previewDataUrl} alt={t('region.previewAlt')} />}
@@ -227,7 +234,7 @@ export function RegionPanel({ beforeLeave, draftScope, onConfigureAI, section, o
               {activeKind === 'snapshot' && active.asset.previewDataUrl && <ImageOcrPanel key={active.note.id} imageDataUrl={active.asset.previewDataUrl} onConfigure={onConfigureAI} applyLabel={language === 'en-US' ? 'Append to note' : '追加到笔记'} onApply={text => updateDraft(value => ({ ...value, annotation: [value.annotation, `### OCR\n\n${text}`].filter(Boolean).join('\n\n') }))} />}
               <label className="field"><span>{t('region.tags')}</span><input value={draft.tags} placeholder={language === 'en-US' ? 'Methods, experimental data' : '实验方法，实验数据'} onChange={(event) => updateDraft((value) => ({ ...value, tags: event.target.value }))} /></label>
               <div className="tag-suggestions" aria-busy={tagStatus === 'loading'}>
-                <button type="button" className="button" disabled={tagStatus === 'loading' || !aiTransport} onClick={() => void suggestTags()}>{tagStatus === 'loading' ? (language === 'en-US' ? 'Generating…' : '生成中…') : (language === 'en-US' ? 'AI tag suggestions' : 'AI 推荐标签')}</button>
+                <button type="button" className="button" disabled={tagStatus === 'loading' || !inference.connection} onClick={() => void suggestTags()}>{tagStatus === 'loading' ? (language === 'en-US' ? 'Generating…' : '生成中…') : (language === 'en-US' ? 'AI tag suggestions' : 'AI 推荐标签')}</button>
                 <p className="composer-hint">{language === 'en-US' ? 'Sends title, notes and source to the current AI.' : '标题、批注和原文将发送至当前 AI。'}{!aiTransport && (language === 'en-US' ? ' Configure an AI connection in Settings first.' : '请先在设置中配置 AI 连接。')}</p>
                 <span role="status" className="sr-only">{tagStatus === 'loading' ? (language === 'en-US' ? 'Generating tags' : '正在生成标签') : tagStatus === 'ready' ? (language === 'en-US' ? 'Tags ready' : '标签已生成') : ''}</span>
                 {tagStatus === 'error' && <p role="alert">{language === 'en-US' ? 'Could not generate tags. Check the AI connection and retry.' : '标签生成失败，请检查 AI 连接后重试。'}</p>}
@@ -239,7 +246,7 @@ export function RegionPanel({ beforeLeave, draftScope, onConfigureAI, section, o
               <ExaSearchPanel key={active.note.id} context={exaContext} compact onConfigure={onConfigureExa} />
             </AnnotationToolAccordion>
             <AnnotationToolAccordion title={t('region.aiResearch')} icon={<Bot size={17} />} open={openSection === 'ai'} onToggle={() => setOpenSection((value) => value === 'ai' ? null : 'ai')}>
-              <AnnotationChat draftScope={draftScope} aiLabel={aiLabel} key={active.note.id} onExcerpt={(message) => updateDraft(value => ({ ...value, annotation: value.annotation + `\n\n[AI ${message.id}]\n${message.content}` }))} region={active} annotationContext={draft.annotation} conversation={draft.conversation} transientImages={transientImages} questionRequest={toolRequest?.regionId === active.note.id && toolRequest.tool === 'ai' ? { id: toolRequest.requestId, question: toolRequest.initialQuestion ?? '' } : undefined} aiTransport={aiTransport} onRemoveTransientImage={onRemoveTransientImage} onConversationChange={(conversation) => { const editing = editRef.current; const current = editing?.region.note.id === active.note.id; const next = { ...(current ? editing.draft : draft), conversation }; if (current) updateDraft(() => next); void onSave(active, next, { closeEditor: false, silent: true }).catch(onMemoryError) }} onAsk={onAsk} onCancelAsk={onCancelAsk} onError={onMemoryError} />
+              <AnnotationChat inference={inference.snapshot()} draftScope={draftScope} aiLabel={inference.connection?.name ?? aiLabel} key={active.note.id} onExcerpt={(message) => updateDraft(value => ({ ...value, annotation: value.annotation + `\n\n[AI ${message.id}]\n${message.content}` }))} region={active} annotationContext={draft.annotation} conversation={draft.conversation} transientImages={transientImages} questionRequest={toolRequest?.regionId === active.note.id && toolRequest.tool === 'ai' ? { id: toolRequest.requestId, question: toolRequest.initialQuestion ?? '' } : undefined} aiTransport={inference.connection?.transport ?? aiTransport} onRemoveTransientImage={onRemoveTransientImage} onConversationChange={(conversation) => { const editing = editRef.current; const current = editing?.region.note.id === active.note.id; const next = { ...(current ? editing.draft : draft), conversation }; if (current) updateDraft(() => next); void onSave(active, next, { closeEditor: false, silent: true }).catch(onMemoryError) }} onAsk={onAsk} onCancelAsk={onCancelAsk} onError={onMemoryError} />
             </AnnotationToolAccordion>
           </div>
           {section !== 'ai' && <><details className="note-revisions"><summary>{language === 'en-US' ? 'Note revisions' : '笔记修订记录'}</summary>{active.note.revisions?.map((revision, index) => <article key={index}><strong>v{index + 1} · {revision.updatedAt}</strong><p>{revision.title}</p><pre>{revision.annotation}</pre></article>) ?? <p>{language === 'en-US' ? 'No earlier revisions' : '暂无旧版本'}</p>}</details>

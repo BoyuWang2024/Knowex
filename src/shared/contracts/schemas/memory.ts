@@ -1,5 +1,6 @@
 /** Memory Foundation module ported from the donor line; keep it independent from renderer, IPC, and AI wiring while Markdown remains canonical and PGLite remains derived. */
 import { z } from 'zod'
+import { aiInferenceOptionsSchema } from './inference'
 import { DEFAULT_MEMORY_SETTINGS, MEMORY_EXTRACTION_SIGNAL_KINDS, MEMORY_LIMITS } from '../../domain/memory'
 
 const uuidPattern = '[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}'
@@ -67,6 +68,7 @@ export const memorySettingsSchema = z.object({
   enabled: z.boolean().default(DEFAULT_MEMORY_SETTINGS.enabled),
   injectIntoAI: z.boolean().default(DEFAULT_MEMORY_SETTINGS.injectIntoAI),
   extractionConnectionId: z.string().trim().min(1).max(120).optional(),
+  extractionInference: aiInferenceOptionsSchema.omit({ connectionId: true }).optional(),
   backgroundExtraction: memoryBackgroundExtractionSettingsSchema.default(DEFAULT_MEMORY_SETTINGS.backgroundExtraction),
   defaultTokenBudget: z.number().int().min(1).max(MEMORY_LIMITS.maxMemoryTokenBudget).default(DEFAULT_MEMORY_SETTINGS.defaultTokenBudget),
   maxTokenBudget: z.number().int().min(MEMORY_LIMITS.defaultMemoryTokenBudget).max(MEMORY_LIMITS.maxMemoryTokenBudget).default(DEFAULT_MEMORY_SETTINGS.maxTokenBudget)

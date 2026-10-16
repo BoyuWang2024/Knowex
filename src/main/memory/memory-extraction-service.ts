@@ -4,6 +4,8 @@ import { MEMORY_LIMITS } from '../../shared/domain/memory'
 import { normalizeAIRequestTimeoutMs, waitForRequest } from '../ai/request-lifecycle'
 import { AIError } from '../ai/ai-errors'
 import type { StoredAIConnection } from '../storage/config-store'
+import type { AIInferenceOptions } from '../../shared/domain/ai-inference'
+import { applyInferenceOptions } from '../ai/inference-options'
 import { parseMemoryExtractionCandidates, type MemoryExtractionCandidate } from './memory-candidate-schema'
 
 export interface MemoryExtractionAIConnections {
@@ -17,6 +19,7 @@ export interface MemoryExtractionProvider {
 export interface MemoryExtractionServiceInput {
   sourceText: string
   connectionId?: string
+  inference?: Omit<AIInferenceOptions, 'connectionId'>
   signal?: AbortSignal
 }
 
@@ -38,7 +41,7 @@ export class MemoryExtractionService {
     const timeout = (): void => controller.abort(new AIError('TIMEOUT', 'Memory extraction timed out.'))
     let timer = setTimeout(timeout, normalizeAIRequestTimeoutMs(undefined))
     const operation = async (): Promise<{ promptVersion: string; candidates: MemoryExtractionCandidate[] }> => {
-      const connection = await this.connections.getConnection(input.connectionId)
+      const connection = applyInferenceOptions(await this.connections.getConnection(input.connectionId), input.inference)
       controller.signal.throwIfAborted()
       clearTimeout(timer)
       const remaining = normalizeAIRequestTimeoutMs(connection.timeoutMs) - (Date.now() - started)

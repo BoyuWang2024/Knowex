@@ -62,6 +62,7 @@ export interface MemorySettings {
   enabled: boolean
   injectIntoAI: boolean
   extractionConnectionId?: string
+  extractionInference?: Omit<import('./ai-inference').AIInferenceOptions, 'connectionId'>
   backgroundExtraction: MemoryBackgroundExtractionSettings
   defaultTokenBudget: number
   maxTokenBudget: number

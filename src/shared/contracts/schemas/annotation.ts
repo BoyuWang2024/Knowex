@@ -1,5 +1,6 @@
 /** Annotation IPC keeps optional provenance and branch links while accepting pre-redesign messages. */
 import { z } from 'zod'
+import { aiInferenceOptionsSchema } from './inference'
 import type { AnnotationColor } from '../../domain/models'
 
 export const normalizedRectSchema = z.object({
@@ -39,7 +40,7 @@ export const chatMessageSchema = z.object({
   readingUpdatedAt: z.string().optional(),
   parentId: z.string().min(1).nullable().optional(),
   status: z.enum(['pending', 'complete', 'failed', 'cancelled']).optional(),
-  trace: z.object({ sourceId: z.string().max(300), page: z.number().int().positive(), evidence: z.string().max(50000), annotation: z.string().max(20000), noteUpdatedAt: z.string(), transport: z.string().max(200).optional(), imageCount: z.number().int().min(0).max(11), historyIds: z.array(z.string()).max(1000) }).optional(),
+  trace: z.object({ inference: aiInferenceOptionsSchema.optional(), sourceId: z.string().max(300), page: z.number().int().positive(), evidence: z.string().max(50000), annotation: z.string().max(20000), noteUpdatedAt: z.string(), transport: z.string().max(200).optional(), imageCount: z.number().int().min(0).max(11), historyIds: z.array(z.string()).max(1000) }).optional(),
   role: z.enum(['user', 'assistant']),
   content: z.string().min(1).max(100_000),
   createdAt: z.string().min(1)

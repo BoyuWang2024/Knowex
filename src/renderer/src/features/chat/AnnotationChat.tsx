@@ -3,6 +3,7 @@
  * RegionPanel owns note drafts and persistence; this component owns only the
  * question composer, request cancellation, and rendered conversation state.
  */
+import type { AIInferenceOptions } from '@shared/domain/ai-inference'
 import { Bot, Image as ImageIcon, Paperclip, Send, Square, X } from 'lucide-react'
 import { ReadingAnswer } from './ReadingAnswer'
 import { QuoteDraft } from './QuoteDraft'
@@ -15,6 +16,7 @@ import { useI18n } from '../../i18n/I18nProvider'
 import { buildAnnotationAgentStartInput, completedAgentConversation, createBufferedAgentEventRouter, isLocalAgentStreamingTransport, type BufferedAgentEventRouter } from './annotation-streaming'
 
 interface Props {
+  inference?: AIInferenceOptions
   draftScope?: string
   region: RegionRecord
   annotationContext: string
@@ -23,7 +25,7 @@ interface Props {
   transientImages: TransientChatImage[]
   questionRequest?: { id: string; question: string }
   onRemoveTransientImage(id: string): void
-  onAsk(region: RegionRecord, question: string, history: ChatMessage[], annotationContext: string, includeRegionImage: boolean, imageDataUrls: string[], requestId: string): Promise<string>
+  onAsk(region: RegionRecord, question: string, history: ChatMessage[], annotationContext: string, includeRegionImage: boolean, imageDataUrls: string[], requestId: string, inference?: AIInferenceOptions): Promise<string>
   onCancelAsk(requestId: string): Promise<void>
   onError(error: unknown): void
   aiLabel?: string
@@ -40,7 +42,7 @@ export interface TransientChatImage {
 // cache is scoped by workspace and note; no draft is implicitly sent or saved.
 const composerDrafts = new Map<string, { question: string; quote?: string; imageAttached: boolean; head?: string | null; appliedRequestId?: string }>()
 
-export function AnnotationChat({ draftScope = '', region, annotationContext, conversation, transientImages, questionRequest, onRemoveTransientImage, onConversationChange, onAsk, onCancelAsk, onError, aiTransport, aiLabel, onExcerpt }: Props): React.JSX.Element {
+export function AnnotationChat({ inference, draftScope = '', region, annotationContext, conversation, transientImages, questionRequest, onRemoveTransientImage, onConversationChange, onAsk, onCancelAsk, onError, aiTransport, aiLabel, onExcerpt }: Props): React.JSX.Element {
   const { t, language } = useI18n()
   const draftKey = `${draftScope}:${region.note.id}`
   const savedComposer = composerDrafts.get(draftKey)
@@ -87,7 +89,7 @@ export function AnnotationChat({ draftScope = '', region, annotationContext, con
   const ask = async (): Promise<void> => {
     if (!question.trim() || asking || activeMode.current || conversation.length > 998) return
     const prompt = composeQuotedQuestion(question, quote)
-    const trace = { sourceId: region.asset.id, page: region.asset.anchor.pageOrSlide, evidence: region.asset.selectedText ?? '', annotation: annotationContext, noteUpdatedAt: region.note.updatedAt, transport: aiLabel ?? aiTransport, imageCount: transientImages.length + (imageAttached ? 1 : 0), historyIds: history.map(message => message.id) }
+    const trace = { inference: inference ? { ...inference } : undefined, sourceId: region.asset.id, page: region.asset.anchor.pageOrSlide, evidence: region.asset.selectedText ?? '', annotation: annotationContext, noteUpdatedAt: region.note.updatedAt, transport: aiLabel ?? aiTransport, imageCount: transientImages.length + (imageAttached ? 1 : 0), historyIds: history.map(message => message.id) }
     const user: ChatMessage = { id: crypto.randomUUID(), parentId: history.at(-1)?.id ?? null, trace, status: 'complete', role: 'user', content: prompt, createdAt: new Date().toISOString() }
     const assistant: ChatMessage = { id: crypto.randomUUID(), parentId: user.id, trace: user.trace, role: 'assistant', content: '', createdAt: new Date().toISOString() }
     persistInterrupted.current = () => onConversationChange([...conversation, user, { ...assistant, status: 'cancelled', content: language === 'en-US' ? 'Stopped when leaving this conversation. Question and evidence retained.' : '离开会话时已停止，问题与依据已保留。' }])
@@ -109,7 +111,7 @@ export function AnnotationChat({ draftScope = '', region, annotationContext, con
     activeMode.current = 'legacy'
     onConversationChange([...conversation, user])
     try {
-      const answer = await onAsk(region, prompt, history, annotationContext, imageAttached, transientImages.map((image) => image.dataUrl), requestId)
+      const answer = await onAsk(region, prompt, history, annotationContext, imageAttached, transientImages.map((image) => image.dataUrl), requestId, inference)
       if (activeGeneration.current !== generation) return
       onConversationChange([...conversation, user, { ...assistant, status: 'complete', content: answer }])
     } catch {
@@ -184,7 +186,7 @@ export function AnnotationChat({ draftScope = '', region, annotationContext, con
       const requestId = crypto.randomUUID()
       activeRequestId.current = requestId
       router.bind(requestId)
-      await window.knowex.ai.agent.start({ ...buildAnnotationAgentStartInput(region, prompt, history, annotationContext, imageAttached, transientImages.map((image) => image.dataUrl)), requestId })
+      await window.knowex.ai.agent.start({ ...buildAnnotationAgentStartInput(region, prompt, history, annotationContext, imageAttached, transientImages.map((image) => image.dataUrl)), requestId, inference })
       if (activeGeneration.current !== generation) {
         await window.knowex.ai.agent.cancel(requestId).catch(() => undefined)
         return
@@ -212,7 +214,7 @@ export function AnnotationChat({ draftScope = '', region, annotationContext, con
     activeMode.current = 'legacy'
     setAsking(true)
     try {
-      const result = await onAsk(region, '请仅排版整理下列回答：使用清晰的 Markdown 标题、段落、列表及 LaTeX 公式。不得改变事实、数字、引用、结论或不确定性。不增加任何新内容。仅返回整理后的文本。\n\n' + message.content, [], '', false, [], requestId)
+      const result = await onAsk(region, '请仅排版整理下列回答：使用清晰的 Markdown 标题、段落、列表及 LaTeX 公式。不得改变事实、数字、引用、结论或不确定性。不增加任何新内容。仅返回整理后的文本。\n\n' + message.content, [], '', false, [], requestId, inference)
       if (generation !== activeGeneration.current) return
       // Numeric tokens must remain unchanged; otherwise keep the local rendering.
       const numbers = (text: string): string => (text.match(/\d+(?:\.\d+)?/g) ?? []).sort().join('|')

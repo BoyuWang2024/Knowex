@@ -1,5 +1,6 @@
 /** Workspace-owned video session. Drafts survive view/video changes; generations
  * prevent async results from repopulating another workspace's renderer state. */
+import type { AIInferenceOptions } from '@shared/domain/ai-inference'
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { AskVideoResult, CapturedFrame, ChatMessage, NormalizedRect, TranscriptSegment, VideoKnowledgeItem, VideoRecord } from '@shared/domain/models'
 import type { UpdateVideoKnowledgeInput } from '@shared/contracts/ipc'
@@ -153,10 +154,10 @@ export function useVideoSession({ workspacePath, flash, showError }: Options) {
     }
   }
 
-  const ask = async (question: string, history: ChatMessage[], includeImage: boolean, requestId: string): Promise<string> => {
+  const ask = async (question: string, history: ChatMessage[], includeImage: boolean, requestId: string, inference?: AIInferenceOptions): Promise<string> => {
     const generation = workspaceGeneration.current
     const { videoId, input } = buildCurrentAskSnapshot(question, history, includeImage)
-    const response = await window.knowex.video.ask({ ...input, requestId })
+    const response = await window.knowex.video.ask({ ...input, requestId, inference })
     if (generation !== workspaceGeneration.current) return response.answer
     if (response.noteSyncWarning) flash('error', response.noteSyncWarning)
     if (currentVideoId.current === videoId) setKnowledge((items) => [response.item, ...items.filter((item) => item.id !== response.item.id)])
@@ -164,10 +165,10 @@ export function useVideoSession({ workspacePath, flash, showError }: Options) {
     return response.answer
   }
 
-  const startAgentAsk = async (question: string, history: ChatMessage[], includeImage: boolean, provisionalRequestId: string): Promise<VideoAgentAskSession> => {
+  const startAgentAsk = async (question: string, history: ChatMessage[], includeImage: boolean, provisionalRequestId: string, inference?: AIInferenceOptions): Promise<VideoAgentAskSession> => {
     const generation = workspaceGeneration.current
     const { videoId, input } = buildCurrentAskSnapshot(question, history, includeImage)
-    const { requestId } = await window.knowex.video.startAgentAsk({ ...input, requestId: provisionalRequestId })
+    const { requestId } = await window.knowex.video.startAgentAsk({ ...input, requestId: provisionalRequestId, inference })
     return {
       requestId,
       videoId,

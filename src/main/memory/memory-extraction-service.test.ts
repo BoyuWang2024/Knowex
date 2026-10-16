@@ -1,3 +1,5 @@
+/** Exercises bounded extraction and its explicit model snapshot independently
+ * from ordinary chat, with synthetic source text and provider responses. */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { StoredAIConnection } from '../storage/config-store'
 import type { AIRequest } from '../ai/ai-types'
@@ -17,6 +19,13 @@ const connection = {
 afterEach(() => vi.useRealTimers())
 
 describe('MemoryExtractionService', () => {
+  it('uses the extraction model and effort without mutating connection defaults', async () => {
+    const ask = vi.fn(async () => ({ text: '{"candidates":[]}' }))
+    const service = new MemoryExtractionService({ getConnection: async () => connection }, { ask })
+    await service.extract({ sourceText: 'Synthetic material.', connectionId: 'conn-1', inference: { model: 'memory-model', reasoningEffort: 'high' } })
+    expect(ask).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ connection: expect.objectContaining({ model: 'memory-model', reasoningEffort: 'high' }) }))
+    expect(connection.model).toBe('fake')
+  })
   it('bounds an unresponsive provider even when a caller supplies a signal', async () => {
     vi.useFakeTimers()
     let signal: AbortSignal | undefined

@@ -2,6 +2,8 @@
  * payloads must match the transport-specific IPC contract; drafts stay local.
  * Network receipts belong to the tested draft and never override later edits.
  * Save/text-test waits lock fields so closing on save cannot discard new edits. */
+import { AIReasoningSelect } from '../../ai/AIModelControls'
+import { reasoningEffortsFor, type AIReasoningEffort } from '@shared/domain/ai-inference'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { AIConnectionPublic, AIConnectionTestPublic, AIModelDiscovery, AIModelPublic, AIProviderPresetPublic, AICapabilities, AIEndpointMode, AIProvider, AITransport, CapabilityVerificationPublic, ModelDiscoveryResult } from '@shared/domain/models'
 import type { DiscoverAIModelsInput, SaveAIConnectionInput, TestAIConnectionInput } from '@shared/contracts/ipc'
@@ -125,6 +127,7 @@ export function AIConnectionEditor({ mode, connection, draft, presets, busy, tes
   const [modelListEndpoint, setModelListEndpoint] = useState(source?.modelListEndpoint ?? '')
   const [executablePath, setExecutablePath] = useState(source?.executablePath ?? '')
   const [model, setModel] = useState(source?.model ?? '')
+  const [reasoningEffort, setReasoningEffort] = useState<AIReasoningEffort>(source?.reasoningEffort ?? 'default')
   const [apiKey, setApiKey] = useState('')
   const [capabilities, setCapabilities] = useState<AICapabilities>(source?.capabilities ?? initialPreset.defaultCapabilities)
   const [verification, setVerification] = useState<CapabilityVerificationPublic>(source?.verification ?? emptyVerification)
@@ -160,7 +163,7 @@ export function AIConnectionEditor({ mode, connection, draft, presets, busy, tes
     && Boolean(name.trim() && baseUrl.trim())
     && (modelDiscovery !== 'custom-models-endpoint' || Boolean(modelListEndpoint.trim()))
     && !requiresFreshKey
-  const canSubmit = Boolean(name.trim() && (isLocal ? executablePath.trim() : baseUrl.trim() && model.trim())) && !requiresFreshKey
+  const canSubmit = reasoningEffortsFor(transport, model).includes(reasoningEffort) && Boolean(name.trim() && (isLocal ? executablePath.trim() : baseUrl.trim() && model.trim())) && !requiresFreshKey
   const cloudInput = (): DiscoverAIModelsInput => ({
     id: mode === 'edit' ? connection?.id : undefined,
     name: name.trim(),
@@ -172,6 +175,7 @@ export function AIConnectionEditor({ mode, connection, draft, presets, busy, tes
     modelDiscovery,
     modelListEndpoint: modelListEndpoint.trim() || undefined,
     model: model.trim() || undefined,
+    reasoningEffort,
     apiKey: apiKey || undefined,
     capabilities,
     verification
@@ -196,6 +200,7 @@ export function AIConnectionEditor({ mode, connection, draft, presets, busy, tes
     setModelListEndpoint(draftMatchesProvider ? draft?.modelListEndpoint ?? '' : '')
     setExecutablePath(draftMatchesProvider ? draft?.executablePath ?? '' : '')
     setModel(draftMatchesProvider ? draft?.model ?? '' : '')
+    setReasoningEffort(draftMatchesProvider ? draft?.reasoningEffort ?? 'default' : 'default')
     setCapabilities(draftMatchesProvider ? draft?.capabilities ?? preset.defaultCapabilities : preset.defaultCapabilities)
     setVerification(draftMatchesProvider ? draft?.verification ?? emptyVerification : emptyVerification)
     setModels([])
@@ -250,6 +255,7 @@ export function AIConnectionEditor({ mode, connection, draft, presets, busy, tes
       provider,
       transport,
       model: model.trim() || undefined,
+      reasoningEffort,
       capabilities,
       verification
     }
@@ -426,6 +432,7 @@ export function AIConnectionEditor({ mode, connection, draft, presets, busy, tes
           {connection?.configured && <button type="button" className="button danger-subtle ai-inline-action" disabled={busy} onClick={clearSavedKey}>{text.clearKey}</button>}
         </>
       )}
+      <AIReasoningSelect transport={transport} model={model} value={reasoningEffort} disabled={busy || discovering || verifyingImage} onChange={value => { setReasoningEffort(value); clearNetworkDerivedState() }} />
       {isCustom ? (
         <>
           <div className="ai-capabilities">

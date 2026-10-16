@@ -340,6 +340,7 @@ function normalizeMemoryIdentity(value: unknown): { identity: { brainId: string 
 function cloneMemorySettings(settings: MemorySettings): MemorySettings {
   return {
     ...settings,
+    ...(settings.extractionInference ? { extractionInference: { ...settings.extractionInference } } : {}),
     backgroundExtraction: { ...settings.backgroundExtraction }
   }
 }

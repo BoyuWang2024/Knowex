@@ -1,4 +1,7 @@
 /** Video right panel; shows timestamp context, transcript, Ask UI, and persisted Video knowledge records. */
+import { AIModelControls } from '../ai/AIModelControls'
+import { useAIInference } from '../ai/useAIInference'
+import type { AIInferenceOptions } from '@shared/domain/ai-inference'
 import { Bot, Image, Send, Square } from 'lucide-react'
 import { QuoteDraft } from '../chat/QuoteDraft'
 import { composeQuotedQuestion } from '../chat/message-markdown'
@@ -35,14 +38,16 @@ interface Props {
   onKnowledgeDraft(id: string, value: string): void
   busy: boolean
   aiTransport?: AITransport
-  onAsk(question: string, history: ChatMessage[], includeImage: boolean, requestId: string): Promise<string>
-  onStartAgentAsk(question: string, history: ChatMessage[], includeImage: boolean, requestId: string): Promise<VideoAgentAskSession>
+  onAsk(question: string, history: ChatMessage[], includeImage: boolean, requestId: string, inference?: AIInferenceOptions): Promise<string>
+  onStartAgentAsk(question: string, history: ChatMessage[], includeImage: boolean, requestId: string, inference?: AIInferenceOptions): Promise<VideoAgentAskSession>
   onUpdateKnowledge(input: UpdateVideoKnowledgeInput): Promise<void>
   onJump(seconds: number): void
 }
 
-export function VideoContextPanel({ ocrText, onOcrText, onConfigureAI, section, video, timestampSeconds, transcript, capturedFrame, knowledge, recordDrafts, onKnowledgeDraft, busy, aiTransport, onAsk, onStartAgentAsk, onUpdateKnowledge, onJump }: Props): React.JSX.Element {
+export function VideoContextPanel({ ocrText, onOcrText, onConfigureAI, section, video, timestampSeconds, transcript, capturedFrame, knowledge, recordDrafts, onKnowledgeDraft, busy, aiTransport: defaultTransport, onAsk, onStartAgentAsk, onUpdateKnowledge, onJump }: Props): React.JSX.Element {
   const { language } = useI18n()
+  const inference = useAIInference(`video:${video?.id ?? 'none'}`)
+  const aiTransport = inference.connection?.transport ?? defaultTransport
   const text = VIDEO_CONTEXT_TEXT[language]
   const [tab, setTab] = useState<'context' | 'chat' | 'records'>('context')
   useEffect(() => { if (section) setTab(section) }, [section])
@@ -96,7 +101,7 @@ export function VideoContextPanel({ ocrText, onOcrText, onConfigureAI, section, 
     const prompt = composeQuotedQuestion(question, quote)
     followTail.current = true
     const history = conversationHistory(conversation)
-    const user: ChatMessage = { id: crypto.randomUUID(), role: 'user', trace: { sourceId: `${video!.videoId} @ ${formatTimestamp(timestampSeconds)}`, page: 1, evidence: transcriptText, annotation: '', noteUpdatedAt: new Date().toISOString(), transport: aiTransport, imageCount: includeImage && capturedFrame ? 1 : 0, historyIds: history.map(message => message.id) }, content: prompt, createdAt: new Date().toISOString() }
+    const user: ChatMessage = { id: crypto.randomUUID(), role: 'user', trace: { inference: inference.snapshot(), sourceId: `${video!.videoId} @ ${formatTimestamp(timestampSeconds)}`, page: 1, evidence: transcriptText, annotation: '', noteUpdatedAt: new Date().toISOString(), transport: aiTransport, imageCount: includeImage && capturedFrame ? 1 : 0, historyIds: history.map(message => message.id) }, content: prompt, createdAt: new Date().toISOString() }
     const assistant: ChatMessage = { id: crypto.randomUUID(), role: 'assistant', parentId: user.id, trace: user.trace, content: '', createdAt: new Date().toISOString() }
     const generation = activeGeneration.current + 1
     activeGeneration.current = generation
@@ -115,7 +120,7 @@ export function VideoContextPanel({ ocrText, onOcrText, onConfigureAI, section, 
     activeRequestId.current = requestId
     setConversation((items) => [...items, user])
     try {
-      const answer = await onAsk(prompt, history, includeImage && Boolean(capturedFrame), requestId)
+      const answer = await onAsk(prompt, history, includeImage && Boolean(capturedFrame), requestId, inference.snapshot())
       if (activeGeneration.current !== generation || currentVideoId.current !== requestVideoId) return
       setConversation((items) => [...items, { ...assistant, content: answer }])
       setTab('chat')
@@ -195,7 +200,7 @@ export function VideoContextPanel({ ocrText, onOcrText, onConfigureAI, section, 
     const stream = startBufferedAgentStream({
       router,
       subscribe: window.knowex.ai.agent.subscribe,
-      start: () => onStartAgentAsk(prompt, history, includeImage && Boolean(capturedFrame), provisionalRequestId)
+      start: () => onStartAgentAsk(prompt, history, includeImage && Boolean(capturedFrame), provisionalRequestId, inference.snapshot())
     })
     unsubscribeAgent.current = stream.unsubscribe
 
@@ -262,6 +267,8 @@ export function VideoContextPanel({ ocrText, onOcrText, onConfigureAI, section, 
             {asking && !streamingAssistant && <div className="chat-message assistant pending"><span>AI</span><p>{text.asking}</p></div>}
           </div>
           <div className="video-chat-composer">
+            <AIModelControls connections={inference.connections} value={inference.value} onChange={inference.setValue} disabled={asking} />
+            {inference.error && <p className="inline-error" role="alert">{inference.error}</p>}
             <div className="video-chat-options">
               {capturedFrame && <button type="button" className={`chat-attach-button ${includeImage ? 'active' : ''}`} disabled={asking} onClick={() => setIncludeImage((value) => !value)}><Image size={14} />{includeImage ? text.imageIncluded : text.imageExcluded}</button>}
               {capturedFrame && <button className="button" onClick={() => setTab('context')}>{ocrText ? (language === 'en-US' ? 'Review OCR context' : '查看 OCR 依据') : (language === 'en-US' ? 'Recognize frame text' : '识别画面文字')}</button>}

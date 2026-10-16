@@ -26,7 +26,7 @@ export function AIConnectionCard({ connection, providerLabel, busy, onEdit, onDe
       <div className="ai-card-main">
         <div>
           <h4 title={connection.name}>{connection.name}</h4>
-          <p title={connection.model || connection.localToolVersion || undefined}>{providerLabel} · {connection.model || connection.localToolVersion || text.noModel}</p>
+          <p title={connection.model || connection.localToolVersion || undefined}>{providerLabel} · {connection.model || connection.localToolVersion || text.noModel} · {language === 'en-US' ? 'Effort' : '强度'}: {connection.reasoningEffort ?? (language === 'en-US' ? 'Default' : '默认')}</p>
         </div>
         {connection.active && <span className="ai-status-badge"><Star size={13} /> {text.current}</span>}
       </div>

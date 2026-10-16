@@ -13,7 +13,7 @@ async function provider(page) {
   const server = createServer(async (request, response) => {
     let body = ''; for await (const chunk of request) body += chunk
     const parsed = JSON.parse(body); requests.push(parsed)
-    const ocr = parsed.model === 'ocr-fixture'
+    const ocr = parsed.model.startsWith('ocr-')
     response.writeHead(200, { 'Content-Type': 'application/json' })
     response.end(JSON.stringify({ choices: [{ message: { content: ocr ? 'KNOWEX 42\nE = mc²' : '这是根据截帧与 OCR 依据生成的测试回答。' } }] }))
   })
@@ -29,6 +29,8 @@ async function provider(page) {
 async function recognize(page, revisedText) {
   await page.locator('.image-ocr-panel summary').click()
   await page.getByRole('combobox', { name: '识别服务' }).selectOption('ocr-fixture')
+  await page.locator('.image-ocr-panel .ai-model-controls').getByLabel('模型', { exact: true }).fill('ocr-selected')
+  await page.locator('.image-ocr-panel .ai-model-controls').getByRole('combobox', { name: '推理强度', exact: true }).selectOption('high')
   await page.getByRole('button', { name: '识别文字', exact: true }).click()
   await expect(page.getByRole('textbox', { name: '识别结果', exact: true })).toHaveValue('KNOWEX 42\nE = mc²')
   await page.getByRole('textbox', { name: '识别结果', exact: true }).fill(revisedText)
@@ -53,6 +55,8 @@ test('video frame OCR, edited context and AI answer persist together as a note',
     expect((await page.evaluate(() => window.knowex.ai.getSettings())).activeConnectionId).toBe('chat-fixture')
     await page.getByRole('spinbutton', { name: '时间点（秒）' }).fill('2'); await page.getByRole('button', { name: '保存时间点', exact: true }).click()
     await page.locator('.video-tabs').getByRole('button', { name: '对话', exact: true }).click()
+    await page.locator('.video-chat-composer .ai-model-controls').getByLabel('模型', { exact: true }).fill('video-selected')
+    await page.locator('.video-chat-composer .ai-model-controls').getByRole('combobox', { name: '推理强度', exact: true }).selectOption('medium')
     await page.getByPlaceholder('询问这个时刻...').fill('解释这一帧与公式。')
     await page.getByRole('button', { name: '发送', exact: true }).click()
     await expect(page.locator('.chat-message.assistant').last()).toContainText('测试回答')
@@ -62,7 +66,7 @@ test('video frame OCR, edited context and AI answer persist together as a note',
     await access(join(workspace, item.imageAssetPath))
     const note = await readFile(join(workspace, 'notes', 'videos', video.videoId + '.md'), 'utf8')
     expect(note).toContain('测试回答'); expect(note).toContain('已校对：KNOWEX 42'); expect(note).toContain('![Video evidence]')
-    expect(api.requests).toHaveLength(2); expect(api.requests[0].model).toBe('ocr-fixture'); expect(api.requests[1].model).toBe('chat-fixture')
+    expect(api.requests).toHaveLength(2); expect(api.requests[0]).toMatchObject({ model: 'ocr-selected', reasoning_effort: 'high' }); expect(api.requests[1]).toMatchObject({ model: 'video-selected', reasoning_effort: 'medium' })
     expect(JSON.stringify(api.requests[1])).toContain('data:image/png;base64,'); expect(JSON.stringify(api.requests[1])).toContain('已校对：KNOWEX 42')
     await page.screenshot({ path: testInfo.outputPath('video-ocr-chat.png') })
     await page.reload(); await page.getByRole('tab', { name: '视频', exact: true }).click(); await page.locator('.video-recent-card').click()
@@ -92,7 +96,7 @@ test('document snapshot OCR appends reviewed text without replacing existing not
     await page.getByRole('button', { name: '追加到笔记', exact: true }).click()
     await expect(note).toHaveValue('原有批注必须保留。\n\n### OCR\n\n已校对的识别文字')
     await expect.poll(() => page.evaluate(async () => { const [document] = await window.knowex.document.list(); const [region] = await window.knowex.region.list(document.id); return region.note.annotation })).toContain('已校对的识别文字')
-    expect(api.requests).toHaveLength(1); expect(api.requests[0].model).toBe('ocr-fixture')
+    expect(api.requests).toHaveLength(1); expect(api.requests[0]).toMatchObject({ model: 'ocr-selected', reasoning_effort: 'high' })
     await page.screenshot({ path: testInfo.outputPath('document-ocr-note.png') })
     await page.getByTitle('设置', { exact: true }).click()
     await page.locator('.settings-nav-item').filter({ has: page.locator('strong', { hasText: '外观' }) }).click()

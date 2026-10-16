@@ -24,6 +24,7 @@ export function ConversationMessage({ message, onQuote, onBranch, onExcerpt, onP
       {onBranch && <button className="button" onClick={() => onBranch(message)}>{message.role === 'user' ? (en ? 'Edit as branch' : '编辑并分支') : (en ? 'Regenerate as branch' : '重新生成分支')}</button>}
       </div></details>
     </div>
+    {message.trace?.inference && <p className="message-meta">{en ? 'Model' : '模型'}: {message.trace.inference.model || (en ? 'CLI default' : 'CLI 默认')} · {en ? 'Effort' : '强度'}: {message.trace.inference.reasoningEffort ?? 'default'}</p>}
     <details className="message-trace"><summary>{en ? 'Evidence and history' : '本轮依据与历史'}</summary>{message.trace ? <><p>{message.trace.sourceId} · {en ? 'Page' : '第'} {message.trace.page} · {message.trace.transport ?? (en ? 'Unknown connection' : '未知连接')}</p><blockquote>{message.trace.evidence || (en ? 'No text evidence' : '无文字证据')}</blockquote><p className="message-raw">{message.trace.annotation}</p><p>{en ? 'Note snapshot' : '笔记快照'} · {message.trace.noteUpdatedAt} · {en ? 'Images' : '图片'} {message.trace.imageCount}</p><p>{en ? 'History IDs' : '历史消息 ID'}：{message.trace.historyIds.join(', ') || '—'}</p></> : <p>{en ? 'This older message has no evidence snapshot.' : '此旧记录没有保存依据快照。'}</p>}<p>ID: {message.id}<br />{en ? 'Parent' : '上一轮'}: {message.parentId ?? '—'}</p></details>
   </article>
 }

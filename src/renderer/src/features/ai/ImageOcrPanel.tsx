@@ -1,5 +1,7 @@
 /** Explicit OCR workflow shared by document snapshots and video frames. Results
  * are editable drafts until Apply; cancellation/image changes discard late replies. */
+import { AIModelControls } from './AIModelControls'
+import type { AIInferenceOptions } from '@shared/domain/ai-inference'
 import { useEffect, useRef, useState } from 'react'
 import type { AIConnectionPublic } from '@shared/domain/models'
 import { useI18n } from '../../i18n/I18nProvider'
@@ -13,6 +15,7 @@ export function ImageOcrPanel({ imageDataUrl, applyLabel, onApply, onConfigure }
   const { language } = useI18n(); const en = language === 'en-US'
   const [connections, setConnections] = useState<AIConnectionPublic[]>([])
   const [connectionId, setConnectionId] = useState('')
+  const [inference, setInference] = useState<AIInferenceOptions>({})
   const [text, setText] = useState<string>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -37,7 +40,8 @@ export function ImageOcrPanel({ imageDataUrl, applyLabel, onApply, onConfigure }
     const generation = sequence.current
     setBusy(true); setError(''); setApplied(false)
     try {
-      const result = await window.knowex.ai.recognizeImage({ requestId, connectionId, imageDataUrl })
+      const selected = connections.find(item => item.id === connectionId)
+      const result = await window.knowex.ai.recognizeImage({ requestId, connectionId, imageDataUrl, inference: { ...inference, connectionId, model: inference.model?.trim() || selected?.model, reasoningEffort: inference.reasoningEffort ?? selected?.reasoningEffort ?? 'default' } })
       if (generation === sequence.current && active.current === requestId) setText(result.text)
     } catch (e) { if (generation === sequence.current && active.current === requestId) setError(e instanceof Error ? e.message : String(e)) }
     finally { if (active.current === requestId) { active.current = undefined; setBusy(false) } }
@@ -49,10 +53,11 @@ export function ImageOcrPanel({ imageDataUrl, applyLabel, onApply, onConfigure }
   return <details className="image-ocr-panel">
     <summary>{en ? 'Recognize image text (OCR)' : '识别图片文字（OCR）'}</summary>
     <div className="image-ocr-body">
-      <label className="field"><span>{en ? 'Recognition connection' : '识别服务'}</span><select value={connectionId} disabled={busy} onChange={event => setConnectionId(event.target.value)}>
+      <label className="field"><span>{en ? 'Recognition connection' : '识别服务'}</span><select value={connectionId} disabled={busy} onChange={event => { setConnectionId(event.target.value); setInference({}) }}>
         {!connections.length && <option value="">{en ? 'No image API configured' : '尚未配置图像 API'}</option>}
         {connections.map(c => <option key={c.id} value={c.id}>{c.name} · {c.model}</option>)}
       </select></label>
+      <AIModelControls connections={connections} value={{ ...inference, connectionId }} onChange={setInference} disabled={busy} showConnection={false} />
       <p className="settings-help">{en ? 'Sends only this image to the selected API. Review the text before applying.' : '仅向所选 API 发送这张图片，识别后请校对文字。'}</p>
       <div className="image-ocr-actions">
         {busy ? <button className="button" onClick={cancel}>{en ? 'Stop recognition' : '停止识别'}</button> : <button className="button" disabled={!connectionId} onClick={() => void recognize()}>{en ? 'Recognize text' : '识别文字'}</button>}

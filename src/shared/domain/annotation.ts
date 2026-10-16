@@ -40,7 +40,7 @@ export interface ChatMessage {
   readingUpdatedAt?: string
   parentId?: string | null
   status?: 'pending' | 'complete' | 'failed' | 'cancelled'
-  trace?: { sourceId: string; page: number; evidence: string; annotation: string; noteUpdatedAt: string; transport?: string; imageCount: number; historyIds: string[] }
+  trace?: { inference?: import('./ai-inference').AIInferenceOptions; sourceId: string; page: number; evidence: string; annotation: string; noteUpdatedAt: string; transport?: string; imageCount: number; historyIds: string[] }
   role: 'user' | 'assistant'
   content: string
   createdAt: string
