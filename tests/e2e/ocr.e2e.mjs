@@ -3,7 +3,7 @@
 import { createServer } from 'node:http'
 import { readFile, access } from 'node:fs/promises'
 import { join } from 'node:path'
-import { test, expect, choosePath, finishOnboarding } from './fixtures.mjs'
+import { chooseModel, test, expect, choosePath, finishOnboarding } from './fixtures.mjs'
 import { makeLocalVideo, openVideoWorkspace } from './video-fixture.mjs'
 import { writeSamplePdf } from './sample-document.mjs'
 import { textContrasts } from './visual-checks.mjs'
@@ -29,7 +29,7 @@ async function provider(page) {
 async function recognize(page, revisedText) {
   await page.locator('.image-ocr-panel summary').click()
   await page.getByRole('combobox', { name: '识别服务' }).selectOption('ocr-fixture')
-  await page.locator('.image-ocr-panel .ai-model-controls').getByLabel('模型', { exact: true }).fill('ocr-selected')
+  await chooseModel(page.locator('.image-ocr-panel .ai-model-controls'), 'ocr-selected')
   await page.locator('.image-ocr-panel .ai-model-controls').getByRole('combobox', { name: '推理强度', exact: true }).selectOption('high')
   await page.getByRole('button', { name: '识别文字', exact: true }).click()
   await expect(page.getByRole('textbox', { name: '识别结果', exact: true })).toHaveValue('KNOWEX 42\nE = mc²')
@@ -55,7 +55,7 @@ test('video frame OCR, edited context and AI answer persist together as a note',
     expect((await page.evaluate(() => window.knowex.ai.getSettings())).activeConnectionId).toBe('chat-fixture')
     await page.getByRole('spinbutton', { name: '时间点（秒）' }).fill('2'); await page.getByRole('button', { name: '保存时间点', exact: true }).click()
     await page.locator('.video-tabs').getByRole('button', { name: '对话', exact: true }).click()
-    await page.locator('.video-chat-composer .ai-model-controls').getByLabel('模型', { exact: true }).fill('video-selected')
+    await chooseModel(page.locator('.video-chat-composer .ai-model-controls'), 'video-selected')
     await page.locator('.video-chat-composer .ai-model-controls').getByRole('combobox', { name: '推理强度', exact: true }).selectOption('medium')
     await page.getByPlaceholder('询问这个时刻...').fill('解释这一帧与公式。')
     await page.getByRole('button', { name: '发送', exact: true }).click()

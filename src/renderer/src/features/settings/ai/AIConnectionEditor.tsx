@@ -3,6 +3,7 @@
  * Network receipts belong to the tested draft and never override later edits.
  * Save/text-test waits lock fields so closing on save cannot discard new edits. */
 import { AIReasoningSelect } from '../../ai/AIModelControls'
+import { AIModelPicker } from '../../ai/AIModelPicker'
 import { reasoningEffortsFor, type AIReasoningEffort } from '@shared/domain/ai-inference'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { AIConnectionPublic, AIConnectionTestPublic, AIModelDiscovery, AIModelPublic, AIProviderPresetPublic, AICapabilities, AIEndpointMode, AIProvider, AITransport, CapabilityVerificationPublic, ModelDiscoveryResult } from '@shared/domain/models'
@@ -158,8 +159,8 @@ export function AIConnectionEditor({ mode, connection, draft, presets, busy, tes
     baseUrl,
     modelListEndpoint
   })
-  const canDiscoverModels = !isLocal
-    && modelDiscovery !== 'unsupported'
+  const canDiscoverModels = isLocal ? Boolean(name.trim() && executablePath.trim()) :
+    modelDiscovery !== 'unsupported'
     && Boolean(name.trim() && baseUrl.trim())
     && (modelDiscovery !== 'custom-models-endpoint' || Boolean(modelListEndpoint.trim()))
     && !requiresFreshKey
@@ -276,11 +277,11 @@ export function AIConnectionEditor({ mode, connection, draft, presets, busy, tes
     setDiscovering(true)
     setDiscovery(undefined)
     try {
-      const result = await window.knowex.ai.discoverModels(cloudInput())
+      const result = await window.knowex.ai.discoverModels(isLocal ? input() : cloudInput())
       if (revision !== draftRevision.current) return
       setDiscovery(result)
       setModels(result.models)
-      if (result.recommendedModelId) {
+      if (result.recommendedModelId && !model.trim() && !isLocal) {
         setModel(result.recommendedModelId)
         setCapabilities(capabilitiesForModel(capabilities, result.models.find((item) => item.id === result.recommendedModelId)))
         // Listing models does not test them. A newly recommended model cannot
@@ -360,7 +361,9 @@ export function AIConnectionEditor({ mode, connection, draft, presets, busy, tes
         <>
           <label className="field"><span>{text.executablePath}</span><input value={executablePath} maxLength={1024} onChange={(event) => { setExecutablePath(event.target.value); clearNetworkDerivedState() }} /></label>
           <p className="settings-help">{text.cliPathHelp}</p>
-          <label className="field"><span>{text.optionalModel}</span><input value={model} placeholder={preset.modelPlaceholder} maxLength={160} onChange={(event) => changeModel(event.target.value)} /></label>
+          <AIModelPicker value={model} models={models} onChange={value => { changeModel(value); setReasoningEffort('default') }} />
+          <button type="button" className="button" disabled={busy || discovering || verifyingImage || !canDiscoverModels} onClick={() => void discoverModels()}>{discovering ? (language === 'en-US' ? 'Detecting...' : '检测中...') : text.discoverModels}</button>
+          {discovery && <DiscoveryMessage result={discovery} language={language} />}
           <p className="settings-help">{provider === 'codex' ? (language === 'en-US' ? 'Supports text and screenshot input. Test image capability with the selected model; an empty model uses your CLI default.' : '支持文字和截图输入。请单独测试所选模型的图片能力；模型留空时沿用 CLI 默认配置。') : text.cliNoImage}</p>
         </>
       ) : (
@@ -432,7 +435,7 @@ export function AIConnectionEditor({ mode, connection, draft, presets, busy, tes
           {connection?.configured && <button type="button" className="button danger-subtle ai-inline-action" disabled={busy} onClick={clearSavedKey}>{text.clearKey}</button>}
         </>
       )}
-      <AIReasoningSelect transport={transport} model={model} value={reasoningEffort} disabled={busy || discovering || verifyingImage} onChange={value => { setReasoningEffort(value); clearNetworkDerivedState() }} />
+      <AIReasoningSelect transport={transport} model={model} available={models.find(item => item.id === model)?.reasoningEfforts} value={reasoningEffort} disabled={busy || discovering || verifyingImage} onChange={value => { setReasoningEffort(value); invalidatePendingRequests() }} />
       {isCustom ? (
         <>
           <div className="ai-capabilities">

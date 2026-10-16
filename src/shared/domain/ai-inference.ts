@@ -2,7 +2,7 @@
  * explicitly inherits provider/CLI behavior; omission inherits the connection. */
 import type { AITransport } from './settings'
 
-export const AI_REASONING_EFFORTS = ['default', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const
+export const AI_REASONING_EFFORTS = ['default', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] as const
 export type AIReasoningEffort = typeof AI_REASONING_EFFORTS[number]
 export interface AIInferenceOptions {
   connectionId?: string

@@ -2,7 +2,7 @@
  * A loopback server records protocol fields; no external model is contacted. */
 import { createServer } from 'node:http'
 import { join } from 'node:path'
-import { test, expect, choosePath, finishOnboarding } from './fixtures.mjs'
+import { chooseModel, test, expect, choosePath, finishOnboarding } from './fixtures.mjs'
 import { writeSamplePdf } from './sample-document.mjs'
 import { textContrasts } from './visual-checks.mjs'
 
@@ -38,13 +38,13 @@ test('note AI controls send selected models and effort without rewriting connect
     await page.locator('.workspace-tabs').getByRole('button', { name: '笔记', exact: true }).click()
     await page.locator('.saved-region-card').click()
     const controls = page.locator('.region-editor > .ai-model-controls')
-    await controls.getByLabel('模型', { exact: true }).fill('task-model')
+    await chooseModel(controls, 'task-model')
     await controls.getByRole('combobox', { name: '推理强度', exact: true }).selectOption('high')
     await page.getByRole('button', { name: /AI.*标签/ }).click()
     await expect.poll(() => requests.length).toBe(1)
     expect(requests[0]).toMatchObject({ model: 'task-model', reasoning_effort: 'high' })
     await page.locator('.workspace-tabs').getByRole('button', { name: '问答', exact: true }).click()
-    await controls.getByLabel('模型', { exact: true }).fill('translation-model')
+    await chooseModel(controls, 'translation-model')
     await controls.getByRole('combobox', { name: '推理强度', exact: true }).selectOption('medium')
     await page.locator('.chat-input textarea').fill('翻译当前原文。')
     await page.locator('.chat-input textarea').press('Control+Enter')
@@ -93,7 +93,7 @@ test('connection effort and independent Memory model settings survive save and r
   const panel = page.locator('.memory-settings-panel')
   await panel.getByLabel('启用本地 Markdown 记忆', { exact: true }).check()
   await panel.locator('.settings-control select').selectOption('inference-settings')
-  await panel.locator('.ai-model-controls').getByLabel('模型', { exact: true }).fill('memory-only-model')
+  await chooseModel(panel.locator('.ai-model-controls'), 'memory-only-model')
   await panel.getByRole('combobox', { name: '推理强度', exact: true }).selectOption('medium')
   await panel.getByRole('button', { name: '保存记忆设置', exact: true }).click()
   await expect(panel.getByRole('status')).toHaveText('已保存到本机')

@@ -35,9 +35,11 @@ describe('AgentBackedAIConnector', () => {
   })
 
   it('preserves final AIResponse compatibility and sends prompt only inside AgentRequest', async () => {
+    const images = [{ mimeType: 'image/png' as const, dataUrl: 'synthetic PNG evidence' }]
     const backend: LocalAgentBackend = {
       execute: vi.fn(async (request) => {
         expect(request.prompt).toContain('private evidence && not argv')
+        expect(request.images).toEqual(images)
         const controller = createAgentSession()
         controller.emit({ type: 'text', content: 'streamed' })
         controller.complete({ status: 'completed', output: 'final', usage: { inputTokens: 1, outputTokens: 2 } })
@@ -50,10 +52,15 @@ describe('AgentBackedAIConnector', () => {
       systemPrompt: 'system',
       evidenceText: 'private evidence && not argv',
       messages: [{ role: 'user', content: 'question' }],
-      images: []
+      images
     }, { connection })
 
     expect(response).toEqual({ text: 'final', usage: { inputTokens: 1, outputTokens: 2 } })
+  })
+
+  it('preserves the update advice when a Codex version cannot accept images', async () => {
+    const runtime = runtimeWithResult({ status: 'failed', output: '', error: 'This Codex CLI does not support image input; update it.' })
+    await expect(new AgentBackedAIConnector('codex-cli', 'codex', runtime).ask({ systemPrompt: '', evidenceText: '', messages: [], images: [] }, { connection })).rejects.toMatchObject({ code: 'LOCAL_TOOL_VERSION_UNSUPPORTED', message: expect.stringContaining('update it') })
   })
 
   it('aggregates streamed text when a backend omits final output and maps errors', async () => {

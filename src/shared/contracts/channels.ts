@@ -100,6 +100,8 @@ export const IPC_CHANNELS = {
   exaSaveSettings: 'exa:save-settings',
   exaTestConnection: 'exa:test-connection',
   exaSearch: 'exa:search',
+  researchSearch: 'research:search',
+  researchCancel: 'research:cancel',
   exaGetContent: 'exa:get-content',
   exaOpenSource: 'exa:open-source',
   preferencesGet: 'preferences:get',

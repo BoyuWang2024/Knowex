@@ -10,7 +10,7 @@ import { CodexExecBackend } from './codex-exec-backend'
 const request = { provider: 'codex' as const, executablePath: 'C:\\Tools\\codex.exe', prompt: 'synthetic' }
 
 describe('CodexExecBackend', () => {
-  it.each(['completed', 'failed', 'cancelled'] as const)('passes actual PNG bytes to Codex and cleans them after %s', async status => {
+  it.each(['completed', 'failed', 'cancelled', 'timeout'] as const)('passes actual PNG bytes to Codex and cleans them after %s', async status => {
     const dataUrl = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
     let imagePath = ''
     const run = vi.fn(async (input: SecureProcessRunInput) => {
@@ -22,6 +22,7 @@ describe('CodexExecBackend', () => {
       expect(input.args.slice(-2)).toEqual(['--', '-'])
       expect(input.stdin).toBe('synthetic')
       if (status === 'cancelled') throw new AIError('REQUEST_CANCELLED', 'cancelled')
+      if (status === 'timeout') throw new AIError('LOCAL_TOOL_TIMEOUT', 'timeout')
       return { stdout: 'image answer', stderr: status === 'failed' ? 'model unavailable' : '', exitCode: status === 'failed' ? 1 : 0, signal: null, durationMs: 1 }
     })
     const session = await new CodexExecBackend({ run }).execute({ ...request, images: [{ mimeType: 'image/png', dataUrl }] }, {})

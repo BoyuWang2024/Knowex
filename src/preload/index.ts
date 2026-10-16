@@ -135,6 +135,10 @@ const api: KnowexApi = {
       }
     }
   },
+  research: {
+    search: input => ipcRenderer.invoke(IPC_CHANNELS.researchSearch, input),
+    cancel: requestId => ipcRenderer.invoke(IPC_CHANNELS.researchCancel, { requestId })
+  },
   exa: {
     getSettings: () => ipcRenderer.invoke(IPC_CHANNELS.exaGetSettings),
     saveSettings: (input) => ipcRenderer.invoke(IPC_CHANNELS.exaSaveSettings, input),

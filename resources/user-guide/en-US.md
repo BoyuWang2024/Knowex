@@ -66,9 +66,9 @@ Select a note and open Ask. **Ctrl+Enter** sends the question. Decide whether to
 
 Use Cancel while generating. Saved questions and evidence remain; unfinished turns retain their status. Copy Markdown, excerpt an answer into the note or ask a follow-up. Verify claims and numbers against the original source.
 
-## OCR with an existing API
+## OCR with an existing API or Codex
 
-Open **Recognize image text (OCR)** in a screenshot note or video context. Select a saved image-capable API and start recognition. Only the selected image is submitted; this does not scan the whole document or change the current chat connection.
+Open **Recognize image text (OCR)** in a screenshot note or video context. Select a saved image-capable API or Codex connection and start recognition. Only the selected image is submitted; this does not scan the whole document or change the current chat connection.
 
 Review and edit the result before appending it to a note or using it as video question context. Appending preserves existing notes. You can cancel recognition. If no connection is available, configure and verify image support in AI settings. Codex is available for OCR; text-only Claude Code connections are excluded.
 

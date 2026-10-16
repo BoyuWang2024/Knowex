@@ -28,6 +28,7 @@ test('existing Codex connection reads a captured PDF image and saves its answer 
   // Exact pre-fix format: text-only hard-coded capabilities and no upgrade flag.
   original.ai.connections.push({ ...connection, capabilities: { text: true, vision: false, streaming: false }, createdAt: '2026-01-01', updatedAt: '2026-01-01' })
   original.ai.activeConnectionId = connection.id
+  original.app = { ...original.app, zoteroAutoSync: false }
   await writeFile(path, JSON.stringify(original))
   await page.reload()
   const upgraded = await page.evaluate(() => window.knowex.ai.getSettings())
@@ -41,13 +42,17 @@ test('existing Codex connection reads a captured PDF image and saves its answer 
   await expect(imageTest).toBeEnabled()
   await imageTest.focus()
   await page.keyboard.press('Enter')
-  await expect(dialog.locator('.ai-verification-panel')).toContainText(/图片:\s*已验证/, { timeout: 100_000 })
+  await expect(dialog.getByRole('button', { name: '图片测试中...', exact: true })).toBeVisible()
+  await expect(imageTest).toBeEnabled({ timeout: 100_000 })
+  await expect(dialog.locator('.ai-verification-panel')).toContainText(/图片:\s*已验证/)
   await page.screenshot({ path: testInfo.outputPath('codex-image-verified.png') })
   await dialog.getByRole('button', { name: '保存连接', exact: true }).click()
   await page.keyboard.press('Escape')
 
   await choosePath(app, workspace)
   await page.getByRole('button', { name: '选择工作区', exact: true }).first().click()
+  // Wait for the first picker/IPC to finish before supplying the next path.
+  await expect(page.getByRole('button', { name: '打开文件', exact: true }).first()).toBeVisible()
   const pdf = join(root, 'snapshot-evidence.pdf')
   await writeSamplePdf(pdf)
   await choosePath(app, pdf)
@@ -70,18 +75,21 @@ test('existing Codex connection reads a captured PDF image and saves its answer 
   await expect(page.locator('.chat-message.pending')).toHaveCount(0)
   const record = await page.evaluate(async () => {
     const [doc] = await window.knowex.document.list()
-    return (await window.knowex.region.list(doc.id))[0]
+    return { ...(await window.knowex.region.list(doc.id))[0], testDocumentId: doc.id }
   })
   expect(record.note.conversation.at(-1)).toMatchObject({ status: 'complete', trace: { imageCount: 1 } })
   expect(record.asset.selectedText ?? '').toBe('') // answer must come from pixels
   await page.locator('article.chat-message.assistant').last().getByRole('button', { name: '摘录到笔记', exact: true }).click()
-  await expect.poll(() => readFile(join(workspace, 'notes', record.asset.documentId + '.md'), 'utf8')).toContain('Knowex test document')
+  await expect.poll(() => readFile(join(workspace, 'notes', record.testDocumentId + '.md'), 'utf8')).toContain('Knowex test document')
   await page.screenshot({ path: testInfo.outputPath('codex-snapshot-answer.png') })
-  await page.locator('.workspace-tabs').getByRole('button', { name: '笔记', exact: true }).click()
-  await page.locator('.image-ocr-panel summary').click()
-  await expect(page.getByLabel('识别服务', { exact: true })).toHaveValue(connection.id)
+  const notesTab = page.locator('.workspace-tabs').getByRole('button', { name: '笔记', exact: true })
+  await notesTab.focus(); await page.keyboard.press('Enter')
+  await page.locator('.image-ocr-panel summary').focus(); await page.keyboard.press('Enter')
+  await expect(page.getByRole('combobox', { name: '识别服务', exact: true })).toHaveValue(connection.id)
   await page.getByRole('button', { name: '识别文字', exact: true }).click()
-  await expect(page.getByLabel('识别结果', { exact: true })).toHaveValue(/Knowex test document/, { timeout: 100_000 })
+  await expect(page.getByRole('textbox', { name: '识别结果', exact: true })).toHaveValue(/Knowex test document/, { timeout: 100_000 })
+  await page.getByRole('button', { name: '追加到笔记', exact: true }).click()
+  await expect(page.getByRole('textbox', { name: '批注', exact: true })).toHaveValue(/Knowex test document[\s\S]+Knowex test document/)
   await page.locator('.workspace-tabs').getByRole('button', { name: '问答', exact: true }).click()
   await page.reload()
   await expect(page.locator('article.chat-message.assistant .reading-answer')).toContainText('Knowex test document')

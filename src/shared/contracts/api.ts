@@ -51,8 +51,13 @@ import type { LocalFolder, LocalFolderListing } from '../domain/document'
 import type { LocalFolderLocationInput } from './schemas/library-folders'
 import type { SkillDetail, SkillImportPreview, SkillSummary, SkillRunResult, LiteratureSearchResult } from '../domain/skills'
 import type { SkillImportInput, SkillRunInput } from './schemas/skills'
+import type { ResearchSearchInput } from './schemas/research'
 
 export interface KnowexApi {
+  research: {
+    search(input: ResearchSearchInput): Promise<LiteratureSearchResult & { originalQuery: string }>
+    cancel(requestId: string): Promise<{ cancelled: boolean }>
+  }
   skills: {
     list(): Promise<SkillSummary[]>
     detail(id: string): Promise<SkillDetail>

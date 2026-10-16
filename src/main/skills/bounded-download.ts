@@ -1,7 +1,9 @@
 /** Shared byte/deadline limits for explicit Skills downloads and metadata search.
  * Hosts and URLs are chosen by the domain adapter; redirects stay forbidden. */
-export async function fetchBounded(url: string, limit: number, fetcher: typeof fetch = fetch): Promise<Buffer> {
-  const response = await fetcher(url, { redirect: 'error', signal: AbortSignal.timeout(30000), headers: { 'User-Agent': 'Knowex/0.7 Research-Skills', Accept: 'application/json' } })
+export async function fetchBounded(url: string, limit: number, fetcher: typeof fetch = fetch, signal?: AbortSignal): Promise<Buffer> {
+  const deadline = AbortSignal.timeout(30000)
+  signal?.throwIfAborted()
+  const response = await fetcher(url, { redirect: 'error', signal: signal ? AbortSignal.any([signal, deadline]) : deadline, headers: { 'User-Agent': 'Knowex/0.7 Research-Skills', Accept: 'application/json' } })
   if (!response.ok) {
     await response.body?.cancel()
     // Shared public IPs frequently exhaust the unauthenticated GitHub quota.

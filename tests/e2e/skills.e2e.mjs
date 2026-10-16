@@ -3,7 +3,7 @@
 import { createServer } from 'node:http'
 import { mkdir, writeFile, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { test, expect, choosePath, finishOnboarding } from './fixtures.mjs'
+import { chooseModel, test, expect, choosePath, finishOnboarding } from './fixtures.mjs'
 import { textContrasts } from './visual-checks.mjs'
 import { skillZip } from './skill-zip-fixture.mjs'
 export async function openSkills(app, en = false) {
@@ -64,7 +64,7 @@ test('Skills task parameters, cancellation and reviewed notes persist in the wor
     await openSkills(app)
     const dialog = page.locator('.skills-dialog')
     await expect(dialog.getByRole('combobox', { name: '科研流程', exact: true })).toHaveValue('builtin:paper-translation')
-    await dialog.getByLabel('模型', { exact: true }).fill('skill-selected')
+    await chooseModel(dialog, 'skill-selected')
     await dialog.getByRole('combobox', { name: '推理强度', exact: true }).selectOption('medium')
     await dialog.getByRole('textbox', { name: '任务要求', exact: true }).fill('翻译成中文。')
     await dialog.getByRole('textbox', { name: '原文材料', exact: true }).fill('Sample size was 42 and dose was 5 mg. The association may be confounded.')

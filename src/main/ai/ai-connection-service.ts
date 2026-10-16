@@ -10,6 +10,7 @@ import { ProviderRegistry } from './provider-registry'
 import type { AIRequest } from './ai-types'
 import { validateExecutablePath } from './local-tool-detection-service'
 import { ModelDiscoveryService } from './model-discovery-service'
+import { LocalModelDiscovery } from './local-model-discovery'
 import { buildCredentialDestinationFingerprint, destinationsMatch } from './credential-destination'
 import { assertEndpointPolicy, endpointOrigin, isLocalCompatibleServiceUrl } from './endpoint-policy'
 import { assertAIRequestBudget, TEST_AI_REQUEST_BUDGET } from './request-budget'
@@ -26,7 +27,8 @@ export class AIConnectionService {
     private readonly config: ConfigStore,
     private readonly credentials: CredentialStore,
     private readonly registry?: ProviderRegistry,
-    private readonly modelDiscovery = new ModelDiscoveryService()
+    private readonly modelDiscovery = new ModelDiscoveryService(),
+    private readonly localModels = new LocalModelDiscovery()
   ) {}
 
   async getSettings(): Promise<AISettingsPublic> {
@@ -247,6 +249,11 @@ export class AIConnectionService {
   }
 
   async discoverModels(input: DiscoverAIModelsInput): Promise<ModelDiscoveryResult> {
+    if ('executablePath' in input) {
+      const connection = await this.localConnectionFromInput(input, await this.findExisting(input.id))
+      if (connection.provider !== 'codex') return { success: false, models: [], source: 'manual', message: '此 CLI 未提供模型目录，可选择已保存型号或填写自定义型号。 / This CLI does not expose a model catalog; use saved or custom models.' }
+      return this.localModels.discover(connection.executablePath!)
+    }
     if (!this.registry) throw new AIError('UNSUPPORTED_TRANSPORT', 'AI connector registry is unavailable.')
     this.assertCloudConnection(input.provider, input.transport)
     const existing = await this.findExisting(input.id)

@@ -14,6 +14,7 @@ import { registerVideoHandlers } from './register-video-handlers'
 import { registerWorkspaceHandlers } from './register-workspace-handlers'
 import { registerZoteroHandlers } from './register-zotero-handlers'
 import { registerSkillsHandlers } from './register-skills-handlers'
+import { registerResearchHandlers } from './register-research-handlers'
 
 interface HandlerOptions {
   config: ConfigStore
@@ -26,6 +27,7 @@ export function registerIpcHandlers({ config, onLanguageChanged, onAppSettingsCh
   registerWorkspaceHandlers(services)
   registerDocumentHandlers(services)
   registerExaHandlers(services)
+  registerResearchHandlers(services)
   registerHelpHandlers()
   registerMemoryHandlers(services)
   registerMenuHandlers()

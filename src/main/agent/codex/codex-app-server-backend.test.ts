@@ -1,3 +1,4 @@
+/** App-server lifecycle and fallback tests keep each request on one backend. */
 import { PassThrough } from 'node:stream'
 import { describe, expect, it, vi } from 'vitest'
 import { CodexAppServerBackend } from './codex-app-server-backend'
@@ -5,6 +6,15 @@ import type { LocalProcessRuntime, LocalProcessExit, OwnedProcess, ProcessDiagno
 import type { SecureProcessRunnerLike } from '../../ai/secure-process-runner'
 
 describe('CodexAppServerBackend', () => {
+  it('uses the image-aware exec route even when experimental app-server is enabled', async () => {
+    const fallback = { execute: vi.fn(async () => ({ events: [], result: Promise.resolve({ status: 'completed', output: 'image' }) })) }
+    const spawn = vi.fn(), run = vi.fn()
+    const request = { provider: 'codex', executablePath: 'C:\\Tools\\codex.exe', prompt: 'image', images: [{ mimeType: 'image/png' as const, dataUrl: 'synthetic' }] }
+    await new CodexAppServerBackend({ spawn }, { run }, fallback as never, () => true).execute(request, {})
+    expect(fallback.execute).toHaveBeenCalledWith(request, {})
+    expect(spawn).not.toHaveBeenCalled()
+    expect(run).not.toHaveBeenCalled()
+  })
   it('falls back to codex exec when experimental mode is disabled or startup probing fails', async () => {
     const runner = makeRunner({
       'exec --help': { stdout: 'Usage: codex exec [OPTIONS]\n--skip-git-repo-check', stderr: '', exitCode: 0, signal: null, durationMs: 1 },

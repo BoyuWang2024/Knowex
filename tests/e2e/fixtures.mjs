@@ -44,6 +44,12 @@ export const test = base.extend({
 })
 export { expect }
 
+/** Exercise the visible manual fallback rather than bypassing a model selector. */
+export async function chooseModel(scope, model) {
+  await scope.getByRole('combobox', { name: '模型', exact: true }).selectOption('__custom__')
+  await scope.getByLabel('自定义模型 ID', { exact: true }).fill(model)
+}
+
 export async function choosePath(app, filePath) {
   await app.evaluate(({ dialog }, path) => {
     dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] })

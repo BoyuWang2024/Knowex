@@ -1,6 +1,6 @@
 /** Real local Codex acceptance of all seven workflows. Inputs are synthetic or
  * public Crossref metadata; no user documents or cloud API credentials are used. */
-import { test, expect, choosePath, finishOnboarding } from './fixtures.mjs'
+import { chooseModel, test, expect, choosePath, finishOnboarding } from './fixtures.mjs'
 async function openSkills(app) {
   await app.evaluate(({ Menu }) => Menu.getApplicationMenu().items.find(item => item.id === 'tools').submenu.items.find(item => item.label === '科研 Skills…').click())
 }
@@ -29,7 +29,7 @@ test('installed Codex runs all bundled research workflows and preserves scientif
   ]
   for (const [name, question, material, patterns] of cases) {
     await dialog.getByRole('combobox', { name: '科研流程', exact: true }).selectOption(`builtin:${name}`)
-    await dialog.getByLabel('模型', { exact: true }).fill('gpt-6.1-sol')
+    await chooseModel(dialog, 'gpt-6.1-sol')
     await dialog.getByRole('combobox', { name: '推理强度', exact: true }).selectOption('low')
     await dialog.getByRole('textbox', { name: '任务要求', exact: true }).fill(question + ' 回答不超过350字，不调用工具，不委托其他代理。')
     await dialog.getByRole('textbox', { name: '原文材料', exact: true }).fill(material)

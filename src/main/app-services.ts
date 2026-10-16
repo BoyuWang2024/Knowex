@@ -25,6 +25,7 @@ import { LocalFoldersService } from './document/local-folders-service'
 import { PresentationConverter } from './document/presentation-converter'
 import { ExaClient } from './exa/exa-client'
 import { ExaService } from './exa/exa-service'
+import { ResearchService } from './research/research-service'
 import { ExaSettingsStore } from './exa/exa-settings-store'
 import { AtomicMarkdownEditor } from './memory/atomic-markdown-editor'
 import { MemoryActivityService } from './memory/memory-activity-service'
@@ -63,6 +64,7 @@ import { SkillRunService } from './skills/skill-run-service'
 import { LiteratureSearch } from './skills/literature-search'
 
 export interface AppServices {
+  research: ResearchService
   skills: SkillLibrary
   skillRuns: SkillRunService
   literatureSearch: LiteratureSearch
@@ -206,10 +208,12 @@ export function createAppServices(config: ConfigStore): AppServices {
   const skillsRoot = app.isPackaged ? join(process.resourcesPath, 'resources', 'skills') : join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'resources', 'skills')
   const skills = new SkillLibrary(skillsRoot, join(app.getPath('userData'), 'skills'))
   const literatureSearch = new LiteratureSearch()
+  const research = new ResearchService(ai, literatureSearch)
   const skillRuns = new SkillRunService(skills, ai, repository, literatureSearch)
   const appVersion = (app as { getVersion?: () => string }).getVersion?.() ?? 'unknown'
   const memoryDiagnostics = new MemoryDiagnosticsService(memory, memorySettings, memoryActivity, appVersion)
   return {
+    research,
     skills,
     skillRuns,
     literatureSearch,
@@ -238,6 +242,7 @@ export function createAppServices(config: ConfigStore): AppServices {
     zoteroWeb: new ZoteroWebApi(config, repository),
     maintenance: new WorkspaceMaintenance(config, regions, assets),
     dispose: async () => {
+      research.dispose()
       skillRuns.dispose()
       memoryEvents.dispose()
       await agentSessions.dispose()

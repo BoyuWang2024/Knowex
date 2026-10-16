@@ -13,7 +13,7 @@ import { AnnotationChat, type TransientChatImage } from '../chat/AnnotationChat'
 import { RememberDialog } from '../memory/RememberDialog'
 import { MEMORY_TEXT } from '../memory/memory-text'
 import type { AnnotationToolRequest } from '../research/evidence-workflow'
-import { ExaSearchPanel } from '../exa/ExaSearchPanel'
+import { ResearchSearchPanel } from '../research/ResearchSearchPanel'
 import { EvidenceImage } from '../../components/EvidenceImage'
 import { findNotes, frequentTags, parseTags, parseSuggestedTags, TAG_SUGGESTION_PROMPT } from './note-discovery'
 import { AnnotationToolAccordion } from './AnnotationToolAccordion'
@@ -170,7 +170,7 @@ export function RegionPanel({ beforeLeave, draftScope, onConfigureAI, section, o
 
   if (section === 'ai' && !active) return <ConversationHome regions={regions} titleFor={titleFor} onSelect={onSelect} onReturnSource={onReturnSource} />
 
-  if (section === 'exa' && !active) return <div className="region-panel"><ExaSearchPanel onConfigure={onConfigureExa} /></div>
+  if (section === 'exa' && !active) return <div className="region-panel"><ResearchSearchPanel onConfigure={onConfigureExa} onConfigureAI={onConfigureAI} /></div>
 
   return (
     <div className="region-panel">
@@ -243,7 +243,7 @@ export function RegionPanel({ beforeLeave, draftScope, onConfigureAI, section, o
               {activeKind !== 'snapshot' && <div className="field"><span>{t('region.color')}</span><div className="annotation-colors">{(['yellow', 'red', 'green', 'blue', 'purple', 'magenta', 'orange', 'gray'] as AnnotationColor[]).map((color) => <button type="button" key={color} className={`color-${color} ${draft.color === color ? 'active' : ''}`} aria-label={color} onClick={() => updateDraft((value) => ({ ...value, color }))} />)}</div></div>}
             </AnnotationToolAccordion>
             <AnnotationToolAccordion title={t('region.exaResearch')} icon={<BookOpen size={17} />} open={openSection === 'exa'} onToggle={() => setOpenSection((value) => value === 'exa' ? null : 'exa')}>
-              <ExaSearchPanel key={active.note.id} context={exaContext} compact onConfigure={onConfigureExa} />
+              <ResearchSearchPanel key={active.note.id} context={exaContext} compact onConfigure={onConfigureExa} onConfigureAI={onConfigureAI} />
             </AnnotationToolAccordion>
             <AnnotationToolAccordion title={t('region.aiResearch')} icon={<Bot size={17} />} open={openSection === 'ai'} onToggle={() => setOpenSection((value) => value === 'ai' ? null : 'ai')}>
               <AnnotationChat inference={inference.snapshot()} draftScope={draftScope} aiLabel={inference.connection?.name ?? aiLabel} key={active.note.id} onExcerpt={(message) => updateDraft(value => ({ ...value, annotation: value.annotation + `\n\n[AI ${message.id}]\n${message.content}` }))} region={active} annotationContext={draft.annotation} conversation={draft.conversation} transientImages={transientImages} questionRequest={toolRequest?.regionId === active.note.id && toolRequest.tool === 'ai' ? { id: toolRequest.requestId, question: toolRequest.initialQuestion ?? '' } : undefined} aiTransport={inference.connection?.transport ?? aiTransport} onRemoveTransientImage={onRemoveTransientImage} onConversationChange={(conversation) => { const editing = editRef.current; const current = editing?.region.note.id === active.note.id; const next = { ...(current ? editing.draft : draft), conversation }; if (current) updateDraft(() => next); void onSave(active, next, { closeEditor: false, silent: true }).catch(onMemoryError) }} onAsk={onAsk} onCancelAsk={onCancelAsk} onError={onMemoryError} />

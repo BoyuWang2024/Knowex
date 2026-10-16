@@ -132,7 +132,7 @@ export const testAIConnectionInputSchema = saveAIConnectionInputSchema
 
 export type TestAIConnectionInput = z.infer<typeof testAIConnectionInputSchema>
 
-export const discoverAIModelsInputSchema = saveCloudAIConnectionInputSchema
+export const discoverAIModelsInputSchema = saveAIConnectionInputSchema
 
 export type DiscoverAIModelsInput = z.infer<typeof discoverAIModelsInputSchema>
 

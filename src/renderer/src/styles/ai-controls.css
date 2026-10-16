@@ -5,4 +5,10 @@
 .ai-model-controls .field { min-width: 0; }
 .ai-model-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-2); }
 .ai-model-fields input, .ai-model-fields select { width: 100%; min-width: 0; }
+.ai-model-picker { min-width: 0; }
+.ai-model-controls > .button { margin-top: var(--space-2); }
+.ai-model-controls > small { display: block; margin-top: var(--space-2); overflow-wrap: anywhere; color: var(--muted); }
+.ai-research-panel { display: grid; gap: var(--space-3); min-width: 0; }
+.research-search-panel > .field { margin-bottom: var(--space-3); }
+.ai-research-panel .exa-inline-results { overflow-wrap: anywhere; }
 @container (max-width: 260px) { .ai-model-fields { grid-template-columns: minmax(0, 1fr); } }

@@ -2,7 +2,7 @@
  * Only a generated PDF and synthetic text are submitted; no development is delegated. */
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { test, expect, choosePath, finishOnboarding } from './fixtures.mjs'
+import { chooseModel, test, expect, choosePath, finishOnboarding } from './fixtures.mjs'
 import { writeSamplePdf } from './sample-document.mjs'
 
 test('Codex answers document evidence, persists the turn, and cancels a follow-up', async ({ knowex }, testInfo) => {
@@ -34,7 +34,7 @@ test('Codex answers document evidence, persists the turn, and cancels a follow-u
   await page.locator('.saved-region-card').click()
   await page.locator('.workspace-tabs').getByRole('button', { name: '问答', exact: true }).click()
   const controls = page.locator('.region-editor > .ai-model-controls')
-  await controls.getByLabel('模型', { exact: true }).fill('gpt-6.1-sol')
+  await chooseModel(controls, 'gpt-6.1-sol')
   await controls.getByRole('combobox', { name: '推理强度', exact: true }).selectOption('low')
   const composer = page.locator('.chat-input textarea')
   await composer.fill('Read only the provided selected text. Return the sample label and the sum in one short Chinese sentence. Do not use tools, access files or delegate work.')

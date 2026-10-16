@@ -17,7 +17,7 @@ Text annotation requests may send the selected text, annotation note, page numbe
 
 Screenshot annotation requests additionally send the current screenshot and PNG images the user explicitly attached.
 
-Video Ask requests may send the active Bilibili, YouTube, or local-video identifier, its source information, title, timestamp, transcript window, user-provided OCR text, current question, Video chat history, and an explicitly captured PNG frame when image evidence is included. Video Ask uses the same active AI connection, credential store, cancellation path, request budget, image capability check, and optional Memory context boundary as annotation chat. Local CLI connections currently accept text only; captured images require an image-capable connection.
+Video Ask requests may send the active Bilibili, YouTube, or local-video identifier, its source information, title, timestamp, transcript window, user-provided OCR text, current question, Video chat history, and an explicitly captured PNG frame when image evidence is included. Video Ask uses the same active AI connection, credential store, cancellation path, request budget, image capability check, and optional Memory context boundary as annotation chat. Captured frames can use Codex CLI or an image-capable API.
 
 If Memory and AI injection are both enabled, AI requests may also include a bounded, recalled Memory context section with fact labels. Memory context is treated as untrusted user-controllable context and is separated from annotation evidence in the provider prompt.
 

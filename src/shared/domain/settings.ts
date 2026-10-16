@@ -128,6 +128,8 @@ export interface AIModelPublic {
   provider: AIProvider
   transport: AITransport
   recommended: boolean
+  /** Authoritative choices when returned by the installed CLI catalog. */
+  reasoningEfforts?: import('./ai-inference').AIReasoningEffort[]
   declaredCapabilities?: {
     text: boolean
     image?: boolean
@@ -143,7 +145,7 @@ export interface ModelDiscoveryResult {
   success: boolean
   models: AIModelPublic[]
   recommendedModelId?: string
-  source: 'provider-api' | 'compatible-api' | 'preset-fallback' | 'manual'
+  source: 'provider-api' | 'compatible-api' | 'preset-fallback' | 'manual' | 'local-cli'
   message: string
   verification?: CapabilityVerificationPublic
 }
