@@ -10,9 +10,9 @@ Knowex 不替代 Zotero，不自动上传整篇文档，也不构建云端知识
 
 ## 下载与安装
 
-Windows 用户请从 [Knowex 0.7.0 GitHub Release](https://github.com/BoyuWang2024/Knowex/releases/tag/v0.7.0) 下载 `Knowex Setup 0.7.0.exe`，运行安装向导并选择安装目录。安装版适用于 Windows 10 及以上的 x64 系统，已包含运行环境，无需安装 Node.js 或 npm。仓库目前为私有，下载时须登录有仓库访问权限的 GitHub 账号。
+Windows 安装版适用于 Windows 10 及以上的 x64 系统，已包含运行环境，无需安装 Node.js 或 npm。0.7.1 新增启动动画，安装包为 `Knowex Setup 0.7.1.exe`，运行安装向导即可选择安装目录。GitHub Release 上传尚待账号授权；发布后可在 [Releases 页面](https://github.com/BoyuWang2024/Knowex/releases) 下载。仓库目前为私有，下载时须登录有仓库访问权限的 GitHub 账号。
 
-Release 同时提供 `SHA256SUMS.txt` 校验清单。此版本尚未配置代码签名；安装前请核对下载来源和校验值。升级时可直接运行新安装包，原有设置、用户 Skills 和独立工作区继续保留。首次使用参阅[新手指南](docs/GETTING_STARTED.md)，各功能的已验证范围见[验证状态](docs/VALIDATION.md)。
+安装包附带 `SHA256SUMS.txt` 校验清单。此版本尚未配置代码签名；安装前请核对下载来源和校验值。升级时可直接运行新安装包，原有设置、用户 Skills 和独立工作区继续保留。首次使用参阅[新手指南](docs/GETTING_STARTED.md)，各功能的已验证范围见[验证状态](docs/VALIDATION.md)。
 
 ## 核心亮点
 
@@ -232,6 +232,8 @@ OCR 使用现有 AI 连接配置、密钥、图像大小限制和停止/超时�
 - 可查看工作区、Markdown、临时目录和当前笔记的本地路径。
 
 ## 首次配置与启动
+
+打开软件时，Knowex 的 K 标识渐显并轻微放大，细线动画提示正在读取工作空间。初始化完成后在180毫秒内淡入主界面，不设置额外等待时间；首次引导随后显示，切换文献或打开设置不会重播。动画跟随已保存的主题色和深浅外观，系统启用“减少动态效果”时使用静态加载提示。初始化失败也会退出加载层，显示原有错误和恢复入口。
 
 ### 源码开发版必需环境
 
@@ -569,7 +571,7 @@ Knowex/
 │  ├─ renderer/src/
 │  │  ├─ app/            # 界面组合和应用级 hooks
 │  │  ├─ components/     # 可复用布局、动作菜单和右键菜单
-│  │  ├─ features/       # 阅读器、批注、证据工作流、截图、聊天、Exa、Memory、Video、Skills、文献库和设置
+│  │  ├─ features/       # 启动动画、阅读器、批注、证据工作流、截图、聊天、Exa、Memory、Video、Skills、文献库和设置
 │  │  ├─ i18n/           # 中英文类型化词典和语言状态
 │  │  └─ styles/         # 基础、外壳、阅读器、批注和对话框样式
 │  ├─ renderer/public/fonts/ # 离线字体、许可证、来源与 SHA-256 清单；构建时复制，打包时保留可安装文件
@@ -591,6 +593,7 @@ Knowex/
 
 - `src/main/app-services.ts` 负责创建长期服务；IPC 注册器只做信任检查、输入校验和委派。
 - `src/renderer/src/app/App.tsx` 负责界面组合；文档流程、Zotero 状态和通知由应用级 hooks 管理。
+- `src/renderer/src/features/startup/` 只负责启动状态展示和单次过渡，初始化结果由 `App` 提供，外观复用统一 Token；不写入配置或新增 IPC。
 - `src/shared/domain/appearance.ts` 统一外观类型、默认值和对比度规则；`features/settings/AppearanceSettingsPanel.tsx` 只编辑草稿，`appearance-tokens.ts` 将已校验设置映射为视觉 Token，`styles/appearance.css` 加载离线字体并限制正文样式作用域。
 - `src/renderer/src/features/reader/` 负责 PDF 渲染、视口、导航、搜索和阅读工具。
 - `src/renderer/src/features/research/` 只定义证据快捷操作与工作流意图；Exa、AI 和持久化仍由各自模块处理。
@@ -631,7 +634,7 @@ Knowex/
 
 ## 项目状态
 
-Knowex 当前源码版本为 **0.7.0**，处于内部测试阶段。2026-10-16产品回归包括816项单元、81项完整桌面及后续6项窄窗复验；本地Codex、Zotero读取、PPT转换和视频样例另行实测。云端AI/OCR按用户要求未实际调用，其他未验证集成与安装包分发限制见[验证状态](docs/VALIDATION.md)。
+Knowex 当前源码版本为 **0.7.1**，处于内部测试阶段。启动动画改动通过当前815项单元测试、类型检查、构建及11项启动/设置/文献恢复桌面回归；0.7.0的完整功能验收仍保留在验证文档中。云端AI/OCR按用户要求未实际调用，其他未验证集成与安装包分发限制见[验证状态](docs/VALIDATION.md)。
 
 仓库仅保留必要的验证结论。历史测试日志、截图、临时数据库和重复审计/实施过程文档已清理；旧文档可从Git历史恢复。
 

@@ -1,6 +1,7 @@
 /** Root renderer composition; feature behavior stays in dedicated hooks and feature modules.
  * Workspace-scoped sibling dialogs need distinct keys to avoid orphaned overlays.
- * Evidence selection persists in notes, but page outlines are shown only there. */
+ * Evidence selection persists in notes, but page outlines are shown only there.
+ * Startup gates interaction until initialization settles; onboarding follows it. */
 import { AI_SETTINGS_CHANGED } from '../features/ai/useAIInference'
 import { BookOpen, Bot, Brain, CheckCircle2, FileText, FolderOpen, Scan, Settings, TriangleAlert, Video as VideoIcon, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
@@ -36,6 +37,8 @@ import { useMemory } from './hooks/useMemory'
 import { useNotice } from './hooks/useNotice'
 import { useVideoSession } from './hooks/useVideoSession'
 import { useZoteroIntegration } from './hooks/useZoteroIntegration'
+import { StartupSplash } from '../features/startup/StartupSplash'
+import { useStartupTransition } from '../features/startup/useStartupTransition'
 
 const DEFAULT_AI: AISettingsPublic = { connections: [] }
 const DEFAULT_PROVIDER_PRESETS: AIProviderPresetPublic[] = []
@@ -71,6 +74,9 @@ export function App(): React.JSX.Element {
   const [providerPresets, setProviderPresets] = useState(DEFAULT_PROVIDER_PRESETS)
   const [zoteroWebSettings, setZoteroWebSettings] = useState(DEFAULT_ZOTERO_WEB)
   const [appSettings, setAppSettings] = useState(DEFAULT_APP_SETTINGS)
+  const [startupReady, setStartupReady] = useState(false)
+  const startupPhase = useStartupTransition(startupReady)
+  const startupVisible = startupPhase !== 'complete'
   const session = useDocumentSession({ flash, showError, onRestore: resume => { restoringSelection.current = Boolean(resume?.activeRegionId); setView(resume?.view ?? 'reader') } })
   const imageScope = `${session.workspace.path ?? ''}:${session.current?.document.id ?? ''}`
   const transientImages = documentImages[imageScope] ?? []
@@ -101,23 +107,33 @@ export function App(): React.JSX.Element {
   }
 
   useEffect(() => {
+    let cancelled = false
+    // Apply appearance independently of slow document restoration so the splash
+    // uses the saved palette while the remaining initialization is still pending.
+    const preferences = window.knowex.preferences.get().then(value => {
+      if (!cancelled) setAppSettings(value)
+      return value
+    })
     void Promise.all([
       window.knowex.workspace.get(),
       window.knowex.document.list(),
       window.knowex.ai.getSettings(),
       window.knowex.ai.getProviderPresets(),
       window.knowex.zotero.getSettings(),
-      window.knowex.preferences.get(),
+      preferences,
       window.knowex.onboarding.get()
     ]).then(async ([workspace, documents, ai, presets, zoteroSettings, preferences, onboarding]) => {
+      if (cancelled) return
       setAISettings(ai)
       setProviderPresets(presets)
       setZoteroWebSettings(zoteroSettings)
       setAppSettings(preferences)
       setOnboardingOpen(!onboarding.completed)
       await session.initialize(workspace, documents)
-      resumeInitialized.current = true
-    }).catch(error => { resumeInitialized.current = true; showError(error) })
+      if (!cancelled) resumeInitialized.current = true
+    }).catch(error => { if (!cancelled) { resumeInitialized.current = true; showError(error) } })
+      .finally(() => { if (!cancelled) setStartupReady(true) })
+    return () => { cancelled = true }
   }, [])
 
   useEffect(() => {
@@ -202,6 +218,7 @@ export function App(): React.JSX.Element {
   useEffect(() => { setDeleteCandidate(undefined) }, [session.workspace.path, session.current?.document.id])
 
   useEffect(() => window.knowex.menu.onCommand((command) => {
+    if (startupVisible) return
     if (command === 'close-document' && contentMode === 'documents' && session.tabs.activeId) void session.closeTab(session.tabs.activeId)
     if ((command === 'next-document' || command === 'previous-document') && contentMode === 'documents' && session.tabs.ids.length) {
       const index = session.tabs.ids.indexOf(session.tabs.activeId ?? '')
@@ -229,7 +246,7 @@ export function App(): React.JSX.Element {
     if (command === 'previous-page' && contentMode === 'documents') session.setPage((value) => Math.max(1, value - 1))
     if (command === 'next-page' && contentMode === 'documents') session.setPage((value) => Math.min(session.totalPages, value + 1))
     if (command === 'toggle-right-sidebar') setRightOpen((value) => !value)
-  }), [contentMode, session.current, session.busy, session.totalPages, session.tabs, zoteroWebSettings.configured, language])
+  }), [contentMode, session.current, session.busy, session.totalPages, session.tabs, zoteroWebSettings.configured, language, startupVisible])
 
   const documentCenter = session.current ? (
     <PdfReader
@@ -275,7 +292,9 @@ export function App(): React.JSX.Element {
   const videoRight = <VideoContextPanel key={session.workspace.path ?? 'none'} recordDrafts={video.recordDrafts} onKnowledgeDraft={video.setKnowledgeDraft} ocrText={video.ocrText} onOcrText={video.setOcrText} onConfigureAI={() => openSettings('ai')} section={researchView === 'ask' ? 'chat' : researchView === 'notes' ? 'records' : 'context'} video={video.current} timestampSeconds={video.timestampSeconds} transcript={video.transcript} capturedFrame={video.capturedFrame} knowledge={video.knowledge} busy={video.busy} aiTransport={activeAIConnection?.transport} onAsk={video.ask} onStartAgentAsk={video.startAgentAsk} onUpdateKnowledge={video.updateKnowledge} onJump={video.jump} />
 
   return (
-    <div className="app-shell" style={appearanceTokens(appSettings.appearance)}>
+    <div className="app-frame" data-starting={startupPhase === 'loading'} style={appearanceTokens(appSettings.appearance)}>
+      <StartupSplash phase={startupPhase} language={language} />
+    <div className="app-shell" inert={startupVisible} aria-hidden={startupVisible || undefined}>
       <header className="topbar">
         <div className="brand"><div className="brand-mark">K</div><strong>Knowex</strong></div>
         <ApplicationMenu onError={showError} />
@@ -330,7 +349,8 @@ export function App(): React.JSX.Element {
       <TrashDialog key={`trash:${session.workspace.path ?? 'none'}`} open={trashDialogOpen} documents={session.documents} onClose={() => setTrashDialogOpen(false)} onChanged={async (documentId) => { if (session.current?.document.id === documentId) await session.refreshRegions() }} />
       <DeleteAnnotationDialog open={Boolean(deleteCandidate)} busy={session.busy} onCancel={() => setDeleteCandidate(undefined)} onConfirm={confirmDelete} />
       <ZoteroDialog open={zotero.dialogOpen} loading={zotero.loading} status={zotero.status} attachments={zotero.attachments} error={zotero.error} onClose={() => zotero.setDialogOpen(false)} onRefresh={() => void zotero.load()} onOpen={(attachment) => { setContentMode('documents'); void zotero.prepare(attachment) }} onConfigure={(attachment) => void zotero.configure(attachment)} />
-      <OnboardingDialog open={onboardingOpen} workspaceReady={session.workspace.ready} onChooseWorkspace={() => void session.chooseWorkspace()} onOpenDocument={openLocalOrChooseWorkspace} onOpenZotero={showZoteroInDocuments} onOpenVideo={() => setContentMode('video')} onOpenUserGuide={() => openSettings('help')} onFinish={finishOnboarding} />
+      <OnboardingDialog open={onboardingOpen && !startupVisible} workspaceReady={session.workspace.ready} onChooseWorkspace={() => void session.chooseWorkspace()} onOpenDocument={openLocalOrChooseWorkspace} onOpenZotero={showZoteroInDocuments} onOpenVideo={() => setContentMode('video')} onOpenUserGuide={() => openSettings('help')} onFinish={finishOnboarding} />
+    </div>
     </div>
   )
 }
