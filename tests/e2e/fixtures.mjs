@@ -1,8 +1,9 @@
-/** Real Electron test fixture. It owns only its temporary profile/workspace and
- * closes its own process; user profiles and existing workspaces are never read. */
+/** Real Electron fixture owns its temporary profile/workspace and process.
+ * Teardown removes database copies after closing Electron; only an explicit
+ * debugging opt-in retains them. User profiles and source documents stay outside. */
 import { _electron as electron, test as base, expect } from '@playwright/test'
-import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
-import { resolve, join } from 'node:path'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { resolve, join, dirname, basename } from 'node:path'
 
 export const test = base.extend({
   knowex: async ({}, use, testInfo) => {
@@ -15,17 +16,29 @@ export const test = base.extend({
     delete env.ELECTRON_RUN_AS_NODE
     delete env.KNOWEX_SMOKE_TEST
     delete env.ELECTRON_RENDERER_URL
-    const app = await electron.launch({ args: [resolve('tests/e2e/bootstrap.mjs')], env, timeout: 30_000 })
+    let app, page
     const errors = []
-    const page = await app.firstWindow()
-    page.on('pageerror', error => errors.push(error.message))
-    await page.locator('.app-shell').waitFor()
     try {
+      app = await electron.launch({ args: [resolve('tests/e2e/bootstrap.mjs')], env, timeout: 30_000 })
+      page = await app.firstWindow()
+      page.on('pageerror', error => errors.push(error.message))
+      await page.locator('.app-shell').waitFor()
       await use({ app, page, root, workspace, errors })
     } finally {
-      await page.screenshot({ path: testInfo.outputPath('final.png') }).catch(() => {})
-      await writeFile(testInfo.outputPath('renderer-errors.json'), JSON.stringify(errors, null, 2))
-      await app.close()
+      try {
+        await page?.screenshot({ path: testInfo.outputPath('final.png') }).catch(() => {})
+        await writeFile(testInfo.outputPath('renderer-errors.json'), JSON.stringify(errors, null, 2))
+      } finally {
+        try { await app?.close() }
+        finally {
+          // PGLite creates many small files per isolated profile. Keeping every
+          // run silently grew the checkout by tens of GB. Never delete a parent.
+          if (process.env.KNOWEX_KEEP_TEST_DATA !== '1') {
+            if (dirname(root) !== parent || !basename(root).startsWith('run-')) throw new Error('Refusing unexpected test cleanup path')
+            await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+          }
+        }
+      }
     }
   }
 })

@@ -13,17 +13,6 @@ npm run dev
 
 依赖没有变化时不需要重复执行配置命令。`npm run dev` 会启动 Vite、Electron 主进程和渲染进程，并在代码修改后自动刷新界面。
 
-## 打开开发者工具
-
-在 Knowex 菜单中选择 **查看 → 开发者工具**。开发时建议同时保留启动 `npm run dev` 的 PowerShell 窗口。
-
-开发者工具主要使用以下面板：
-
-- **Console**：查看 React 界面错误、PDF.js 渲染错误和主动输出的日志。复现问题前先清空 Console，操作一次，然后保存第一条红色错误及其调用栈。
-- **Elements**：检查按钮、侧栏、页面 Canvas 和文本层的尺寸与 CSS。这里的修改只用于试验，刷新后会消失。
-- **Sources**：在 TypeScript/TSX 源文件中设置断点，使用单步执行检查状态和事件参数。
-- **Network**：查看渲染进程发出的请求。Knowex 的文件系统、Zotero Local API 和模型请求位于 Electron 主进程，因此这些错误主要显示在 PowerShell 终端，而不一定出现在 Network。
-
 ## 推荐的问题记录方式
 
 报告问题时同时提供：
@@ -48,8 +37,13 @@ npm run build
 - `test` 检查坐标、Markdown 和 Zotero 诊断等逻辑；
 - `build` 验证生产环境打包入口。
 
-需要验证完整桌面启动时，再运行 `npm run dev` 并手动完成一次目标操作。
-# AI/API security checks
+界面修改后运行 `npm run test:e2e`，再手动检查目标操作。测试会关闭本次Electron并自动删除隔离配置、工作区和数据库；诊断截图及结果位于`test-results/`。临时设置`KNOWEX_KEEP_TEST_DATA=1`可保留原始测试数据用于调试，完成后自行清理对应`.cache/e2e/run-*`目录。
+
+## 生成文件管理
+
+停止开发、构建和测试进程后，可以删除`.cache/`、`out/`、`release/`及`test-results/`中的生成内容；需要保留的安装包先另存。`node_modules/`也可重新生成，删除后运行`npm ci`恢复锁文件指定的依赖。源码、测试代码、用户资源、许可证、锁文件和Git历史应保留。过往审计过程文档不继续堆积在源码目录，必要结论维护在[验证状态](VALIDATION.md)。
+
+## AI/API检查
 
 AI tests must use mocks or local fake servers. Do not use real API keys or paid provider requests in automated tests. Before release, also run:
 

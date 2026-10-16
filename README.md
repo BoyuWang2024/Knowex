@@ -59,7 +59,7 @@ Knowex 不替代 Zotero，不自动上传整篇文档，也不构建云端知识
 
 ### 本地优先、格式开放
 
-文献问答（含翻译、整理）、AI 标签、视频问答、OCR 与科研 Skills 都可在当前任务中选择连接、模型与推理强度；任务选择不改写连接默认值。设置中的 AI 连接可保存默认强度，记忆后台提炼可另存模型与强度；记忆“综合”是本地事实汇总，不调用模型。已知不支持的组合会提示，未知型号以服务实际支持为准。“默认”沿用服务或 CLI 的默认强度。Responses、Chat Completions、Anthropic 与本地 Codex/Claude 参数路径已完成合成回归；本地 Codex 的 `gpt-6.1-sol / low` 文献问答、保存、取消与重开已实测。进度与验证边界见 [实施记录](docs/audits/2026-10-16-ai-skills-progress.md)。
+文献问答（含翻译、整理）、AI 标签、视频问答、OCR 与科研 Skills 都可在当前任务中选择连接、模型与推理强度；任务选择不改写连接默认值。设置中的 AI 连接可保存默认强度，记忆后台提炼可另存模型与强度；记忆“综合”是本地事实汇总，不调用模型。已知不支持的组合会提示，未知型号以服务实际支持为准。“默认”沿用服务或 CLI 的默认强度。Responses、Chat Completions、Anthropic 与本地 Codex/Claude 参数路径已完成合成回归；本地 Codex 的 `gpt-6.1-sol / low` 文献问答、保存、取消与重开已实测。验证边界见 [验证状态](docs/VALIDATION.md)。
 
 ### 可随安装包分发的科研 Skills
 
@@ -487,7 +487,7 @@ npm run test:e2e
 npm run package:win
 ```
 
-`npm run test:e2e` 需要先完成构建，在隔离的配置目录和临时工作区中启动真实 Electron，检查首次启动、设置键盘导航和记忆编辑等流程。测试使用合成内容，不读取个人资料；截图及结果保存在 `test-results/electron/`，均不提交到 Git。新增或调整界面流程时应补充对应端到端回归。
+`npm run test:e2e` 需要先完成构建，在隔离的配置目录和临时工作区中启动真实 Electron，检查首次启动、设置键盘导航和记忆编辑等流程。退出测试程序后自动清除本次临时配置与数据库；截图及结果保存在 `test-results/electron/`，不提交到 Git。仅需调试原始测试数据时设置 `KNOWEX_KEEP_TEST_DATA=1`。新增或调整界面流程时应补充对应端到端回归。
 
 ### 代码命令：Codex CLI 真实连通性检查（按需运行）
 
@@ -502,6 +502,10 @@ npm run test:e2e:live
 预加载脚本运行于 Electron 沙箱中；其使用的 Zod 校验代码必须随 preload 一起打包，不能作为运行时外部依赖加载。修改预加载构建配置后，请停止开发进程并重新执行 `npm run dev`。
 
 Windows 安装包输出到 `release/`。当前技术栈包括 Electron、React、TypeScript、Vite、PDF.js、Zod 和 Vitest。
+
+### 仓库内容与生成文件
+
+仓库保留源码、测试代码、依赖锁文件、构建配置、用户指南、Skills及必要字体/许可证。`node_modules/`、`.cache/`、`out/`、`release/`和`test-results/`均是本地生成内容，可以在停止开发与测试进程后清理。删除依赖后先运行`npm ci`，再按需构建；安装包另存，勿提交到Git。清理不删除`.git`或改写回档历史。
 
 安装版暂不包含在线自动更新器。升级安装版时，需要下载新安装包并覆盖安装；应用设置和单独选择的工作区会继续保留。
 
@@ -571,7 +575,7 @@ Knowex/
 │  ├─ check-environment.mjs         # 只读环境诊断
 │  ├─ environment-utils.mjs         # 统一路径、命令与 npm 检测规则
 │  └─ ensure-electron-runtime.mjs   # Electron 安装和注册修复
-├─ docs/                  # 架构、开发、能力、安全和审计文档
+├─ docs/                  # 架构、开发、能力指南和简明验证状态
 ├─ tests/e2e/             # 隔离配置的真实 Electron 端到端测试
 ├─ resources/             # 用户指南、只读预置 Skills/许可证和非私密测试资产
 └─ package.json           # 开发、验证、构建和 Windows 打包命令
@@ -604,7 +608,7 @@ Knowex/
 - 页面坐标始终保持归一化，缩放和 Canvas 分辨率不能改变批注锚点；
 - Exa、AI 和 Zotero 各自保持独立凭据、协议和错误边界。
 
-更详细的实现契约见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)，结构审计见 [docs/STRUCTURE_AUDIT.md](docs/STRUCTURE_AUDIT.md)。
+更详细的实现契约见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
 
 ## 相关文档
 
@@ -614,24 +618,16 @@ Knowex/
 - [docs/EXA_SEARCH.zh-CN.md](docs/EXA_SEARCH.zh-CN.md)：Exa 配置、搜索建议、计费提示和限制；
 - [docs/READER_CAPABILITIES.md](docs/READER_CAPABILITIES.md)：阅读器能力与兼容性边界；
 - [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)：开发和调试；
-- [docs/audits/2026-08-18-ui-ux-baseline.md](docs/audits/2026-08-18-ui-ux-baseline.md)：本轮界面与关键路径优化基线；
-- [docs/audits/2026-10-16-acceptance-matrix.md](docs/audits/2026-10-16-acceptance-matrix.md)：逐功能检查证据、Codex CLI 实际结果和未完成验收项；
+- [docs/SKILLS.md](docs/SKILLS.md)：科研Skills使用、安装和来源许可；
+- [docs/VALIDATION.md](docs/VALIDATION.md)：保留的验证结论、复验命令和外部服务边界；
 - [SECURITY.md](SECURITY.md)：安全要求；
 - [CONTRIBUTING.md](CONTRIBUTING.md)：贡献规范。
 
 ## 项目状态
 
-Knowex 当前源码版本为 **0.7.0**，仍处于早期内部测试阶段。PDF 阅读、页面证据捕捉、本地批注和 Markdown 持久化是主要路径。PPT 转换、Zotero、AI 和 Exa 分别依赖本机软件、外部服务或用户配置；不可用时应显示明确错误，而不影响不相关的核心功能。
+Knowex 当前源码版本为 **0.7.0**，处于内部测试阶段。2026-10-16产品回归包括816项单元、81项完整桌面及后续6项窄窗复验；本地Codex、Zotero读取、PPT转换和视频样例另行实测。云端AI/OCR按用户要求未实际调用，其他未验证集成与安装包分发限制见[验证状态](docs/VALIDATION.md)。
 
-2026-10-16 追加真实 Zotero 10.0.6 检查：发现默认子条目查询会漏掉 PDF 批注，现增加显式批注类型查询并按条目键去重。真实客户端的 PDF 列表、集合归属、附件复制、批注及父条目笔记导入、Markdown 落盘、重复导入和重开已通过；3个实际附件的源 PDF 哈希与 Zotero 条目保持不变。LibreOffice26.8.1真实PPT/PPTX转换已通过，修复损坏PPTX被当作纯文本转换并覆盖缓存的问题。本轮按用户要求以本地 Codex CLI 验证 AI，云端 AI/OCR 不做实际服务测试。
-
-2026-10-16 最终回归：正式类型检查与构建通过，154个文件816项单元测试、完整81项Electron桌面测试全部通过，均无跳过。此前启动点击超时等历史失败保留在验收记录中，不承诺所有环境均无波动。真实GitHub固定提交的技能导入、Crossref题录检索和7个预置Skills的本地Codex执行已分别通过。详细功能、截图复核和分批证据见 [逐功能验收矩阵](docs/audits/2026-10-16-acceptance-matrix.md)及[AI/Skills实施记录](docs/audits/2026-10-16-ai-skills-progress.md)。
-
-真实Codex设置、文献问答、视频问答与Memory提取/召回已沿用已有登录实测，发送内容仅为合成资料。Bilibili/YouTube及本地视频播放已实测；在线媒体仍受网络与平台嵌入限制。Claude未安装，Zotero Web写回和Exa无专用测试配置，未将合成响应计作这些服务的真实验收。
-
-运行时已升级为Electron43.7.11、PDF.js6.4.299，公式渲染统一使用KaTeX0.19.0。运行依赖的`npm audit --omit=dev`为0项；开发打包链仍有8项中等告警（electron-builder的间接日志/代理依赖）。最终NSIS安装包包含7个内置Skills及许可，实际安装、启动和卸载已通过，个人配置哈希保持不变；用户安装库保存在独立配置目录。包路径、校验值、分批测试和分发限制见[最终交付报告](docs/audits/2026-10-16-final-delivery.md)。
-
-欢迎在明确的 MVP 范围内提交问题和改进。涉及 OCR、RAG、云同步、协作、Exa 持久化或扩大 Zotero 写回范围的修改，请先提出产品方案。
+仓库仅保留必要的验证结论。历史测试日志、截图、临时数据库和重复审计/实施过程文档已清理；旧文档可从Git历史恢复。
 
 ## 许可证
 
