@@ -1,6 +1,6 @@
 /** Shared public catalog cache: local auto-discovery is metadata-only; cloud
  * catalogs load on explicit refresh. Cache keys exclude credentials and drafts. */
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { AIConnectionPublic, ModelDiscoveryResult } from '@shared/domain/models'
 import type { DiscoverAIModelsInput } from '@shared/contracts/ipc'
 
@@ -9,8 +9,11 @@ const cache = new Map<string, { expires: number; result: Promise<ModelDiscoveryR
 export function useAIModels(connection?: AIConnectionPublic) {
   const key = connection ? JSON.stringify([connection.id, connection.updatedAt, connection.executablePath, connection.baseUrl, connection.modelListEndpoint]) : ''
   const [state, setState] = useState<{ key: string; result?: ModelDiscoveryResult; loading?: boolean; error?: string }>({ key: '' })
+  const generation = useRef(0)
+  useEffect(() => () => { generation.current++ }, [key])
   const load = useCallback(async (force = false) => {
     if (!connection) return
+    const current = ++generation.current
     setState({ key, loading: true })
     try {
       let entry = cache.get(key)
@@ -24,8 +27,8 @@ export function useAIModels(connection?: AIConnectionPublic) {
         if (cache.size > 30) cache.delete(cache.keys().next().value!)
       }
       const result = await entry.result
-      setState({ key, result, error: result.success ? undefined : result.message })
-    } catch (error) { setState({ key, error: error instanceof Error ? error.message : String(error) }) }
+      if (current === generation.current) setState({ key, result, error: result.success ? undefined : result.message })
+    } catch (error) { if (current === generation.current) setState({ key, error: error instanceof Error ? error.message : String(error) }) }
   }, [key])
   useEffect(() => { if (connection?.transport === 'codex-cli' && connection.executablePath) void load() }, [load])
   const current = state.key === key ? state : undefined

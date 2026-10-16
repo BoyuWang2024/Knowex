@@ -68,6 +68,10 @@ Use Cancel while generating. Saved questions and evidence remain; unfinished tur
 
 ## OCR with an existing API or Codex
 
+Every AI task exposes connection, model and reasoning choices: chat, translation, summaries, tags, OCR, video questions, Skills and background Memory extraction. Connection names identify API or CLI. Memory's local fact summary does not call an AI model.
+
+Codex task panels load the installed CLI's model catalog; in Settings use **Detect available models**. Select a model and its supported reasoning effort. Refreshing preserves your selection. If discovery fails, retry or choose **Enter a custom model**. Task choices do not rewrite saved connection defaults.
+
 Open **Recognize image text (OCR)** in a screenshot note or video context. Select a saved image-capable API or Codex connection and start recognition. Only the selected image is submitted; this does not scan the whole document or change the current chat connection.
 
 Review and edit the result before appending it to a note or using it as video question context. Appending preserves existing notes. You can cancel recognition. If no connection is available, configure and verify image support in AI settings. Codex is available for OCR; text-only Claude Code connections are excluded.
@@ -108,6 +112,8 @@ Memory records live in local Markdown; the index speeds up searches. Rebuilding 
 Export is a separate Zotero Web API operation, requiring a user ID and a key with write permission. Open the Zotero document, choose **File → Export Current Notes to Zotero** and confirm. There is no automatic writeback without that export action.
 
 **Exa:** configure it separately in **Settings → Exa Search**, then use Search or **Tools → Exa Literature Search**. Searching and fetching readable full text are separate requests. Source snippets are not AI summaries; results are not automatically sent to chat. Copy results into notes to retain them: the research panel primarily holds results for the current session.
+
+To search without an Exa key, choose **Search method → AI connection (API / local CLI)**. Select a connection, model and reasoning effort, then submit a research question. The AI plans English keywords; Crossref supplies actual publication records, DOI links and available abstracts. Publication year and result count filters are supported. This still requires a network; it does not fetch Exa webpage content or verify full-text claims.
 
 ## Local data and backups
 

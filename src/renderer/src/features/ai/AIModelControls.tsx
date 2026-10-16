@@ -25,7 +25,7 @@ export function AIModelControls({ connections, value, onChange, disabled, showCo
     {showConnection && <label className="field"><span>{en ? 'AI connection' : 'AI 连接'}</span>
       <select value={connection?.id ?? value.connectionId ?? ''} onChange={event => onChange({ connectionId: event.target.value })}>
         {!connection && <option value={value.connectionId ?? ''}>{en ? 'Choose a configured connection' : '请选择已配置连接'}</option>}
-        {connections.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+        {connections.map(item => <option key={item.id} value={item.id}>{item.name} · {item.transport.endsWith('-cli') ? 'CLI' : 'API'}</option>)}
       </select>
     </label>}
     <div className="ai-model-fields">

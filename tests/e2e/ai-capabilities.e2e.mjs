@@ -56,7 +56,10 @@ test('a newly recommended model does not inherit another model image verificatio
   await editor.getByRole('button', { name: '检测可用模型', exact: true }).click()
   await expect.poll(() => app.evaluate(() => globalThis.capabilityModels.length)).toBe(1)
   await app.evaluate(() => globalThis.capabilityModels[0]())
-  await expect(editor.locator('input[list="ai-detected-models"]')).toHaveValue('old-recommendation')
+  // A catalog refresh must preserve the model already chosen by the user.
+  await expect(editor.locator('input[list="ai-detected-models"]')).toHaveValue('model-a')
+  await expect(editor.locator('.ai-verification-panel')).toContainText('图片: 已验证')
+  await editor.locator('input[list="ai-detected-models"]').fill('old-recommendation')
   await expect(editor.locator('.ai-verification-panel')).toContainText('图片: 尚未测试')
   await editor.getByRole('button', { name: '保存连接', exact: true }).click()
   await expect(editor).toHaveCount(0)

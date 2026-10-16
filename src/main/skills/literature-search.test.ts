@@ -14,3 +14,16 @@ it('normalizes bounded metadata, preserves the query and returns detached receip
   expect(service.get(result.token).sources[0].title).toBe('Real title')
   expect(() => service.get('not-issued')).toThrow(/expired/)
 })
+
+it('applies publication filters and cancels before contacting the public index', async () => {
+  const controller = new AbortController()
+  const urls: string[] = []
+  const service = new LiteratureSearch(async url => { urls.push(String(url)); return Response.json({ message: { items: [] } }) })
+  await service.search('materials', { rows: 5, fromYear: 2020, toYear: 2024 })
+  const url = new URL(urls[0])
+  expect(url.searchParams.get('rows')).toBe('5')
+  expect(url.searchParams.get('filter')).toBe('from-pub-date:2020-01-01,until-pub-date:2024-12-31')
+  controller.abort()
+  await expect(service.search('cancelled', { signal: controller.signal })).rejects.toThrow()
+  expect(urls).toHaveLength(1)
+})

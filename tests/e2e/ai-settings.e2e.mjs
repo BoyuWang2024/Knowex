@@ -92,15 +92,16 @@ test('Memory can be disabled from settings after its extraction connection is re
 
 test('local tool discovery does not block cloud connection editing', async ({ knowex }) => {
   const { app, page } = knowex
+  await finishOnboarding(page)
   // Hold only optional discovery. Settings rendering and configuration IPC stay real.
   await app.evaluate(({ ipcMain }) => {
     ipcMain.removeHandler('ai:detect-local-tools')
+    globalThis.knowexHeldDiscovery = new Promise(() => {})
     ipcMain.handle('ai:detect-local-tools', () => {
       globalThis.knowexDiscoveryStarted = true
-      return new Promise(() => {})
+      return globalThis.knowexHeldDiscovery
     })
   })
-  await finishOnboarding(page)
   await page.getByTitle('设置', { exact: true }).click()
   await page.locator('.settings-nav-item').filter({ has: page.locator('strong', { hasText: 'AI 连接' }) }).click()
   await expect.poll(() => app.evaluate(() => globalThis.knowexDiscoveryStarted)).toBe(true)
@@ -138,8 +139,8 @@ test('AI, Exa and Memory drafts survive category changes without being saved', a
 
 test('local CLI settings save and reopen through the strict IPC contract', async ({ knowex }) => {
   const { app, page, errors } = knowex
-  const executable = await app.evaluate(() => process.execPath)
   await finishOnboarding(page)
+  const executable = await app.evaluate(() => process.execPath)
   await page.getByTitle('设置', { exact: true }).click()
   const dialog = page.locator('.settings-dialog')
   await dialog.locator('.settings-nav-item').filter({ has: page.locator('strong', { hasText: 'AI 连接' }) }).click()

@@ -62,8 +62,8 @@ export async function showAboutDialog(sender: WebContents, language?: AppLanguag
     title: locale === 'en-US' ? 'About Knowex' : '关于 Knowex',
     message: `Knowex ${app.getVersion()}`,
     detail: locale === 'en-US'
-      ? 'A local research workspace for documents, video evidence and notes.\n\nOpen multiple document tabs and source folders; save text, captures and questions as notes. AI APIs or an existing Codex CLI can support optional questions and Memory extraction. OCR requires an image-capable API. Video supports Bilibili, YouTube and local files.\n\nLocal reading does not require an AI account. Configured online services and enabled background extraction send selected content to their providers.\n\nUse Help → User Guide or Getting Started for setup and data backup instructions.'
-      : '用于文献阅读、视频取证和笔记整理的本地研究工作区。\n\n支持多文献标签与资料文件夹，将文字、截图和问答保存为笔记。可选 AI API 或已有 Codex CLI 用于问答与记忆提取；OCR 需要支持图片的 API。视频支持 Bilibili、YouTube 和本地文件。\n\n本地阅读不需要 AI 账号。已配置的在线服务和已启用的后台提取会将选定内容发送给对应服务。\n\n通过“帮助 → 用户指南”或“新手使用指南”了解配置和数据备份。'
+      ? 'A local research workspace for documents, video evidence and notes.\n\nOpen multiple document tabs and source folders; save text, captures and questions as notes. AI APIs or an existing Codex CLI can support optional questions and Memory extraction. OCR supports image-capable APIs and Codex models. Literature search can use Exa or AI-assisted Crossref retrieval. Video supports Bilibili, YouTube and local files.\n\nLocal reading does not require an AI account. Configured online services and enabled background extraction send selected content to their providers.\n\nUse Help → User Guide or Getting Started for setup and data backup instructions.'
+      : '用于文献阅读、视频取证和笔记整理的本地研究工作区。\n\n支持多文献标签与资料文件夹，将文字、截图和问答保存为笔记。可选 AI API 或已有 Codex CLI 用于问答与记忆提取；OCR 可使用支持图片的 API 或 Codex 模型；文献检索可选择 Exa 或 AI 辅助 Crossref 检索。视频支持 Bilibili、YouTube 和本地文件。\n\n本地阅读不需要 AI 账号。已配置的在线服务和已启用的后台提取会将选定内容发送给对应服务。\n\n通过“帮助 → 用户指南”或“新手使用指南”了解配置和数据备份。'
   })
 }
 

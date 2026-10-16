@@ -7,6 +7,10 @@ import { chooseModel, test, expect, choosePath, finishOnboarding } from './fixtu
 import { textContrasts } from './visual-checks.mjs'
 import { skillZip } from './skill-zip-fixture.mjs'
 export async function openSkills(app, en = false) {
+  // Reload mounts the shell before startup completes; native menu commands are
+  // intentionally ignored until the same readiness gate as visible controls.
+  const page = await app.firstWindow()
+  await page.locator('.app-shell:not([inert])').waitFor({ state: 'visible' })
   await app.evaluate(({ Menu }, english) => { const item = Menu.getApplicationMenu().items.find(item => item.id === 'tools').submenu.items.find(item => item.label === (english ? 'Research Skills…' : '科研 Skills…')); item.click() }, en)
 }
 test('Skills import preview, toggle, uninstall and bundled provenance survive reopening', async ({ knowex }, testInfo) => {

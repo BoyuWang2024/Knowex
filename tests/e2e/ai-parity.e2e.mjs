@@ -1,11 +1,13 @@
 /** Desktop catalog and research controls with synthetic IPC. Real persistence
  * remains enabled; no external AI request is sent by this offline suite. */
 import { test, expect, finishOnboarding } from './fixtures.mjs'
+import { textContrasts } from './visual-checks.mjs'
 
 async function prepare({ app, page }) {
   await finishOnboarding(page)
   const executablePath = await app.evaluate(() => process.execPath)
   await page.evaluate(async path => {
+    const settings = await window.knowex.preferences.get(); await window.knowex.preferences.save({ ...settings, zoteroAutoSync: false })
     await window.knowex.ai.saveConnection({ id: 'local-parity', name: 'Local test', provider: 'codex', transport: 'codex-cli', executablePath: path, model: 'kept-model' })
     await window.knowex.ai.saveConnection({ id: 'api-parity', name: 'API test', provider: 'custom', transport: 'openai-responses', baseUrl: 'https://example.org/v1', model: 'api-model', apiKey: 'synthetic' })
   }, executablePath)
@@ -59,7 +61,7 @@ test('research selects API or CLI, forwards model and effort, and discards cance
   await expect(panel.getByRole('combobox', { name: '模型', exact: true }).locator('option[value="selected-model"]')).toHaveCount(1)
   await panel.getByRole('combobox', { name: '模型', exact: true }).selectOption('selected-model')
   await panel.getByRole('combobox', { name: '推理强度', exact: true }).selectOption('low')
-  await panel.getByLabel('文献检索问题', { exact: true }).fill('graph materials')
+  await panel.getByRole('textbox', { name: '文献检索问题', exact: true }).fill('graph materials')
   await panel.getByRole('button', { name: '检索文献', exact: true }).click()
   await expect(panel).toContainText('Indexed fixture paper')
   const first = await app.evaluate(() => globalThis.parityRequests[0])
@@ -68,7 +70,7 @@ test('research selects API or CLI, forwards model and effort, and discards cance
   await panel.getByRole('button', { name: '检索文献', exact: true }).click()
   await expect.poll(() => app.evaluate(() => globalThis.parityRequests.length)).toBe(2)
   expect((await app.evaluate(() => globalThis.parityRequests[1])).inference.connectionId).toBe('api-parity')
-  await panel.getByLabel('文献检索问题', { exact: true }).fill('pending query')
+  await panel.getByRole('textbox', { name: '文献检索问题', exact: true }).fill('pending query')
   await panel.getByRole('button', { name: '检索文献', exact: true }).click()
   await expect(panel.getByRole('button', { name: '停止检索', exact: true })).toBeVisible()
   await panel.getByRole('button', { name: '停止检索', exact: true }).click()
@@ -76,8 +78,14 @@ test('research selects API or CLI, forwards model and effort, and discards cance
   await expect(panel).not.toContainText('Stale answer')
   await page.evaluate(async () => { const p = await window.knowex.preferences.get(); await window.knowex.preferences.save({ ...p, appearance: { ...p.appearance, theme: 'dark' } }); await window.knowex.language.set('en-US') })
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(980, 680))
+  await page.reload()
+  await page.locator('.workspace-tabs').getByRole('button', { name: 'Search', exact: true }).click()
+  await page.getByRole('combobox', { name: 'Search method', exact: true }).selectOption('ai')
   await panel.getByRole('combobox', { name: 'Reasoning effort', exact: true }).focus()
   await page.keyboard.press('Home'); await page.keyboard.press('Enter')
+  await page.keyboard.press('Escape')
+  await page.evaluate(() => Promise.all(document.getAnimations().map(animation => animation.finished.catch(() => {}))))
+  for (const sample of await textContrasts(panel, 'legend, textarea, select, .field > span, p, button')) expect.soft(sample.ratio, sample.label).toBeGreaterThanOrEqual(4.5)
   await page.screenshot({ path: testInfo.outputPath('research-dark-english.png') })
   expect(knowex.errors).toEqual([])
 })

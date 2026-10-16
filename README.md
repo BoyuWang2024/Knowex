@@ -10,9 +10,9 @@ Knowex 不替代 Zotero，不自动上传整篇文档，也不构建云端知识
 
 ## 下载与安装
 
-Windows 安装版适用于 Windows 10 及以上的 x64 系统，已包含运行环境，无需安装 Node.js 或 npm。0.7.1 新增启动动画，安装包为 `Knowex Setup 0.7.1.exe`，运行安装向导即可选择安装目录。GitHub Release 上传尚待账号授权；发布后可在 [Releases 页面](https://github.com/BoyuWang2024/Knowex/releases) 下载。仓库目前为私有，下载时须登录有仓库访问权限的 GitHub 账号。
+Windows 安装版适用于 Windows 10 及以上的 x64 系统，已包含运行环境，无需安装 Node.js 或 npm。0.7.2 修复本机 Codex 截图/OCR、增加模型下拉与双通路文献检索，保留启动动画，安装包为 `Knowex Setup 0.7.2.exe`，运行安装向导即可选择安装目录。GitHub Release 上传尚待账号授权；发布后可在 [Releases 页面](https://github.com/BoyuWang2024/Knowex/releases) 下载。仓库目前为私有，下载时须登录有仓库访问权限的 GitHub 账号。
 
-安装包附带 `SHA256SUMS.txt` 校验清单。此版本尚未配置代码签名；安装前请核对下载来源和校验值。升级时可直接运行新安装包，原有设置、用户 Skills 和独立工作区继续保留。首次使用参阅[新手指南](docs/GETTING_STARTED.md)，各功能的已验证范围见[验证状态](docs/VALIDATION.md)。
+安装包附带 `SHA256SUMS.txt` 校验清单。此版本尚未配置代码签名；最终打包程序在测试机器上被 Windows Device Guard 拦截，安装版完整回归尚未完成，受管理设备需遵循管理员的软件分发策略。升级保留原有设置、用户 Skills 和独立工作区。首次使用参阅[新手指南](docs/GETTING_STARTED.md)，各功能的已验证范围见[验证状态](docs/VALIDATION.md)。
 
 ## 核心亮点
 
@@ -65,7 +65,7 @@ Windows 安装版适用于 Windows 10 及以上的 x64 系统，已包含运行�
 
 ### 本地优先、格式开放
 
-文献问答（含翻译、整理）、AI 标签、视频问答、OCR 与科研 Skills 都可在当前任务中选择连接、模型与推理强度；任务选择不改写连接默认值。设置中的 AI 连接可保存默认强度，记忆后台提炼可另存模型与强度；记忆“综合”是本地事实汇总，不调用模型。已知不支持的组合会提示，未知型号以服务实际支持为准。“默认”沿用服务或 CLI 的默认强度。Responses、Chat Completions、Anthropic 与本地 Codex/Claude 参数路径已完成合成回归；本地 Codex 的 `gpt-6.1-sol / low` 文献问答、保存、取消与重开已实测。验证边界见 [验证状态](docs/VALIDATION.md)。
+文献问答（含翻译、整理）、AI 文献检索、AI 标签、视频问答、OCR 与科研 Skills 都可在当前任务中选择连接、模型与推理强度；任务选择不改写连接默认值。设置中的 AI 连接可保存默认强度，记忆后台提炼可另存模型与强度；记忆“综合”是本地事实汇总，不调用模型。已知不支持的组合会提示，未知型号以服务实际支持为准。“默认”沿用服务或 CLI 的默认强度。Responses、Chat Completions、Anthropic 与本地 Codex/Claude 参数路径已完成合成回归；本地 Codex 的 `gpt-6.1-sol / low` 文献问答、保存、取消与重开已实测。验证边界见 [验证状态](docs/VALIDATION.md)。
 
 ### 可随安装包分发的科研 Skills
 
@@ -360,7 +360,7 @@ Knowex 通过 `http://localhost:23119/api/` 检查 Zotero Local API。`403 Forbi
 
 设置窗口内切换分区会保留 AI、Exa 和记忆的未保存草稿；关闭窗口后，未保存内容会清除。可选的本机工具检测不会阻塞云端连接编辑。记忆提取的关闭和暂停不依赖服务可用性，原有来源选项会保留，恢复运行时再检查所选服务。
 
-AI 模型检测和图片测试的回执只用于发起时的配置：修改模型、Key 或接口后，旧回执不会覆盖新草稿；仅改连接名称仍可保留匹配的验证。检测推荐了不同模型时会重置原模型的验证，清除 Key 也会撤销验证状态。后端清 Key 回归及四项实际 Electron 能力/保存流程测试已通过，覆盖迟到回执、重复点击、失败保留草稿、英文暗色最小窗口和键盘入口；能力测试的服务回执为合成数据。
+AI 模型检测和图片测试的回执只用于发起时的配置：修改模型、Key 或接口后，旧回执不会覆盖新草稿；仅改连接名称仍可保留匹配的验证。刷新目录保留已选型号，主动换型号时重置原模型的验证；清除 Key 也会撤销验证状态。后端清 Key 回归及实际 Electron 能力/保存流程测试已通过，覆盖迟到回执、重复点击、失败保留草稿、英文暗色最小窗口和键盘入口；云端能力测试的服务回执为合成数据。
 
 保存连接或测试文本连接时，表单暂时锁定，防止成功关闭编辑器时丢失等待期间的新输入；失败后保留原草稿并恢复编辑与重试。同一时刻只提交一次保存或文本测试，本机工具自动检测仍独立运行。
 
@@ -568,6 +568,7 @@ Knowex/
 │  │  ├─ menu/           # 原生菜单与渲染器命令
 │  │  ├─ memory/         # Memory Markdown canonical store、AI context、后台 extraction jobs、PGLite 派生索引、scope routing、rebuild 和 reconcile
 │  │  ├─ notes/          # Markdown 投影
+│  │  ├─ research/       # API/CLI 检索词规划与真实 Crossref 题录编排
 │  │  ├─ shortcuts/      # 全局截图快捷键生命周期
 │  │  ├─ skills/         # 指令包解析、导入预览、用户安装库、Crossref 题录及 AI 运行/笔记保存
 │  │  ├─ storage/        # 配置、凭据、工作区索引和维护；共享文件操作队列
@@ -602,7 +603,7 @@ Knowex/
 - `src/renderer/src/features/startup/` 只负责启动状态展示和单次过渡，初始化结果由 `App` 提供，外观复用统一 Token；不写入配置或新增 IPC。
 - `src/shared/domain/appearance.ts` 统一外观类型、默认值和对比度规则；`features/settings/AppearanceSettingsPanel.tsx` 只编辑草稿，`appearance-tokens.ts` 将已校验设置映射为视觉 Token，`styles/appearance.css` 加载离线字体并限制正文样式作用域。
 - `src/renderer/src/features/reader/` 负责 PDF 渲染、视口、导航、搜索和阅读工具。
-- `src/renderer/src/features/research/` 只定义证据快捷操作与工作流意图；Exa、AI 和持久化仍由各自模块处理。
+- `src/renderer/src/features/research/` 提供证据快捷操作、检索方式和 AI 文献检索界面；`src/main/research/` 编排 AIService 与共享 Crossref 适配器，检索题录不来自模型生成的引用。
 - `src/renderer/src/components/ResearchWorkspace.tsx` 管理主区域与稳定的跨窗口 DOM 容器，保持同一 React 状态；子窗口不加载独立的高权限 IPC bridge。
 - `src/renderer/src/components/ResearchWorkspace.tsx` 编排原文与研究视图；`LibrarySidebar.tsx` 管理可折叠、可调宽且独立保存布局的左侧资料库；`EvidenceImage.tsx` 提供独立截图预览；`app/reading-resume.ts` 负责版本化的本机阅读恢复记录；`features/chat/message-markdown.ts` 统一处理显示公式与引用组装，`QuoteDraft.tsx` 提供引用预览；`features/chat/ConversationHome.tsx` 提供问答入口与最近对话，复用笔记中的对话记录。`src/renderer/src/features/annotations/note-discovery.ts` 集中维护检索、标签频率和建议解析规则，不改变存储格式。
 - `src/renderer/src/features/annotations/` 将个人笔记、Exa 和 AI 组合为研究视图，三个功能保持独立状态和服务边界。

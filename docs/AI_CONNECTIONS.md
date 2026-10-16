@@ -35,6 +35,10 @@ Remote custom endpoints must use HTTPS and may not target localhost, private net
 
 ## CLI connections
 
+Codex model discovery uses metadata-only `initialize` / `model/list` RPC on the installed app-server, with bounded pagination, timeout and owned process cleanup. It never starts a thread/turn or writes user config. The response supplies model IDs, image declarations and supported effort options; unknown or unavailable catalogs retain manual entry. See the [official model catalog protocol](https://learn.chatgpt.com/docs/app-server#list-models-modellist).
+
+All AI task surfaces reuse the connection/model controls. Literature search has a separate provider-neutral route: `ResearchService` uses `AIService.askTask` for keyword planning, then reuses `LiteratureSearch` for fixed-origin Crossref metadata. Exa remains a distinct API for web search and content retrieval. Cancellation covers both AI planning and metadata download; model-generated URLs are rejected as search queries.
+
 Knowex only accepts direct `.exe` paths for local CLI tools on Windows. `.cmd`, `.bat`, and `.ps1` launchers are rejected because they require a shell boundary.
 
 Codex CLI and Claude Code CLI manage their own login state. Knowex does not read, copy, parse, or store CLI tokens. Codex supports explicit PNG attachments through its native `exec --image` interface; the selected model must support images. Claude Code remains text-only. Text and image tests are separate; the Codex image test can use the CLI's default model.
