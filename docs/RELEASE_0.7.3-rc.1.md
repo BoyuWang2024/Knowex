@@ -26,6 +26,8 @@
 
 ## 下载文件校验
 
+下载：[Windows x64 候选安装包](https://github.com/BoyuWang2024/Knowex/releases/download/v0.7.3-rc.1/Knowex.Setup.0.7.3-rc.1.exe) · [SHA-256 清单](https://github.com/BoyuWang2024/Knowex/releases/download/v0.7.3-rc.1/SHA256SUMS.txt)。仓库为私有，需登录有访问权限的 GitHub 账号。
+
 - 文件：`Knowex.Setup.0.7.3-rc.1.exe`
 - 大小：163,469,724 字节
 - SHA-256：`79CB41A94171ED65E13C111F3A764D68823DFBB3C52460182387757BE8920A60`

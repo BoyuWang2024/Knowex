@@ -12,7 +12,7 @@ Knowex 不替代 Zotero，不自动上传整篇文档，也不构建云端知识
 
 Windows 安装版适用于 Windows 10 及以上的 x64 系统，已包含运行环境，无需安装 Node.js 或 npm。0.7.2 修复本机 Codex 截图/OCR、增加模型下拉与双通路文献检索，保留启动动画。已在 [0.7.2 Release 页面](https://github.com/BoyuWang2024/Knowex/releases/tag/v0.7.2) 发布，可下载 [Windows x64 安装包](https://github.com/BoyuWang2024/Knowex/releases/download/v0.7.2/Knowex.Setup.0.7.2.exe) 和 [SHA-256 校验清单](https://github.com/BoyuWang2024/Knowex/releases/download/v0.7.2/SHA256SUMS.txt)。运行安装向导即可选择安装目录。仓库目前为私有，下载时须登录有仓库访问权限的 GitHub 账号。
 
-**YouTube 恢复候选版 0.7.3-rc.1：** 增补加载失败恢复与同视频重开重载，供用户手动复测。候选包已构建，但没有启动或完成安装版验收，原始黑屏原因尚未确认；变更、校验值与复测步骤见[候选版本说明](docs/RELEASE_0.7.3-rc.1.md)。正式版仍为 0.7.2。
+**YouTube 恢复候选版 0.7.3-rc.1：** 增补加载失败恢复与同视频重开重载，已发布为[预发布版](https://github.com/BoyuWang2024/Knowex/releases/tag/v0.7.3-rc.1)，可下载[候选安装包](https://github.com/BoyuWang2024/Knowex/releases/download/v0.7.3-rc.1/Knowex.Setup.0.7.3-rc.1.exe)手动复测。候选包没有启动或完成安装版验收，原始黑屏原因尚未确认；变更、校验值与复测步骤见[候选版本说明](docs/RELEASE_0.7.3-rc.1.md)。正式版仍为 0.7.2。
 
 安装包附带 `SHA256SUMS.txt` 校验清单。此版本尚未配置代码签名；10 月 16 日测试时曾被 Windows Device Guard 拦截，10 月 18 日从同一发布包解出的程序已能启动并播放 YouTube 公开样例，但安装版完整回归仍未完成。受管理设备需遵循管理员的软件分发策略。升级保留原有设置、用户 Skills 和独立工作区。首次使用参阅[新手指南](docs/GETTING_STARTED.md)，各功能的已验证范围见[验证状态](docs/VALIDATION.md)。
 
