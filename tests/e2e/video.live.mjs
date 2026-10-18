@@ -1,5 +1,6 @@
-/** Live player diagnostics use public demo videos, with no API keys or profile
- * reuse. Network/player failures are reported, never silently counted as passes. */
+/** Live player diagnostics use public demo videos or an explicitly supplied
+ * YouTube URL, with no API keys or profile reuse. Network/player failures are
+ * reported, never silently counted as passes; production URL validation applies. */
 import { test, expect, choosePath, finishOnboarding } from './fixtures.mjs'
 test('live YouTube and Bilibili embeds report their actual playback state', async ({ knowex }, testInfo) => {
   const { page, app, workspace } = knowex
@@ -8,7 +9,7 @@ test('live YouTube and Bilibili embeds report their actual playback state', asyn
   await page.getByRole('tab', { name: '视频', exact: true }).click()
   const input = page.getByRole('textbox', { name: 'Bilibili / YouTube 链接' })
   const outcomes = []
-  for (const [name, url] of [['youtube', 'https://www.youtube.com/watch?v=M7lc1UVf-VE'], ['bilibili', 'https://www.bilibili.com/video/av170001']]) {
+  for (const [name, url] of [['youtube', process.env.KNOWEX_TEST_YOUTUBE_URL || 'https://www.youtube.com/watch?v=M7lc1UVf-VE'], ['bilibili', 'https://www.bilibili.com/video/av170001']]) {
     const errors = []
     const failed = request => errors.push({ url: request.url().split('?')[0], error: request.failure()?.errorText })
     page.on('requestfailed', failed)
@@ -29,7 +30,7 @@ test('live YouTube and Bilibili embeds report their actual playback state', asyn
         await Promise.race([video.play(), new Promise((_, reject) => setTimeout(() => reject(new Error('Media play did not start within 10 seconds')), 10000))])
       })
       await expect.poll(() => media.evaluate(video => video.currentTime), { timeout: 20000 }).toBeGreaterThan(.5)
-      mediaState = await media.evaluate(video => ({ time: video.currentTime, ready: video.readyState, paused: video.paused, error: video.error?.message }))
+      mediaState = await media.evaluate(video => ({ time: video.currentTime, ready: video.readyState, paused: video.paused, width: video.videoWidth, height: video.videoHeight, error: video.error?.message }))
       await media.evaluate(video => video.pause())
     } catch (error) { playbackError = error.message }
     const body = frame ? (await frame.locator('body').innerText().catch(() => '')).slice(0, 1200) : ''

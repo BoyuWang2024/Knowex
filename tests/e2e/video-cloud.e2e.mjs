@@ -1,5 +1,6 @@
 /** Real cloud-video IPC and HTTP aborts, using a local deterministic provider.
- * All clips, credentials and conversations are isolated synthetic fixtures. */
+ * All clips, credentials and conversations are isolated synthetic fixtures;
+ * wait for restored history before editing a reopened video's composer. */
 import { createServer } from 'node:http'
 import { copyFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -25,6 +26,8 @@ test('cloud video Stop aborts the provider, preserves the question and allows a 
     }, server.address().port)
     const path = join(root, 'cloud-video.webm'); await makeLocalVideo(page, path); await choosePath(app, path)
     await page.getByRole('button', { name: '打开本地视频', exact: true }).click()
+    await expect(page.locator('.video-recent-card.active')).toContainText('cloud-video.webm')
+    await expect(page.getByRole('button', { name: '打开本地视频', exact: true })).toBeEnabled()
     await page.locator('.workspace-tabs').getByRole('button', { name: '问答', exact: true }).click()
     const composer = page.locator('.video-context-panel .chat-input textarea')
     await composer.fill('Stop this synthetic request.'); await composer.press('Control+Enter')
@@ -52,6 +55,10 @@ test('cloud video Stop aborts the provider, preserves the question and allows a 
     await page.reload(); await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(980, 680))
     await page.getByRole('tab', { name: 'Video', exact: true }).click(); await page.locator('.video-recent-card').click()
     await page.locator('.workspace-tabs').getByRole('button', { name: 'Ask', exact: true }).click()
+    // The recent-card click starts async loading. Restored history confirms the
+    // panel has switched from no video before its video-change effect resets input.
+    await expect(page.locator('article.chat-message')).toHaveCount(3)
+    await expect(page.getByRole('button', { name: 'Open local video', exact: true })).toBeEnabled()
     state.answer = false
     await composer.fill('Stop with the keyboard.'); await composer.press('Control+Enter')
     await expect.poll(() => state.requests).toBe(3)

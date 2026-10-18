@@ -1,5 +1,7 @@
 /** Player adapters isolate platform control protocols from evidence and persistence.
- * Local media uses only registered ids; remote messages require exact frame/origin. */
+ * Local media uses only registered ids; remote messages require exact frame/origin.
+ * YouTube errors remain failures until retry or confirmed playback; retries keep
+ * the last valid position instead of trusting failed-player time resets. */
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
 import type { VideoRecord } from '@shared/domain/video'
 import { videoPlaybackUrl } from '@shared/video/video-source'
@@ -47,6 +49,7 @@ function EmbeddedVideoPlayer({ video, ref, initialSeconds, onTimestamp, onReady 
   const [error, setError] = useState('')
   const [ready, setReady] = useState(false)
   const initialPosition = useRef(initialSeconds)
+  const lastPosition = useRef(initialSeconds)
   const latestTimestamp = useRef(onTimestamp); latestTimestamp.current = onTimestamp
   const latestReady = useRef(onReady); latestReady.current = onReady
   const embedUrl = videoPlaybackUrl(video)!
@@ -58,29 +61,52 @@ function EmbeddedVideoPlayer({ video, ref, initialSeconds, onTimestamp, onReady 
   const command = useCallback((func: string, args: unknown[] = []) => post({ event: 'command', func, args, id: playerId }), [post, playerId])
   useImperativeHandle(ref, () => ({
     play: () => command('playVideo'), pause: () => command('pauseVideo'),
-    seek: value => { if (video.platform === 'youtube') command('seekTo', [value, true]); else { setSeconds(value); setVersion(v => v + 1) } }
+    seek: value => {
+      if (video.platform === 'youtube') { lastPosition.current = value; command('seekTo', [value, true]) }
+      else { setSeconds(value); setVersion(v => v + 1) }
+    }
   }), [command, video.platform])
+  const retry = (): void => {
+    if (video.platform === 'youtube') {
+      initialPosition.current = lastPosition.current
+      setSeconds(lastPosition.current)
+    }
+    setVersion(value => value + 1)
+  }
   useEffect(() => {
     setError(''); setReady(false); latestReady.current(false)
     if (video.platform !== 'youtube') return
+    let playbackFailed = false
+    const markReady = (): void => {
+      window.clearTimeout(timeout)
+      setError(''); setReady(true); latestReady.current(true)
+    }
     const onMessage = (event: MessageEvent): void => {
       if (!isTrustedYouTubePlayerMessage(event, iframe.current?.contentWindow)) return
       let data: { event?: string; info?: unknown }
       try { data = typeof event.data === 'string' ? JSON.parse(event.data) : event.data } catch { return }
       if (!data || typeof data !== 'object') return
       if (data.event === 'onReady') {
-        window.clearTimeout(timeout)
-        setReady(true); latestReady.current(true)
+        if (playbackFailed) return
+        markReady()
         if (initialPosition.current > 0) command('seekTo', [initialPosition.current, true])
         initialPosition.current = 0
       }
       if (data.event === 'onError') {
-        setError(youtubeError(Number(data.info), language)); latestReady.current(false)
+        playbackFailed = true
+        window.clearTimeout(timeout)
+        setError(youtubeError(Number(data.info), language)); setReady(false); latestReady.current(false)
       }
       if (data.event === 'infoDelivery' && data.info && typeof data.info === 'object') {
         const info = data.info as { currentTime?: number; playerState?: number }
-        if (Number.isFinite(info.currentTime)) latestTimestamp.current(Math.max(0, Math.floor(info.currentTime!)))
-        if (typeof info.playerState === 'number') { window.clearTimeout(timeout); setReady(true); latestReady.current(true) }
+        // YouTube can emit unstarted/cued messages after onError. Those do not
+        // prove recovery; actual playback (state 1) does, without a reload.
+        if (info.playerState === 1) playbackFailed = false
+        if (!playbackFailed && Number.isFinite(info.currentTime)) {
+          lastPosition.current = Math.max(0, Math.floor(info.currentTime!))
+          latestTimestamp.current(lastPosition.current)
+        }
+        if (!playbackFailed && [0, 1, 2, 3, 5].includes(info.playerState!)) markReady()
       }
     }
     window.addEventListener('message', onMessage)
@@ -96,7 +122,7 @@ function EmbeddedVideoPlayer({ video, ref, initialSeconds, onTimestamp, onReady 
       onLoad={() => { if (video.platform === 'bilibili') { setReady(true); latestReady.current(true) } }} />
     {(!ready || error) && <div className={`video-player-state ${error ? 'error' : ''}`} role="status">
       <span>{error || (language === 'en-US' ? 'Loading video…' : '正在加载视频…')}</span>
-      {error && <button className="button" onClick={() => setVersion(v => v + 1)}>{language === 'en-US' ? 'Retry' : '重试'}</button>}
+      {error && <button className="button" onClick={retry}>{language === 'en-US' ? 'Retry' : '重试'}</button>}
     </div>}
   </>
 }
