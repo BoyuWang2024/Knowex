@@ -1,4 +1,6 @@
-/** Exercises VideoService persistence, canonical Markdown notes, and cleanup around Video Ask evidence. */
+/** Exercises VideoService persistence, canonical Markdown notes, and cleanup
+ * around Video Ask evidence. Reopening retains saved notes; openedAt also tracks
+ * position edits for recency and must not be treated as a playback identity. */
 import { access, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -69,6 +71,31 @@ async function registerCompleted(service: VideoService, requestId: string, input
 }
 
 describe('VideoService', () => {
+  it('retains YouTube position, ROI and conversation across both reopen paths and updates recency on edits', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      const { service } = makeService()
+      const url = 'https://www.youtube.com/watch?v=GTXTQ_sOxak&list=PLXyB2ILBXW5GjIdxV5D-_XYFGua9IvOk4'
+      vi.setSystemTime(new Date('2026-10-18T00:00:00.000Z'))
+      const initial = await service.open({ url })
+      const roi = { x: .1, y: .2, width: .3, height: .4 }
+      const conversation = [{ id: 'saved-question', role: 'user' as const, content: 'Keep my question', createdAt: initial.openedAt }]
+      vi.setSystemTime(new Date('2026-10-18T00:01:00.000Z'))
+      await service.saveConversation({ videoId: initial.videoId, conversation })
+      const saved = await service.updatePosition({ videoId: initial.videoId, lastPositionSeconds: 37, roi })
+      expect(saved.openedAt).not.toBe(initial.openedAt)
+      vi.setSystemTime(new Date('2026-10-18T00:02:00.000Z'))
+      const recent = await service.openRecent(initial.videoId)
+      expect(recent.openedAt).not.toBe(saved.openedAt)
+      expect(recent).toMatchObject({ id: initial.id, lastPositionSeconds: 37, roi, conversation })
+      vi.setSystemTime(new Date('2026-10-18T00:03:00.000Z'))
+      const sameUrl = await service.open({ url })
+      expect(sameUrl.openedAt).not.toBe(recent.openedAt)
+      expect(sameUrl).toMatchObject({ id: initial.id, lastPositionSeconds: 37, roi, conversation })
+      expect(await service.list()).toHaveLength(1)
+    } finally { vi.useRealTimers() }
+  })
+
   it('merges concurrent knowledge edits instead of replacing unrelated fields with stale values', async () => {
     const { service, repository, path } = makeService()
     const video = await service.open({ url: 'dQw4w9WgXcQ' })

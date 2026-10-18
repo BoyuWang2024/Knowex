@@ -1,6 +1,6 @@
 {
   "name": "knowex",
-  "version": "0.7.2",
+  "version": "0.7.3-rc.1",
   "description": "Local-first research document reader with region-based notes and vision AI.",
   "author": "bywang",
   "main": "./out/main/index.js",

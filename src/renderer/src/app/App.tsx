@@ -1,7 +1,8 @@
 /** Root renderer composition; feature behavior stays in dedicated hooks and feature modules.
  * Workspace-scoped sibling dialogs need distinct keys to avoid orphaned overlays.
  * Evidence selection persists in notes, but page outlines are shown only there.
- * Startup gates interaction until initialization settles; onboarding follows it. */
+ * Startup gates interaction until initialization settles; onboarding follows it.
+ * Video playback identity is forwarded from the session hook, never inferred from edits. */
 import { AI_SETTINGS_CHANGED } from '../features/ai/useAIInference'
 import { BookOpen, Bot, Brain, CheckCircle2, FileText, FolderOpen, Scan, Settings, TriangleAlert, Video as VideoIcon, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
@@ -288,7 +289,7 @@ export function App(): React.JSX.Element {
 
   const documentRight = <RegionPanel key={session.workspace.path ?? 'none'} beforeLeave={session.beforeLeave} draftScope={session.workspace.path ?? ''} onConfigureAI={() => openSettings('ai')} aiLabel={activeAIConnection ? `${activeAIConnection.name} / ${activeAIConnection.model ?? activeAIConnection.transport}` : undefined} section={researchView === 'ask' ? 'ai' : researchView === 'search' ? 'exa' : 'notes'} onReturnSource={() => setView('reader')} regions={session.regions} trash={session.trash} transientImages={transientImages} activeRegionId={session.activeRegionId} toolRequest={annotationToolRequest} busy={session.busy} memoryEnabled={memory.settings.enabled} aiTransport={activeAIConnection?.transport} onSelect={session.selectRegion} onCloseEditor={() => session.setActiveRegionId(undefined)} onConfigureExa={() => openSettings('exa')} onSave={session.saveRegion} onDelete={async (region) => requestDelete(region)} onRestore={session.restoreRegion} onPurge={session.purgeRegion} onRemoveTransientImage={(id) => setTransientImages((value) => value.filter((image) => image.id !== id))} onAsk={session.askAI} onCancelAsk={session.cancelAI} onMemoryChanged={() => void memory.refresh()} onMemoryError={showError} />
 
-  const videoCenter = <VideoViewer video={video.current} seekRequest={video.seekRequest} timestampSeconds={video.timestampSeconds} roi={video.roi} capturedFrame={video.capturedFrame} busy={video.busy} onTimestampChange={video.setTimestampSeconds} onPersistTimestamp={(seconds) => video.updatePosition(seconds)} onRoiChange={(roi) => void video.updatePosition(video.timestampSeconds, roi, !roi)} onCapture={video.captureFrame} />
+  const videoCenter = <VideoViewer video={video.current} playbackSessionId={video.playbackSessionId} seekRequest={video.seekRequest} timestampSeconds={video.timestampSeconds} roi={video.roi} capturedFrame={video.capturedFrame} busy={video.busy} onTimestampChange={video.setTimestampSeconds} onPersistTimestamp={(seconds) => video.updatePosition(seconds)} onRoiChange={(roi) => void video.updatePosition(video.timestampSeconds, roi, !roi)} onCapture={video.captureFrame} />
   const videoRight = <VideoContextPanel key={session.workspace.path ?? 'none'} recordDrafts={video.recordDrafts} onKnowledgeDraft={video.setKnowledgeDraft} ocrText={video.ocrText} onOcrText={video.setOcrText} onConfigureAI={() => openSettings('ai')} section={researchView === 'ask' ? 'chat' : researchView === 'notes' ? 'records' : 'context'} video={video.current} timestampSeconds={video.timestampSeconds} transcript={video.transcript} capturedFrame={video.capturedFrame} knowledge={video.knowledge} busy={video.busy} aiTransport={activeAIConnection?.transport} onAsk={video.ask} onStartAgentAsk={video.startAgentAsk} onUpdateKnowledge={video.updateKnowledge} onJump={video.jump} />
 
   return (

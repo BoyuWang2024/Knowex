@@ -1,4 +1,5 @@
-/** Shared video controls. Adapters own playback; captures wait for overlay removal. */
+/** Shared video controls. Adapters own playback; captures wait for overlay removal.
+ * Forward explicit-open identity without tying reloads to position/ROI edits. */
 import { Camera, Crosshair, Pause, Play, RotateCcw, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { CapturedFrame, NormalizedRect, VideoRecord } from '@shared/domain/models'
@@ -9,6 +10,7 @@ import { VideoPlayer, type VideoPlayerHandle } from './VideoPlayer'
 
 interface Props {
   video: VideoRecord | null
+  playbackSessionId: number
   timestampSeconds: number
   seekRequest?: { seconds: number; sequence: number }
   roi?: NormalizedRect
@@ -20,7 +22,7 @@ interface Props {
   onCapture(bounds: DOMRect): Promise<void>
 }
 
-export function VideoViewer({ video, timestampSeconds, seekRequest, roi, capturedFrame, busy, onTimestampChange, onPersistTimestamp, onRoiChange, onCapture }: Props): React.JSX.Element {
+export function VideoViewer({ video, playbackSessionId, timestampSeconds, seekRequest, roi, capturedFrame, busy, onTimestampChange, onPersistTimestamp, onRoiChange, onCapture }: Props): React.JSX.Element {
   const { language } = useI18n()
   const en = language === 'en-US'
   const surface = useRef<HTMLDivElement>(null)
@@ -71,7 +73,7 @@ export function VideoViewer({ video, timestampSeconds, seekRequest, roi, capture
     <div className="video-stage-wrap">
       {video.platform === 'bilibili' && <p className="video-platform-hint">{en ? 'Bilibili: use the player controls, then enter the current seconds to capture or take notes.' : 'Bilibili：使用播放器控制播放，填写当前秒数后截帧或记笔记。'}</p>}
       <div className={capturing ? 'video-stage capturing' : 'video-stage'} ref={surface} data-player-status={ready ? 'ready' : 'loading'}>
-        <VideoPlayer key={video.videoId} ref={player} video={video} capturing={capturing} initialSeconds={video.lastPositionSeconds} onTimestamp={onTimestampChange} onReady={setReady} />
+        <VideoPlayer key={video.videoId} ref={player} video={video} playbackSessionId={playbackSessionId} capturing={capturing} initialSeconds={video.lastPositionSeconds} onTimestamp={onTimestampChange} onReady={setReady} />
         {!capturing && <VideoRoiOverlay key={video.videoId + String(picking)} roi={roi} picking={picking} onChange={next => { onRoiChange(next); setPicking(false) }} />}
       </div>
     </div>

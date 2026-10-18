@@ -1,7 +1,8 @@
 /** Player adapters isolate platform control protocols from evidence and persistence.
  * Local media uses only registered ids; remote messages require exact frame/origin.
  * YouTube errors remain failures until retry or confirmed playback; retries keep
- * the last valid position instead of trusting failed-player time resets. */
+ * the last valid position instead of trusting failed-player time resets. Explicit
+ * YouTube reopen replaces its adapter; ordinary record edits must not reload it. */
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
 import type { VideoRecord } from '@shared/domain/video'
 import { videoPlaybackUrl } from '@shared/video/video-source'
@@ -11,6 +12,7 @@ import { useI18n } from '../../i18n/I18nProvider'
 export interface VideoPlayerHandle { play(): void; pause(): void; seek(seconds: number): void }
 interface Props {
   video: VideoRecord
+  playbackSessionId: number
   capturing: boolean
   initialSeconds: number
   onTimestamp(seconds: number): void
@@ -19,7 +21,11 @@ interface Props {
 }
 
 export function VideoPlayer(props: Props): React.JSX.Element {
-  return props.video.platform === 'local' ? <LocalVideoPlayer {...props} /> : <EmbeddedVideoPlayer {...props} />
+  if (props.video.platform === 'local') return <LocalVideoPlayer {...props} />
+  // The renderer session owns explicit opens. openedAt cannot be used here:
+  // saving playback position updates recency too and must not restart playback.
+  const key = props.video.platform === 'youtube' ? `${props.video.videoId}:${props.playbackSessionId}` : undefined
+  return <EmbeddedVideoPlayer key={key} {...props} />
 }
 
 function LocalVideoPlayer({ video, ref, capturing, initialSeconds, onTimestamp, onReady }: Props): React.JSX.Element {

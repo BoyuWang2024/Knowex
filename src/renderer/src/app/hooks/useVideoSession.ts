@@ -1,5 +1,7 @@
 /** Workspace-owned video session. Drafts survive view/video changes; generations
- * prevent async results from repopulating another workspace's renderer state. */
+ * prevent async results from repopulating another workspace's renderer state.
+ * The transient playback identity advances only after an explicit open succeeds,
+ * independently of persisted recency/position updates. */
 import type { AIInferenceOptions } from '@shared/domain/ai-inference'
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { AskVideoResult, CapturedFrame, ChatMessage, NormalizedRect, TranscriptSegment, VideoKnowledgeItem, VideoRecord } from '@shared/domain/models'
@@ -25,6 +27,7 @@ export function useVideoSession({ workspacePath, flash, showError }: Options) {
   const { t } = useI18n()
   const [videos, setVideos] = useState<VideoRecord[]>([])
   const [current, setCurrent] = useState<VideoRecord | null>(null)
+  const [playbackSessionId, setPlaybackSessionId] = useState(0)
   const [timestampSeconds, setTimestampSeconds] = useState(0)
   const [roi, setRoi] = useState<NormalizedRect>()
   const [capturedFrame, setCapturedFrame] = useState<CapturedFrame>()
@@ -85,6 +88,7 @@ export function useVideoSession({ workspacePath, flash, showError }: Options) {
       positionSequence.current += 1
       currentVideoId.current = record.videoId
       setCurrent(record)
+      setPlaybackSessionId(sequence)
       setTimestampSeconds(record.lastPositionSeconds)
       setRoi(record.roi)
       setCapturedFrame(undefined)
@@ -203,7 +207,7 @@ export function useVideoSession({ workspacePath, flash, showError }: Options) {
   const setKnowledgeDraft = (id: string, value: string): void => setRecordDrafts(drafts => ({ ...drafts, [id]: value }))
 
   return {
-    videos, current, timestampSeconds, setTimestampSeconds, roi, setRoi, capturedFrame, transcript, knowledge, recordDrafts, setKnowledgeDraft, busy, seekRequest, ocrText, setOcrText,
+    videos, current, playbackSessionId, timestampSeconds, setTimestampSeconds, roi, setRoi, capturedFrame, transcript, knowledge, recordDrafts, setKnowledgeDraft, busy, seekRequest, ocrText, setOcrText,
     refreshVideos, open, openLocal, openRecent, updatePosition, captureFrame, ask, startAgentAsk, updateKnowledge, jump
   }
 
