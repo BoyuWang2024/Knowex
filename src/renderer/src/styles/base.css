@@ -44,6 +44,10 @@
   --radius-md: 10px;
   --radius-lg: 14px;
   --control-height: 36px;
+  --document-tab-min: 180px;
+  --titlebar-height: 44px;
+  --window-control-width: 46px;
+  --paper-divider-width: 6px;
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;

@@ -9,18 +9,22 @@ import type { MarkupRequest } from '../../features/reader/PdfReader'
 import { useI18n } from '../../i18n/I18nProvider'
 import { readReadingResume } from '../reading-resume'
 import type { ReadingResume } from '../reading-resume'
-import { closeDocumentTab, readDocumentTabs, saveDocumentTabs, type DocumentTabsState } from '../document-tabs'
+import { moveDocumentTab, closeDocumentTab, readDocumentTabs, saveDocumentTabs, type DocumentTabsState } from '../document-tabs'
 import type { LocalFolderLocationInput } from '@shared/contracts/schemas/library-folders'
 import type { AppNotice } from './useNotice'
 import type { MemorySourceLocator } from '@shared/domain/memory'
+// Both memory citations and comparison panes navigate by logical document evidence.
+type DocumentSource = Pick<MemorySourceLocator, 'documentId' | 'regionId' | 'pageOrSlide'>
 
 interface Options {
+  /** Secondary readers/windows must not replace the primary tab restore record. */
+  persistTabs?: boolean
   flash(kind: AppNotice['kind'], text: string): void
   showError(error: unknown): void
   onRestore(resume?: ReadingResume): void
 }
 
-export function useDocumentSession({ flash, showError, onRestore }: Options) {
+export function useDocumentSession({ flash, showError, onRestore, persistTabs = true }: Options) {
   const { t } = useI18n()
   const [workspace, setWorkspace] = useState<WorkspaceStatus>({ path: null, ready: false })
   const [documents, setDocuments] = useState<DocumentRecord[]>([])
@@ -44,7 +48,7 @@ export function useDocumentSession({ flash, showError, onRestore }: Options) {
   const updateTabs = (next: DocumentTabsState, path = workspaceRef.current.path): void => {
     tabsRef.current = next
     setTabs(next)
-    if (path) { try { saveDocumentTabs(localStorage, path, next) } catch (error) { showError(error) } }
+    if (path && persistTabs) { try { saveDocumentTabs(localStorage, path, next) } catch (error) { showError(error) } }
   }
 
   const refreshRegions = async (): Promise<void> => {
@@ -57,7 +61,7 @@ export function useDocumentSession({ flash, showError, onRestore }: Options) {
     setTrash(deleted)
   }
 
-  const applyResult = async (result: OpenDocumentResult, generation: number, source?: MemorySourceLocator): Promise<boolean> => {
+  const applyResult = async (result: OpenDocumentResult, generation: number, source?: DocumentSource): Promise<boolean> => {
     const [hydratedRegions, trashedRegions] = await Promise.all([
       window.knowex.region.list(result.document.id),
       window.knowex.region.listTrash(result.document.id)
@@ -92,7 +96,7 @@ export function useDocumentSession({ flash, showError, onRestore }: Options) {
     return true
   }
 
-  const navigate = async (open: () => Promise<OpenDocumentResult | null>, options?: { source: MemorySourceLocator; throwOnError: true }): Promise<void> => {
+  const navigate = async (open: () => Promise<OpenDocumentResult | null>, options?: { source: DocumentSource; throwOnError: true }): Promise<void> => {
     const generation = ++navigation.current
     setBusy(true)
     try {
@@ -112,13 +116,13 @@ export function useDocumentSession({ flash, showError, onRestore }: Options) {
   }
   const loadResult = (result: OpenDocumentResult): Promise<void> => navigate(async () => result)
 
-  const initialize = async (status: WorkspaceStatus, documents: DocumentRecord[]): Promise<void> => {
+  const initialize = async (status: WorkspaceStatus, documents: DocumentRecord[], initialDocumentId?: string): Promise<void> => {
     workspaceRef.current = status
     setWorkspace(status)
     setDocuments(documents)
     const saved = status.path ? readDocumentTabs(localStorage, status.path, documents.map(document => document.id)) : undefined
     const legacy = status.path ? readReadingResume(localStorage, status.path) : undefined
-    const next = saved ?? (legacy && documents.some(document => document.id === legacy.documentId) ? { ids: [legacy.documentId], activeId: legacy.documentId } : { ids: [] })
+    const next = initialDocumentId ? { ids: [initialDocumentId], activeId: initialDocumentId } : saved ?? (legacy && documents.some(document => document.id === legacy.documentId) ? { ids: [legacy.documentId], activeId: legacy.documentId } : { ids: [] })
     updateTabs(next, status.path)
     if (next.activeId) await navigate(() => window.knowex.document.openRecent(next.activeId!))
     else onRestore()
@@ -146,10 +150,13 @@ export function useDocumentSession({ flash, showError, onRestore }: Options) {
   const openRecent = async (documentId: string): Promise<void> => {
     await navigate(() => window.knowex.document.openRecent(documentId))
   }
-  const openSource = async (source: MemorySourceLocator): Promise<void> => {
+  const openSource = async (source: DocumentSource): Promise<void> => {
     const documentId = source.documentId
     if (!documentId) throw new Error('Document source is missing.')
     await navigate(() => window.knowex.document.openRecent(documentId), { source, throwOnError: true })
+  }
+  const moveTab = (id: string, targetId: string): void => {
+    if (!busy) updateTabs(moveDocumentTab(tabsRef.current, id, targetId))
   }
   const selectTab = async (documentId: string): Promise<void> => {
     if (documentId === current?.document.id) { ++navigation.current; setBusy(false); return }
@@ -295,7 +302,7 @@ export function useDocumentSession({ flash, showError, onRestore }: Options) {
   }
 
   return {
-    tabs, initialize, closeTab, selectTab, openFolderDocument, reloadCurrent, beforeLeave,
+    tabs, initialize, closeTab, selectTab, moveTab, openFolderDocument, reloadCurrent, beforeLeave,
     workspace, setWorkspace, documents, setDocuments, current, regions, trash, activeRegionId, setActiveRegionId,
     page, setPage, totalPages, setTotalPages, scale, setScale, activeTool, setActiveTool, busy, setBusy,
     loadResult, refreshRegions, chooseWorkspace, openLocal, openRecent, openSource, capture, createMarkup, saveRegion, deleteRegion, restoreRegion, purgeRegion, selectRegion, askAI, cancelAI

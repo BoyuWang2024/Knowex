@@ -27,7 +27,7 @@ export function useNotice(): {
   const flash = useCallback((kind: AppNotice['kind'], text: string): void => {
     window.clearTimeout(timer.current)
     setNotice({ kind, text })
-    timer.current = window.setTimeout(dismiss, 4500)
+    timer.current = window.setTimeout(dismiss, kind === 'success' ? 2800 : 6000)
   }, [dismiss])
   return {
     notice,

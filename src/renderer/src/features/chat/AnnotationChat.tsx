@@ -30,7 +30,7 @@ interface Props {
   onError(error: unknown): void
   aiLabel?: string
   aiTransport?: AITransport
-  onExcerpt?(message: ChatMessage): void
+  onExcerpt?(message: ChatMessage): Promise<void>
 }
 
 export interface TransientChatImage {

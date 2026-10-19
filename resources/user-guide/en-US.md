@@ -26,9 +26,15 @@ Each document opens in a tab. Switching restores its page, zoom, selected note a
 
 Folders load one level at a time, up to 1,000 entries per level. Add a subfolder directly for very large or deep collections. The tree does not follow symbolic links or junctions. If a file moves, open its new location; earlier notes remain in the workspace.
 
+Drag a document tab outside to open a separate window, or choose **Read side by side** to compare two papers. Drag the divider to resize. **My folders** groups library documents without moving source files; deleting a group retains documents and notes. These groups are independent of authorized disk folders.
+
+## Temporary translation
+
+Select text or capture an area, choose **Translate**, select a language and start translation. The temporary source selection stays visible. Drag the panel by its header or edge; closing it creates no note or image file. Expand the connection name to select task parameters. Copying preserves Markdown. Save a note explicitly when needed.
+
 ## Evidence, screenshots and notes
 
-A capture stays anchored to the document when you open Notes, resize panes or zoom. Escape or Cancel clears an unsaved selection. After saving, a small camera marker opens its note without covering the page with a large rectangle.
+A capture stays anchored to the document when you open Notes, resize panes or zoom. Escape or Cancel clears an unsaved selection. After saving, only the selected note shows its outline. Double-click the saved image area in the source to open its note.
 
 Text selections become highlights or underlines. Page notes hold ideas without a text selection. Records can contain the page, source text or image, title, annotation, color, tags and conversation. Note search covers the current document's titles, annotations, tags and source text.
 

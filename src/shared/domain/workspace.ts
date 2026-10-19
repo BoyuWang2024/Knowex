@@ -15,6 +15,8 @@ export interface WorkspaceIndexV1 {
 }
 
 export interface WorkspaceIndex {
+  /** Optional additive field: older v2 indexes are read as an empty library. */
+  libraryFolders?: import('./library').LibraryFolder[]
   version: 2
   workspaceId: string
   documents: DocumentRecord[]

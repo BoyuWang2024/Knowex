@@ -7,7 +7,9 @@ const key = (workspace: string, documentId?: string): string => `knowex:resume:v
 export function parseReadingResume(raw: string | null): ReadingResume | undefined {
   try {
     const value = JSON.parse(raw ?? 'null') as ReadingResume | null
-    if (!value || value.version !== 1 || typeof value.documentId !== 'string' || !value.documentId || !Number.isInteger(value.page) || value.page < 1 || !Number.isFinite(value.scale) || value.scale < 0.45 || value.scale > 3 || !views.includes(value.view)) return undefined
+    // Width-fit in narrow comparison panes can be below the manual zoom minimum.
+    // This widens v1 reads while retaining every previously valid saved record.
+    if (!value || value.version !== 1 || typeof value.documentId !== 'string' || !value.documentId || !Number.isInteger(value.page) || value.page < 1 || !Number.isFinite(value.scale) || value.scale < 0.1 || value.scale > 3 || !views.includes(value.view)) return undefined
     return { version: 1, documentId: value.documentId, page: value.page, scale: value.scale, view: value.view, activeRegionId: typeof value.activeRegionId === 'string' ? value.activeRegionId : undefined }
   } catch { return undefined }
 }
@@ -15,7 +17,7 @@ export function readReadingResume(storage: Pick<Storage, 'getItem'>, workspace: 
   try { return parseReadingResume(storage.getItem(key(workspace, documentId))) } catch { return undefined }
 }
 /** Synchronous small writes persist before window close, without async unload work. */
-export function saveReadingResume(storage: Pick<Storage, 'setItem'>, workspace: string, value: ReadingResume): void {
+export function saveReadingResume(storage: Pick<Storage, 'setItem'>, workspace: string, value: ReadingResume, updateLast = true): void {
   storage.setItem(key(workspace, value.documentId), JSON.stringify(value))
-  storage.setItem(key(workspace), JSON.stringify(value))
+  if (updateLast) storage.setItem(key(workspace), JSON.stringify(value))
 }

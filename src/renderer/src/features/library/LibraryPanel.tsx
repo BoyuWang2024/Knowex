@@ -3,6 +3,7 @@ import { BookOpen, FileText, FolderClock } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import type { DocumentRecord, ZoteroAttachment } from '@shared/domain/models'
 import { useI18n } from '../../i18n/I18nProvider'
+import { DOCUMENT_MIME } from './document-drag'
 import { ZoteroCollectionTree } from './ZoteroCollectionTree'
 
 interface Props {
@@ -30,7 +31,7 @@ export function LibraryPanel({ folders, documents, zoteroAttachments, activeDocu
       <div className="document-list">
         {documents.length === 0 && <p className="empty-copy">{t('library.empty')}</p>}
         {documents.map((document) => (
-          <button type="button" key={document.id} className={`document-item ${document.id === activeDocumentId ? 'active' : ''}`} onClick={() => onOpen(document.id)}>
+          <button type="button" draggable onDragStart={event => { event.dataTransfer.setData(DOCUMENT_MIME, document.id); event.dataTransfer.effectAllowed = 'copy' }} key={document.id} className={`document-item ${document.id === activeDocumentId ? 'active' : ''}`} onClick={() => onOpen(document.id)}>
             <FileText size={16} />
             <span><strong>{document.title}</strong><small>{document.source === 'zotero' ? 'Zotero' : document.kind.toUpperCase()} · {new Date(document.openedAt).toLocaleDateString(language)}</small></span>
           </button>

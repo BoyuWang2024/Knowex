@@ -3,11 +3,11 @@ import type { AppLanguage, AppSettingsPublic } from '../../shared/domain/models'
 import { createAppServices } from '../app-services'
 import type { ConfigStore } from '../storage/config-store'
 import { registerAgentHandlers } from './register-agent-handlers'
+import { registerMenuHandlers } from './register-menu-handlers'
 import { registerDocumentHandlers } from './register-document-handlers'
 import { registerExaHandlers } from './register-exa-handlers'
 import { registerHelpHandlers } from './register-help-handlers'
 import { registerMemoryHandlers } from './register-memory-handlers'
-import { registerMenuHandlers } from './register-menu-handlers'
 import { registerRegionHandlers } from './register-region-handlers'
 import { registerSettingsHandlers } from './register-settings-handlers'
 import { registerVideoHandlers } from './register-video-handlers'
@@ -26,11 +26,11 @@ export function registerIpcHandlers({ config, onLanguageChanged, onAppSettingsCh
   const services = createAppServices(config)
   registerWorkspaceHandlers(services)
   registerDocumentHandlers(services)
+  registerMenuHandlers()
   registerExaHandlers(services)
   registerResearchHandlers(services)
   registerHelpHandlers()
   registerMemoryHandlers(services)
-  registerMenuHandlers()
   registerRegionHandlers(services)
   registerVideoHandlers(services)
   registerAgentHandlers(services)

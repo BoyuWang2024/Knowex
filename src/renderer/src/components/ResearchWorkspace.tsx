@@ -7,6 +7,7 @@ import { useI18n } from '../i18n/I18nProvider'
 
 export type WorkspaceView = 'reader' | 'library' | 'notes' | 'ask' | 'search'
 interface Props {
+  captureActive?: boolean
   documentTabs?: ReactNode
   view: WorkspaceView
   onView(view: WorkspaceView): void
@@ -18,7 +19,7 @@ interface Props {
   navigationHost: HTMLElement | null
   navigationActions: ReactNode
 }
-export function ResearchWorkspace({ documentTabs, view, onView, title, reader, library, research, appearance, navigationHost, navigationActions }: Props): React.JSX.Element {
+export function ResearchWorkspace({ captureActive, documentTabs, view, onView, title, reader, library, research, appearance, navigationHost, navigationActions }: Props): React.JSX.Element {
   const { language } = useI18n()
   const en = language === 'en-US'
   const labels = { reader: en ? 'Read / watch' : '阅读 / 观看', library: en ? 'Library' : '资料库', notes: en ? 'Notes' : '笔记', ask: en ? 'Ask' : '问答', search: en ? 'Search' : '检索' }
@@ -26,6 +27,7 @@ export function ResearchWorkspace({ documentTabs, view, onView, title, reader, l
   const [detached, setDetached] = useState(false)
   const [windowError, setWindowError] = useState(false)
   const [sourceVisible, setSourceVisible] = useState(true)
+  useEffect(() => { if (captureActive) setSourceVisible(true) }, [captureActive])
   const [sourceWidth, setSourceWidth] = useState(55)
   const body = useRef<HTMLDivElement>(null)
   const dock = useRef<HTMLDivElement>(null)

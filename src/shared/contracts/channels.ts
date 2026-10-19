@@ -1,5 +1,10 @@
 /** Single authority for privileged renderer/main channel names. */
 export const IPC_CHANNELS = {
+  windowControl: 'window:control',
+  windowDocument: 'window:document',
+  libraryList: 'library:list',
+  libraryMutate: 'library:mutate',
+  aiTranslate: 'ai:translate-selection',
   skillsList: 'skills:list',
   skillsDetail: 'skills:detail',
   skillsPreview: 'skills:preview',

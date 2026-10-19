@@ -6,6 +6,10 @@ import { AI_SETTINGS_CHANGED } from '../features/ai/useAIInference'
 import { BookOpen, Bot, Brain, CheckCircle2, FileText, FolderOpen, Scan, Settings, TriangleAlert, Video as VideoIcon, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { AIProviderPresetPublic, AISettingsPublic, AppSettingsPublic, RegionRecord, ZoteroWebSettingsPublic } from '@shared/domain/models'
+import { WindowControls } from '../components/WindowControls'
+import { DocumentComparison } from '../components/DocumentComparison'
+import { ComparisonReader } from '../features/reader/ComparisonReader'
+import { LibraryFolders } from '../features/library/LibraryFolders'
 import { ApplicationMenu } from '../components/ApplicationMenu'
 import { saveReadingResume } from './reading-resume'
 import { ResearchWorkspace, type WorkspaceView } from '../components/ResearchWorkspace'
@@ -30,7 +34,7 @@ import { VideoContextPanel } from '../features/video/VideoContextPanel'
 import { VideoLibraryPanel } from '../features/video/VideoLibraryPanel'
 import { VideoViewer } from '../features/video/VideoViewer'
 import type { TransientChatImage } from '../features/chat/AnnotationChat'
-import type { AnnotationToolRequest, EvidenceTool } from '../features/research/evidence-workflow'
+import type { AnnotationToolRequest, PersistentEvidenceTool } from '../features/research/evidence-workflow'
 import { useI18n } from '../i18n/I18nProvider'
 import { useDocumentSession } from './hooks/useDocumentSession'
 import { useMemory } from './hooks/useMemory'
@@ -50,6 +54,8 @@ export function App(): React.JSX.Element {
   const { t, language } = useI18n()
   const memoryText = MEMORY_TEXT[language]
   const { notice, flash, showError, dismiss } = useNotice()
+  const [launchDocument] = useState(() => new URLSearchParams(window.location.search).get('document') ?? undefined)
+  const [comparisonId, setComparisonId] = useState<string>()
   const resumeInitialized = useRef(false)
   const resumeSaveFailed = useRef(false)
   const restoringSelection = useRef(false)
@@ -77,7 +83,7 @@ export function App(): React.JSX.Element {
   const [startupReady, setStartupReady] = useState(false)
   const startupPhase = useStartupTransition(startupReady)
   const startupVisible = startupPhase !== 'complete'
-  const session = useDocumentSession({ flash, showError, onRestore: resume => { restoringSelection.current = Boolean(resume?.activeRegionId); setView(resume?.view ?? 'reader') } })
+  const session = useDocumentSession({ flash, showError, persistTabs: !launchDocument, onRestore: resume => { restoringSelection.current = Boolean(resume?.activeRegionId); setView(resume?.view ?? 'reader') } })
   const imageScope = `${session.workspace.path ?? ''}:${session.current?.document.id ?? ''}`
   const transientImages = documentImages[imageScope] ?? []
   const setTransientImages = (update: (images: TransientChatImage[]) => TransientChatImage[]): void => { setDocumentImages(current => ({ ...current, [imageScope]: update(current[imageScope] ?? []) })) }
@@ -129,7 +135,7 @@ export function App(): React.JSX.Element {
       setZoteroWebSettings(zoteroSettings)
       setAppSettings(preferences)
       setOnboardingOpen(!onboarding.completed)
-      await session.initialize(workspace, documents)
+      await session.initialize(workspace, documents, launchDocument)
       if (!cancelled) resumeInitialized.current = true
     }).catch(error => { if (!cancelled) { resumeInitialized.current = true; showError(error) } })
       .finally(() => { if (!cancelled) setStartupReady(true) })
@@ -139,7 +145,7 @@ export function App(): React.JSX.Element {
   useEffect(() => {
     if (!resumeInitialized.current || !session.workspace.path || !session.current || contentMode !== 'documents') return
     try {
-      saveReadingResume(localStorage, session.workspace.path, { version: 1, documentId: session.current.document.id, page: session.page, scale: session.scale, view, activeRegionId: session.activeRegionId })
+      saveReadingResume(localStorage, session.workspace.path, { version: 1, documentId: session.current.document.id, page: session.page, scale: session.scale, view, activeRegionId: session.activeRegionId }, !launchDocument)
     } catch (error) {
       if (!resumeSaveFailed.current) { resumeSaveFailed.current = true; showError(error) }
     }
@@ -190,14 +196,12 @@ export function App(): React.JSX.Element {
     else void session.deleteRegion(region)
   }
 
-  const openAnnotationTool = (region: RegionRecord | undefined, tool: EvidenceTool): void => {
+  const openAnnotationTool = (region: RegionRecord | undefined, tool: PersistentEvidenceTool): void => {
     if (!region) return
-    const translated = tool === 'translate'
     setAnnotationToolRequest({
       requestId: crypto.randomUUID(),
       regionId: region.note.id,
-      tool: translated ? 'ai' : tool,
-      initialQuestion: translated ? t('evidence.translatePrompt') : undefined
+      tool
     })
     setView(tool === 'exa' ? 'search' : 'ask')
   }
@@ -232,7 +236,6 @@ export function App(): React.JSX.Element {
     if (command === 'choose-workspace') void session.chooseWorkspace()
     if (command === 'capture-region' && contentMode === 'documents' && session.current && !session.busy) {
       session.setActiveTool((value) => value === 'capture' ? 'none' : 'capture')
-      setView('reader')
     }
     if (command === 'highlight-text' && contentMode === 'documents' && session.current && !session.busy) session.setActiveTool((value) => value === 'highlight' ? 'none' : 'highlight')
     if (command === 'add-page-note' && contentMode === 'documents' && session.current && !session.busy) session.setActiveTool((value) => value === 'note' ? 'none' : 'note')
@@ -248,8 +251,42 @@ export function App(): React.JSX.Element {
     if (command === 'toggle-right-sidebar') setRightOpen((value) => !value)
   }), [contentMode, session.current, session.busy, session.totalPages, session.tabs, zoteroWebSettings.configured, language, startupVisible])
 
+  // Reuse the guarded source-navigation workflow before opening the secondary note editor.
+  const activateComparison = async (id: string, regionId?: string, tool?: PersistentEvidenceTool, remove?: boolean): Promise<void> => {
+    try {
+      const previous = session.current?.document.id
+      await session.openSource({ documentId: id, regionId })
+      setComparisonId(previous && previous !== id ? previous : undefined)
+      const region = regionId ? (await window.knowex.region.list(id)).find(item => item.note.id === regionId) : undefined
+      if (region && remove) setDeleteCandidate(region)
+      else if (region && tool) openAnnotationTool(region, tool)
+    } catch (error) { showError(error) }
+  }
+  const compareDocument = (id: string): void => {
+    // Drag payloads are IDs from this workspace, not arbitrary files or URLs.
+    if (session.busy || !session.documents.some(document => document.id === id)) return
+    if (!session.current) { void session.selectTab(id); return }
+    if (id === session.current?.document.id) {
+      const other = session.tabs.ids.find(value => value !== id)
+      if (!other) { flash('error', language === 'en-US' ? 'Open another document first.' : '请先打开另一篇文献。'); return }
+      setComparisonId(other)
+    } else setComparisonId(id)
+    setView('reader')
+  }
+  const detachDocument = async (id: string, onlyIfOutside?: boolean): Promise<void> => {
+    try {
+      await session.beforeLeave.current?.()
+      if (await window.knowex.window.openDocument(id, onlyIfOutside)) {
+        if (comparisonId === id) setComparisonId(undefined)
+        await session.closeTab(id)
+      }
+    } catch (error) { showError(error) }
+  }
+  useEffect(() => { setComparisonId(undefined) }, [session.workspace.path])
+
   const documentCenter = session.current ? (
     <PdfReader
+      autoFitWidth={Boolean(comparisonId && comparisonId !== session.current.document.id)}
       onRetry={() => { void session.reloadCurrent() }}
       preferenceScope={`${session.workspace.path}:${session.current.document.id}`}
       key={`${session.workspace.path}:${session.current.document.id}`}
@@ -295,8 +332,13 @@ export function App(): React.JSX.Element {
     <div className="app-frame" data-starting={startupPhase === 'loading'} style={appearanceTokens(appSettings.appearance)}>
       <StartupSplash phase={startupPhase} language={language} />
     <div className="app-shell" inert={startupVisible} aria-hidden={startupVisible || undefined}>
-      <header className="topbar">
+      <div className="application-header">
+      <header className="titlebar">
         <div className="brand"><div className="brand-mark">K</div><strong>Knowex</strong></div>
+        {contentMode === 'documents' && <DocumentTabs documents={session.tabs.ids.map(id => session.documents.find(document => document.id === id)).filter((document): document is NonNullable<typeof document> => Boolean(document))} activeId={session.tabs.activeId} busy={session.busy} onSelect={id => { if (comparisonId === id) setComparisonId(session.current?.document.id); void session.selectTab(id) }} onClose={id => { if (comparisonId === id) setComparisonId(undefined); void session.closeTab(id) }} onCompare={compareDocument} onMove={session.moveTab} onDetach={(id, outside) => void detachDocument(id, outside)} />}
+        <div className="titlebar-drag-space" /><WindowControls onError={showError} />
+      </header>
+      <header className="topbar">
         <ApplicationMenu onError={showError} />
         <div className="toolbar">
           <div className="mode-switch" role="tablist" aria-label={t('app.workMode')}>
@@ -311,20 +353,21 @@ export function App(): React.JSX.Element {
         </button>
         <button type="button" className={`button memory-entry ${memory.status.status}`} title={t('app.memoryCenter')} onClick={() => setMemoryOpen(true)}><Brain size={18} />{language === 'en-US' ? 'Memory' : '记忆'}</button>
         <button type="button" className="icon-button" title={t('app.settings')} onClick={() => openSettings()}><Settings size={18} /></button>
-        <div className="topbar-navigation" ref={setNavigationHost} />
       </header>
+      <div className="topbar-navigation" ref={setNavigationHost} />
+      </div>
 
       <ResearchWorkspace
         view={view} onView={setView} appearance={appearanceTokens(appSettings.appearance)}
-        documentTabs={contentMode === 'documents' ? <DocumentTabs documents={session.tabs.ids.map(id => session.documents.find(document => document.id === id)).filter((document): document is NonNullable<typeof document> => Boolean(document))} activeId={session.tabs.activeId} onSelect={id => { void session.selectTab(id) }} onClose={id => { void session.closeTab(id) }} /> : undefined}
+        captureActive={contentMode === 'documents' && session.activeTool === 'capture'}
         navigationHost={navigationHost}
         navigationActions={<>
           <button type="button" className="button" onClick={openLocalOrChooseWorkspace} disabled={session.busy}><FolderOpen size={16} />{session.workspace.ready ? t('app.openFile') : t('app.chooseWorkspace')}</button>
-          {contentMode === 'documents' && view === 'reader' && <button type="button" className={`button capture-button ${session.activeTool === 'capture' ? 'active' : ''}`} disabled={!session.current || session.busy} onClick={() => session.setActiveTool((value) => value === 'capture' ? 'none' : 'capture')}><Scan size={16} />{session.activeTool === 'capture' ? t('app.cancelCapture') : t('app.capture')}</button>}
+          {contentMode === 'documents' && <button type="button" className={`button capture-button ${session.activeTool === 'capture' ? 'active' : ''}`} disabled={!session.current || session.busy} onClick={() => session.setActiveTool((value) => value === 'capture' ? 'none' : 'capture')}><Scan size={16} />{session.activeTool === 'capture' ? t('app.cancelCapture') : t('app.capture')}</button>}
         </>}
         title={contentMode === 'documents' ? session.current?.document.title ?? '' : video.current?.title ?? video.current?.videoId ?? ''}
-        library={contentMode === 'documents' ? <LibraryPanel folders={<LocalFolderTree key={session.workspace.path ?? 'none'} workspacePath={session.workspace.path} onOpen={input => { void session.openFolderDocument(input) }} onError={showError} />} documents={session.documents} zoteroAttachments={zotero.attachments} activeDocumentId={session.current?.document.id} onOpen={(id) => { setContentMode('documents'); void session.openRecent(id) }} onOpenZotero={showZoteroInDocuments} onOpenZoteroAttachment={(attachment) => { setContentMode('documents'); void zotero.prepare(attachment) }} onConfigureZoteroAttachment={(attachment) => void zotero.configure(attachment)} /> : <VideoLibraryPanel videos={video.videos} activeVideoId={video.current?.videoId} busy={video.busy} onOpen={(...args) => { setView('reader'); return video.open(...args) }} onOpenLocal={() => { setView('reader'); return video.openLocal() }} onOpenRecent={(...args) => { setView('reader'); return video.openRecent(...args) }} />}
-        reader={contentMode === 'documents' ? documentCenter : videoCenter}
+        library={contentMode === 'documents' ? <LibraryPanel folders={<><LibraryFolders key={`collections:${session.workspace.path}`} documents={session.documents} onOpen={id => void session.openRecent(id)} /><LocalFolderTree key={session.workspace.path ?? 'none'} workspacePath={session.workspace.path} onOpen={input => { void session.openFolderDocument(input) }} onError={showError} /></>} documents={session.documents} zoteroAttachments={zotero.attachments} activeDocumentId={session.current?.document.id} onOpen={(id) => { setContentMode('documents'); void session.openRecent(id) }} onOpenZotero={showZoteroInDocuments} onOpenZoteroAttachment={(attachment) => { setContentMode('documents'); void zotero.prepare(attachment) }} onConfigureZoteroAttachment={(attachment) => void zotero.configure(attachment)} /> : <VideoLibraryPanel videos={video.videos} activeVideoId={video.current?.videoId} busy={video.busy} onOpen={(...args) => { setView('reader'); return video.open(...args) }} onOpenLocal={() => { setView('reader'); return video.openLocal() }} onOpenRecent={(...args) => { setView('reader'); return video.openRecent(...args) }} />}
+        reader={contentMode === 'documents' ? <DocumentComparison primary={documentCenter} secondary={comparisonId && comparisonId !== session.current?.document.id ? <ComparisonReader key={`${session.workspace.path}:${comparisonId}`} documentId={comparisonId} onActivate={(...args) => void activateComparison(...args)} onError={showError} onNotice={flash} /> : undefined} title={session.documents.find(doc => doc.id === comparisonId)?.title} onCompare={compareDocument} onClose={() => setComparisonId(undefined)} onDetach={() => { if (comparisonId) void detachDocument(comparisonId) }} /> : videoCenter}
         research={contentMode === 'documents' ? documentRight : videoRight}
       />
 

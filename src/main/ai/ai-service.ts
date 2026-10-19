@@ -1,4 +1,6 @@
 /** AI question service; composes active connections, optional untrusted Memory context, request budgets, cancellation, and provider connectors. */
+import type { TranslateSelectionInput } from '../../shared/contracts/schemas/translation'
+import { buildTranslationRequest } from './translation-request'
 import type { AskAIInput, AskVideoInput } from '../../shared/contracts/ipc'
 import type { AskAIResult, RecognizeImageInput, RecognizeImageResult } from '../../shared/contracts/schemas/ai'
 import type { VideoRecord } from '../../shared/domain/models'
@@ -40,6 +42,11 @@ export class AIService {
     private readonly registry: ProviderRegistry,
     private readonly memoryContext?: MemoryContextAssembler
   ) {}
+
+  /** Translation shares provider limits/cancellation but never reads or writes notes/Memory. */
+  async translate(input: TranslateSelectionInput): Promise<AskAIResult> {
+    return this.execute(input.requestId, async () => buildTranslationRequest(input), '', false, input.inference)
+  }
 
   async ask(input: AskAIInput): Promise<AskAIResult> {
     return this.execute(input.requestId, () => this.promptBuilder.build(input), input.question, input.useMemory !== false, input.inference)

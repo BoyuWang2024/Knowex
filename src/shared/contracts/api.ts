@@ -53,7 +53,18 @@ import type { SkillDetail, SkillImportPreview, SkillSummary, SkillRunResult, Lit
 import type { SkillImportInput, SkillRunInput } from './schemas/skills'
 import type { ResearchSearchInput } from './schemas/research'
 
+import type { TranslateSelectionInput } from './schemas/translation'
+import type { LibraryFolder, LibraryMutation } from '../domain/library'
+
 export interface KnowexApi {
+  window: {
+    control(command: 'minimize' | 'maximize' | 'close'): Promise<void>
+    openDocument(documentId: string, onlyIfOutside?: boolean): Promise<boolean>
+  }
+  library: {
+    list(): Promise<LibraryFolder[]>
+    mutate(input: LibraryMutation): Promise<LibraryFolder[]>
+  }
   research: {
     search(input: ResearchSearchInput): Promise<LiteratureSearchResult & { originalQuery: string }>
     cancel(requestId: string): Promise<{ cancelled: boolean }>
@@ -151,6 +162,7 @@ export interface KnowexApi {
     transcriptWindow(input: { videoId: string; timestampSeconds: number }): Promise<TranscriptSegment[]>
   }
   ai: {
+    translate(input: TranslateSelectionInput): Promise<AskAIResult>
     getSettings(): Promise<AISettingsPublic>
     listConnections(): Promise<AIConnectionPublic[]>
     getProviderPresets(): Promise<AIProviderPresetPublic[]>

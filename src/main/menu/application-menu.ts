@@ -15,7 +15,7 @@ const labels = {
   'zh-CN': {
     file: '文件', open: '打开文件…', zotero: '从 Zotero 打开…', workspace: '选择工作区…', close: '关闭窗口', quit: '退出 Knowex',
     exportZotero: '导出当前文献笔记到 Zotero…', exa: 'Exa 文献检索…',
-    view: '窗口', reload: '重新加载', devtools: '开发者工具', actualSize: '实际大小', zoomIn: '放大', zoomOut: '缩小', fullscreen: '全屏', left: '文献面板', right: '批注记录面板',
+    view: '窗口', reload: '重新加载', actualSize: '实际大小', zoomIn: '放大', zoomOut: '缩小', fullscreen: '全屏', left: '文献面板', right: '批注记录面板',
     previous: '上一页', next: '下一页',
     tools: '工具', capture: '框选区域', highlight: '文字高亮', note: '插入页面标签', memory: '记忆中心…', trash: '批注回收站…', storagePaths: '本地文件路径…', settings: '设置…', language: '语言', chinese: '简体中文', english: 'English',
     help: '帮助', userGuide: '用户指南', gettingStarted: '新手使用指南', about: '关于 Knowex', aboutMessage: '本地优先的科研文献阅读器\n版本 '
@@ -23,7 +23,7 @@ const labels = {
   'en-US': {
     file: 'File', open: 'Open File…', zotero: 'Open from Zotero…', workspace: 'Choose Workspace…', close: 'Close Window', quit: 'Quit Knowex',
     exportZotero: 'Export Current Notes to Zotero…', exa: 'Exa Literature Search…',
-    view: 'Window', reload: 'Reload', devtools: 'Developer Tools', actualSize: 'Actual Size', zoomIn: 'Zoom In', zoomOut: 'Zoom Out', fullscreen: 'Full Screen', left: 'Documents Panel', right: 'Annotations Panel',
+    view: 'Window', reload: 'Reload', actualSize: 'Actual Size', zoomIn: 'Zoom In', zoomOut: 'Zoom Out', fullscreen: 'Full Screen', left: 'Documents Panel', right: 'Annotations Panel',
     previous: 'Previous Page', next: 'Next Page',
     tools: 'Tools', capture: 'Capture Region', highlight: 'Highlight Text', note: 'Add Page Note', memory: 'Memory Center…', trash: 'Annotation Trash…', storagePaths: 'Local File Paths…', settings: 'Settings…', language: 'Language', chinese: '简体中文', english: 'English',
     help: 'Help', userGuide: 'User Guide', gettingStarted: 'Getting Started', about: 'About Knowex', aboutMessage: 'Local-first research document reader\nVersion '
@@ -33,7 +33,8 @@ const labels = {
 export function installApplicationMenu({ window, language, onLanguageChange }: MenuOptions): void {
   const t = labels[language]
   const send = (command: MenuCommand): void => {
-    if (!window.isDestroyed()) window.webContents.send(IPC_CHANNELS.menuCommand, command)
+    const target = BrowserWindow.getFocusedWindow() ?? window
+    if (!target.isDestroyed()) target.webContents.send(IPC_CHANNELS.menuCommand, command)
   }
 
   const template: MenuItemConstructorOptions[] = [
@@ -60,7 +61,7 @@ export function installApplicationMenu({ window, language, onLanguageChange }: M
         { label: language === 'en-US' ? 'Next Document Tab' : '下一文献标签', accelerator: 'Ctrl+Tab', click: () => send('next-document') },
         { label: language === 'en-US' ? 'Previous Document Tab' : '上一文献标签', accelerator: 'Ctrl+Shift+Tab', click: () => send('previous-document') },
         { type: 'separator' },
-        { label: t.reload, role: 'reload' }, { label: t.devtools, role: 'toggleDevTools' },
+        { label: t.reload, role: 'reload' },
         { type: 'separator' }, { label: t.actualSize, role: 'resetZoom' }, { label: t.zoomIn, role: 'zoomIn' }, { label: t.zoomOut, role: 'zoomOut' },
         { type: 'separator' }, { label: t.fullscreen, role: 'togglefullscreen' }
       ]

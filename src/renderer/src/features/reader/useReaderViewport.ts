@@ -7,6 +7,7 @@ import type { FitMode } from './reader-types'
 
 interface Options {
   onError?(): void
+  autoFitWidth?: boolean
   preferenceScope?: string
   document: PDFDocumentProxy | null
   page: number
@@ -18,7 +19,7 @@ interface Options {
 
 const clampScale = (scale: number): number => Math.max(0.45, Math.min(3, scale))
 
-export function useReaderViewport({ preferenceScope, document, page, scale, mode, onError, onPageChange, onScaleChange }: Options) {
+export function useReaderViewport({ autoFitWidth, preferenceScope, document, page, scale, mode, onError, onPageChange, onScaleChange }: Options) {
   const scrollRef = useRef<HTMLDivElement>(null)
   const pageElements = useRef(new Map<number, HTMLDivElement>())
   const lastReportedPage = useRef(page)
@@ -29,7 +30,7 @@ export function useReaderViewport({ preferenceScope, document, page, scale, mode
   const scrollFrame = useRef<number | undefined>(undefined)
   const fitRequest = useRef(0)
   const fitKey = preferenceScope ? `knowex:fit-mode:${encodeURIComponent(preferenceScope)}` : 'knowex:fit-mode'
-  const [initialFit] = useState<FitMode>(() => { try { const saved = localStorage.getItem(fitKey) ?? localStorage.getItem('knowex:fit-mode'); return saved === 'none' || saved === 'height' ? saved : 'width' } catch { return 'width' } })
+  const [initialFit] = useState<FitMode>(() => { if (autoFitWidth) return 'width'; try { const saved = localStorage.getItem(fitKey) ?? localStorage.getItem('knowex:fit-mode'); return saved === 'none' || saved === 'height' ? saved : 'width' } catch { return 'width' } })
   const fitModeRef = useRef<FitMode>(initialFit)
   const zoomTarget = useRef(scale)
   const visualScaleRef = useRef(scale)
@@ -56,9 +57,9 @@ export function useReaderViewport({ preferenceScope, document, page, scale, mode
     setFitModeState(next)
   }, [fitKey, cancelZoom])
 
-  const commitScale = useCallback((next: number): void => {
+  const commitScale = useCallback((next: number, minimum = 0.45): void => {
     cancelZoom()
-    zoomTarget.current = clampScale(next)
+    zoomTarget.current = Math.max(minimum, Math.min(3, next))
     visualScaleRef.current = zoomTarget.current
     // The parent scale can already equal this value while the wheel preview
     // differs; update the visible scale even if React skips the parent update.
@@ -66,13 +67,21 @@ export function useReaderViewport({ preferenceScope, document, page, scale, mode
     onScaleChange(zoomTarget.current)
   }, [cancelZoom, onScaleChange])
 
+  // Enter fit mode once per split activation; resize observation maintains it.
+  // Manual zoom can then opt out without an unrelated render resetting the choice.
+  useEffect(() => { if (autoFitWidth) setFitMode('width') }, [autoFitWidth, setFitMode])
+
   const fitWidth = useCallback(async (): Promise<void> => {
     if (!document || !scrollRef.current) return
     const request = ++fitRequest.current
     try {
       const natural = (await document.getPage(Math.min(document.numPages, Math.max(1, page)))).getViewport({ scale: 1 })
-      const available = Math.max(280, (scrollRef.current?.clientWidth ?? 0) - 48)
-      if (request === fitRequest.current && fitModeRef.current === 'width') commitScale(available / natural.width)
+      // Narrow split panes may need less than the manual zoom minimum.
+      const container = scrollRef.current
+      if (!container || container.clientWidth === 0) return
+      const styles = getComputedStyle(container)
+      const available = Math.max(1, container.clientWidth - parseFloat(styles.paddingLeft) - parseFloat(styles.paddingRight))
+      if (request === fitRequest.current && fitModeRef.current === 'width') commitScale(available / natural.width, 0.1)
     } catch { if (request === fitRequest.current) onError?.() }
   }, [document, page, commitScale, onError])
 

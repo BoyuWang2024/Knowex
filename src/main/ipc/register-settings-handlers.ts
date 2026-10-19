@@ -1,5 +1,6 @@
 /** Trusted settings/AI boundary. Credentials stay in main; OCR accepts one bounded image and a saved connection id. */
 import { askAIInputSchema, recognizeImageInputSchema, cancelAIRequestInputSchema, deleteAIConnectionInputSchema, detectLocalToolsInputSchema, discoverAIModelsInputSchema, languageSchema, saveAIConnectionInputSchema, saveAISettingsInputSchema, saveAppSettingsInputSchema, setActiveAIConnectionInputSchema, testAIConnectionInputSchema, testLocalToolInputSchema, verifyAIImageCapabilityInputSchema, verifyAITextCapabilityInputSchema } from '../../shared/contracts/ipc'
+import { translateSelectionInputSchema } from '../../shared/contracts/schemas/translation'
 import { IPC_CHANNELS } from '../../shared/contracts/channels'
 import type { AppLanguage } from '../../shared/domain/models'
 import type { AppSettingsPublic } from '../../shared/domain/models'
@@ -55,6 +56,7 @@ export function registerSettingsHandlers(services: AppServices, onLanguageChange
       checkedAt: result.checkedAt
     }
   })
+  registerTrustedHandler(IPC_CHANNELS.aiTranslate, (_, input: unknown) => ai.translate(translateSelectionInputSchema.parse(input)))
   registerTrustedHandler(IPC_CHANNELS.aiAsk, (_, input: unknown) => ai.ask(askAIInputSchema.parse(input)))
   registerTrustedHandler(IPC_CHANNELS.aiRecognizeImage, (_, input: unknown) => ai.recognizeImage(recognizeImageInputSchema.parse(input)))
   registerTrustedHandler(IPC_CHANNELS.aiCancel, (_, input: unknown) => {

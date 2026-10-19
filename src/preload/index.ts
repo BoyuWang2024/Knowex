@@ -5,6 +5,14 @@ import { IPC_CHANNELS } from '../shared/contracts/channels'
 import { agentIPCEventSchema } from '../shared/contracts/schemas/agent'
 
 const api: KnowexApi = {
+  window: {
+    control: command => ipcRenderer.invoke(IPC_CHANNELS.windowControl, command),
+    openDocument: (documentId, onlyIfOutside) => ipcRenderer.invoke(IPC_CHANNELS.windowDocument, { documentId, onlyIfOutside })
+  },
+  library: {
+    list: () => ipcRenderer.invoke(IPC_CHANNELS.libraryList),
+    mutate: input => ipcRenderer.invoke(IPC_CHANNELS.libraryMutate, input)
+  },
   skills: {
     list: () => ipcRenderer.invoke(IPC_CHANNELS.skillsList),
     detail: id => ipcRenderer.invoke(IPC_CHANNELS.skillsDetail, id),
@@ -106,6 +114,7 @@ const api: KnowexApi = {
     transcriptWindow: (input) => ipcRenderer.invoke(IPC_CHANNELS.videoTranscriptWindow, input)
   },
   ai: {
+    translate: input => ipcRenderer.invoke(IPC_CHANNELS.aiTranslate, input),
     getSettings: () => ipcRenderer.invoke(IPC_CHANNELS.aiGetSettings),
     listConnections: () => ipcRenderer.invoke(IPC_CHANNELS.aiGetSettings).then((settings) => settings.connections),
     getProviderPresets: () => ipcRenderer.invoke(IPC_CHANNELS.aiGetProviderPresets),

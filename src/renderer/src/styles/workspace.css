@@ -163,3 +163,98 @@
 .library-divider{flex:0 0 var(--evidence-divider)}
 .workspace-layout>.workspace-body{min-width:0}
 .library-sidebar :is(button,input):focus-visible{outline:2px solid var(--accent-label);outline-offset:-2px}
+
+/* Transient translation lives above the reader, inheriting app appearance tokens.
+ * Keep long results scrollable and controls reachable in small windows. */
+.app-shell{--translation-width:480px;--translation-gap:12px;--translation-padding:16px}
+.selection-translation{position:fixed;z-index:100;width:min(var(--translation-width),calc(100vw - 24px));max-height:calc(100vh - 24px);overflow:auto;display:flex;flex-direction:column;gap:var(--translation-gap);padding:var(--translation-padding);border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--surface);color:var(--ink);box-shadow:var(--shadow-dialog);font:var(--text-body)/1.6 var(--font-sans)}
+.selection-translation header,.selection-translation header strong,.translation-controls,.translation-controls label{display:flex;align-items:center;gap:var(--translation-gap);flex-wrap:wrap}
+.selection-translation header{justify-content:space-between}
+.translation-controls select{background:var(--surface-2);color:var(--ink);border:1px solid var(--line);border-radius:var(--radius-sm);padding:8px;font:inherit}
+.translation-connection{color:var(--muted);font-size:var(--text-meta)}
+.translation-result{min-height:0;overflow-wrap:anywhere}
+.translation-result .reading-answer{font-size:var(--text-body)}
+.translation-source summary{cursor:pointer;color:var(--muted)}
+.translation-source p{white-space:pre-wrap;overflow-wrap:anywhere}.translation-source img{max-width:100%;height:auto}
+.selection-translation :is(button,select,summary):focus-visible{outline:2px solid var(--accent-label);outline-offset:2px}
+
+/* Temporary source feedback is separate from saved annotation markers. */
+.research-workspace{--selection-tint:rgba(70,126,221,.25);--selection-edge:rgba(70,126,221,.7)}
+.transient-selection{position:absolute;inset:0;z-index:4;pointer-events:none}
+.transient-selection span{position:absolute;background:var(--selection-tint);outline:1px solid var(--selection-edge);pointer-events:none}
+.selection-colors button[aria-pressed=true]{outline:2px solid currentColor;outline-offset:2px}
+.selection-save{display:flex;align-items:center;justify-content:center;gap:var(--evidence-gap);width:100%;margin-block:var(--evidence-gap);padding:8px;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--surface);color:var(--ink);font-size:var(--text-control);cursor:pointer}
+
+/* Only the selected saved screenshot is outlined; inactive hit targets stay transparent. */
+.snapshot-marker:not(.selected),.snapshot-marker:not(.selected):hover{border-color:transparent;background:transparent}
+.snapshot-marker:focus-visible{outline:2px solid var(--accent-label)}
+.selection-translation [data-drag-handle]{cursor:move;touch-action:none;user-select:none}
+.selection-translation [data-drag-handle]:focus-visible{outline:2px solid var(--accent-label)}
+
+.application-menus{display:flex;align-items:center;gap:var(--space-1)}
+.application-menus button{border:0;background:transparent;color:var(--ink);font-size:var(--text-body);padding:var(--space-2);border-radius:var(--radius-sm)}
+.application-menus button:hover{background:var(--surface)}
+
+/* Header keeps app actions and document tabs together within one shell grid row. */
+.application-header{min-width:0;background:var(--surface);z-index:30}
+.document-tabs{display:flex;overflow-x:auto;gap:var(--space-1);padding:var(--space-2);border-bottom:1px solid var(--line)}
+.document-tab{display:flex;align-items:center;flex:0 0 auto;max-width:25%;min-width:var(--document-tab-min);border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--surface-2)}
+.document-tab.active{background:var(--green-soft);border-color:var(--accent-label)}
+.document-tab>button:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:var(--space-2);border:0;background:transparent;color:var(--ink);font-size:var(--text-body)}
+.document-tab .icon-button{flex-shrink:0}
+
+.library-folders{display:grid;gap:var(--space-2);margin-block:var(--space-3)}
+.folder-heading,.folder-row,.folder-editor{display:flex;align-items:center;gap:var(--space-1);min-width:0}
+.folder-heading strong,.folder-row>.document-item{flex:1;min-width:0}
+.folder-row>.document-item{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.folder-row .icon-button{flex-shrink:0}
+.folder-editor{flex-wrap:wrap}.folder-editor input{width:100%;min-width:0}
+.folder-documents{min-width:0;border-left:1px solid var(--line);padding-left:var(--space-2)}
+.folder-documents select{width:100%;min-width:0;color:var(--ink);background:var(--surface);font-size:var(--text-body)}
+
+/* Custom desktop chrome shares app theme; only empty title space drags the OS window. */
+.titlebar{display:flex;align-items:center;min-height:var(--titlebar-height);background:var(--surface);color:var(--ink);padding-left:var(--space-3);-webkit-app-region:drag}
+.titlebar .brand{flex-shrink:0;gap:var(--space-2)}
+.titlebar .document-tabs{flex:0 1 auto;min-width:0;padding:var(--space-1) var(--space-2);border:0;-webkit-app-region:no-drag}
+.titlebar .document-tab{-webkit-app-region:no-drag;user-select:none;max-width:420px;background:var(--surface-2);min-width:var(--document-tab-min)}
+.titlebar .document-tab.active{background:var(--surface-3)}
+.titlebar .document-tab>button:first-child{flex:1}
+.window-controls{display:flex;align-self:stretch;margin-left:auto;flex-shrink:0;-webkit-app-region:no-drag}
+.window-controls button{width:var(--window-control-width);border:0;background:transparent;color:var(--ink);display:grid;place-items:center}
+.window-controls button:hover{background:var(--surface-3)}
+.window-controls .close:hover{background:var(--danger);color:var(--surface)}
+.application-header .topbar,.workspace-navigation{background:var(--surface);backdrop-filter:none}
+.application-header .topbar{min-height:var(--titlebar-height);padding:var(--space-2) var(--space-3)}
+.workspace-navigation{padding:var(--space-2) var(--space-3);gap:var(--space-2)}
+.document-comparison{position:relative;display:grid;grid-template-columns:minmax(0,1fr);height:100%;min-height:0;min-width:0}
+.document-comparison.has-secondary{grid-template-columns:minmax(0,var(--paper-ratio)) var(--paper-divider-width) minmax(0,1fr)}
+.paper-pane{min-width:0;min-height:0;height:100%;overflow:hidden}
+.paper-pane>.reader-shell{height:100%;width:100%;max-width:none}
+.secondary-paper{display:flex;flex-direction:column}.secondary-paper>.reader-shell{flex:1;min-height:0}
+.secondary-paper>header{display:flex;align-items:center;gap:var(--space-2);padding:var(--space-2);background:var(--surface);border-bottom:1px solid var(--line)}
+.secondary-paper>header strong{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.paper-divider{background:var(--line);cursor:col-resize;touch-action:none}
+.paper-divider:hover,.paper-divider:focus-visible{background:var(--accent-label)}
+/* All editable controls must pair theme foreground/background, including native selects. */
+.app-shell :is(input:not([type=checkbox]):not([type=radio]):not([type=color]):not([type=range]),textarea,select,option),
+.research-surface :is(input:not([type=checkbox]):not([type=radio]):not([type=color]):not([type=range]),textarea,select,option){background:var(--surface);color:var(--ink);border-color:var(--line);caret-color:var(--ink)}
+.app-shell ::placeholder,.research-surface ::placeholder{color:var(--muted);opacity:1}
+.app-shell :is(.chat-images,.chat-image-strip,.chat-attachment-strip,.chat-attachments,.chat-attach-button,.saved-region-summary,.exa-composer,.exa-inline-composer,.exa-local-context,.exa-source-quotes,.exa-content-view,.video-transcript-preview),
+.research-surface :is(.chat-images,.chat-image-strip,.chat-attachment-strip,.chat-attachments,.chat-attach-button,.saved-region-summary,.exa-composer,.exa-inline-composer,.exa-local-context,.exa-source-quotes,.exa-content-view,.video-transcript-preview){background:var(--surface-2);color:var(--ink);border-color:var(--line)}
+.app-shell .saved-region-annotation,.research-surface .saved-region-annotation{color:var(--muted)}
+.app-shell .toast,.research-surface .toast{background:var(--surface);color:var(--ink);border-color:var(--line-strong);z-index:500}
+.toast.success>svg{color:var(--success)}.toast.error>svg{color:var(--danger)}
+.app-shell .memory-entry.ready{color:var(--success)}.app-shell .memory-entry.degraded{color:var(--warning)}.app-shell .memory-entry.unavailable{color:var(--danger)}
+@media(max-width:900px){.titlebar .brand strong{display:none}.titlebar .brand{min-width:0}.document-comparison.has-secondary{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) var(--paper-divider-width) minmax(0,1fr)}.paper-divider{cursor:row-resize}.secondary-paper>header{flex-wrap:wrap}}
+
+.workspace-navigation>strong{display:none}
+.reader-shell:focus{outline:none}
+
+.app-shell .reader-controls{background:var(--surface);color:var(--ink)}
+
+/* Navigation is outside the tool row, so shared spacing tokens live on its parent. */
+.application-header{--nav-gap:var(--space-2);--nav-padding:var(--space-3)}
+.application-header>.topbar-navigation{padding:0 var(--space-3) var(--space-2)}
+.titlebar-drag-space{flex:1;min-width:var(--window-control-width)}
+/* Empty title space uses native window move, snap and maximize gestures. */
+.titlebar .titlebar-drag-space{align-self:stretch;-webkit-app-region:drag}

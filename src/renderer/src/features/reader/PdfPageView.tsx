@@ -1,13 +1,14 @@
 /** PDF page rendering, text-selection geometry, and page-local evidence interactions. */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import * as pdfjs from 'pdfjs-dist'
-import type { AnnotationColor, AnnotationKind, NormalizedRect, RegionRecord } from '@shared/domain/models'
+import { annotationKind, type AnnotationColor, type AnnotationKind, type NormalizedRect, type RegionRecord } from '@shared/domain/models'
 import { CaptureOverlay, type ReaderTool } from '../capture/CaptureOverlay'
+import { SelectionTranslation, type TranslationSelection } from './SelectionTranslation'
 import { SelectionToolbar } from './SelectionToolbar'
 import { regionsAtPoint } from './highlight-overlap'
 import { selectionRects } from './selection-geometry'
 import { EvidenceContextMenu } from '../research/EvidenceContextMenu'
-import type { EvidenceTool } from '../research/evidence-workflow'
+import type { EvidenceTool, PersistentEvidenceTool } from '../research/evidence-workflow'
 
 interface TextSelection {
   text: string
@@ -28,8 +29,8 @@ interface Props {
   activeRegionId?: string
   scrollRoot: RefObject<HTMLDivElement | null>
   lazy: boolean
-  onCapture(page: number, rect: NormalizedRect, pngDataUrl: string, tool?: EvidenceTool): void
-  onCreateTextMarkup(kind: Extract<AnnotationKind, 'highlight' | 'underline'>, page: number, rect: NormalizedRect, rects: NormalizedRect[], text: string, color: AnnotationColor, tool?: EvidenceTool): void
+  onCapture(page: number, rect: NormalizedRect, pngDataUrl: string, tool?: PersistentEvidenceTool): void
+  onCreateTextMarkup(kind: Extract<AnnotationKind, 'highlight' | 'underline'>, page: number, rect: NormalizedRect, rects: NormalizedRect[], text: string, color: AnnotationColor, tool?: PersistentEvidenceTool): void
   onCreateNote(page: number, rect: NormalizedRect, color: AnnotationColor): void
   onCancelTool(): void
   onRegionClick(regionId: string): void
@@ -49,6 +50,7 @@ export function PdfPageView(props: Props): React.JSX.Element {
   const pagePointerOrigin = useRef<{ x: number; y: number } | undefined>(undefined)
   const [pdfPage, setPdfPage] = useState<pdfjs.PDFPageProxy | null>(null)
   const [visible, setVisible] = useState(!props.lazy)
+  const [translation, setTranslation] = useState<TranslationSelection>()
   const [selectionDraft, setSelectionDraft] = useState<TextSelection | null>(null)
   const [selectionKind, setSelectionKind] = useState<Extract<AnnotationKind, 'highlight' | 'underline'>>('highlight')
   const [evidenceMenu, setEvidenceMenu] = useState<{ x: number; y: number }>()
@@ -174,10 +176,8 @@ export function PdfPageView(props: Props): React.JSX.Element {
     const toolbarY = Math.max(0.02, Math.min(0.96, bottom + 0.018))
     const draft = { text, rect: { x: left, y: top, width: right - left, height: bottom - top }, rects, toolbarX, toolbarY }
     if (props.tool === 'highlight' || props.tool === 'underline') {
-      props.onCreateTextMarkup(props.tool, props.pageNumber, draft.rect, draft.rects, draft.text, props.lockedColor)
-      selection.removeAllRanges()
-      setSelectionDraft(null)
-      return
+      // Tool mode chooses the annotation kind, but selection alone never saves.
+      setSelectionKind(props.tool)
     }
     setSelectionDraft(draft)
   }
@@ -191,7 +191,10 @@ export function PdfPageView(props: Props): React.JSX.Element {
 
   const useSelection = (tool: EvidenceTool): void => {
     if (!selectionDraft) return
-    props.onCreateTextMarkup('highlight', props.pageNumber, selectionDraft.rect, selectionDraft.rects, selectionDraft.text, 'yellow', tool)
+    if (tool === 'translate') {
+      const box = stageRef.current!.getBoundingClientRect()
+      setTranslation({ rects: selectionDraft.rects, text: selectionDraft.text, x: box.left + selectionDraft.toolbarX * box.width, y: box.top + selectionDraft.toolbarY * box.height })
+    } else props.onCreateTextMarkup('highlight', props.pageNumber, selectionDraft.rect, selectionDraft.rects, selectionDraft.text, 'yellow', tool)
     window.getSelection()?.removeAllRanges()
     setSelectionDraft(null)
   }
@@ -209,6 +212,18 @@ export function PdfPageView(props: Props): React.JSX.Element {
       className={`page-stage ${props.tool === 'highlight' || props.tool === 'underline' ? 'highlight-tool-active' : ''}`}
       data-page-number={props.pageNumber}
       style={{ width, height }}
+      onDoubleClick={event => {
+        // Hit-test saved images without an invisible button blocking text selection.
+        if (props.tool !== 'none' || (event.target as HTMLElement).closest('button,input,textarea,select,.selection-toolbar,.selection-translation')) return
+        const box = stageRef.current?.getBoundingClientRect()
+        if (!box) return
+        const x = (event.clientX - box.left) / box.width, y = (event.clientY - box.top) / box.height
+        const region = props.regions.find(item => {
+          const rect = item.asset.anchor.rect
+          return annotationKind(item) === 'snapshot' && x >= rect.x && x <= rect.x + rect.width && y >= rect.y && y <= rect.y + rect.height
+        })
+        if (region) { event.stopPropagation(); window.getSelection()?.removeAllRanges(); setSelectionDraft(null); props.onRegionClick(region.note.id) }
+      }}
       onContextMenu={(event) => {
         if (!selectionDraft) return
         event.preventDefault()
@@ -239,6 +254,9 @@ export function PdfPageView(props: Props): React.JSX.Element {
       }}
     >
       <canvas ref={canvasRef} className="pdf-canvas" />
+      {/* A separate, non-interactive overlay survives moving focus to translation.
+          Geometry remains normalized so zooming cannot move it away from the text. */}
+      {translation && <div className="transient-selection" aria-hidden="true">{translation.rects.map((rect, index) => <span key={index} style={{ left: `${rect.x * 100}%`, top: `${rect.y * 100}%`, width: `${rect.width * 100}%`, height: `${rect.height * 100}%` }} />)}</div>}
       <div
         ref={textLayerRef}
         className="textLayer"
@@ -246,6 +264,7 @@ export function PdfPageView(props: Props): React.JSX.Element {
           if (event.button !== 0) return
           props.onClearRegionSelection()
           setSelectionDraft(null)
+          setTranslation(undefined)
           selectionOrigin.current = { x: event.clientX, y: event.clientY, pointerId: event.pointerId, moved: false }
         }}
         onPointerMove={(event) => {
@@ -261,7 +280,13 @@ export function PdfPageView(props: Props): React.JSX.Element {
         regions={props.regions}
         activeRegionId={props.activeRegionId}
         onCancel={props.onCancelTool}
-        onConfirm={(rect, data, tool) => props.onCapture(props.pageNumber, rect, data, tool)}
+        onConfirm={(rect, data, tool) => {
+          if (tool === 'translate') {
+            const box = stageRef.current!.getBoundingClientRect()
+            setTranslation({ rects: [rect], imageDataUrl: data, x: box.left + rect.x * box.width, y: box.top + (rect.y + rect.height) * box.height })
+            props.onCancelTool()
+          } else props.onCapture(props.pageNumber, rect, data, tool)
+        }}
         onCreateNote={(rect) => props.onCreateNote(props.pageNumber, rect, 'yellow')}
         onRegionClick={props.onRegionClick}
       />
@@ -275,6 +300,7 @@ export function PdfPageView(props: Props): React.JSX.Element {
         onCopy={copySelection}
       />}
       {evidenceMenu && selectionDraft && <EvidenceContextMenu x={evidenceMenu.x} y={evidenceMenu.y} onAction={useSelection} onCopy={copySelection} onClose={() => setEvidenceMenu(undefined)} />}
+      {translation && <SelectionTranslation key={`${translation.x}:${translation.y}:${translation.text ?? translation.imageDataUrl}`} source={translation} onClose={() => setTranslation(undefined)} />}
       <span className="page-number-badge">{props.pageNumber}</span>
     </div>
   )

@@ -13,7 +13,7 @@ import { ReaderNavigator } from './ReaderNavigator'
 import { ReaderToolbar } from './ReaderToolbar'
 import type { ReaderTheme } from './reader-types'
 import { useReaderViewport } from './useReaderViewport'
-import type { EvidenceTool } from '../research/evidence-workflow'
+import type { PersistentEvidenceTool } from '../research/evidence-workflow'
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
 
@@ -28,6 +28,8 @@ export interface MarkupRequest {
 
 interface Props {
   onRetry?(): void
+  /** Entering comparison requests fit width; subsequent manual zoom remains available. */
+  autoFitWidth?: boolean
   preferenceScope?: string
   bytes: Uint8Array
   page: number
@@ -39,8 +41,8 @@ interface Props {
   onScaleChange(scale: number): void
   onToolChange(tool: ReaderTool): void
   onReady(totalPages: number): void
-  onCapture(page: number, rect: NormalizedRect, pngDataUrl: string, tool?: EvidenceTool): void
-  onCreateMarkup(input: MarkupRequest, tool?: EvidenceTool): void
+  onCapture(page: number, rect: NormalizedRect, pngDataUrl: string, tool?: PersistentEvidenceTool): void
+  onCreateMarkup(input: MarkupRequest, tool?: PersistentEvidenceTool): void
   onRegionClick(regionId: string): void
   onClearRegionSelection(): void
   onDeleteRegion(regionId: string): void
@@ -50,6 +52,7 @@ interface ContextState { x: number; y: number; text: string }
 
 export function PdfReader(props: Props): React.JSX.Element {
   const { t, language } = useI18n()
+  const readerRoot = useRef<HTMLElement>(null)
   const secondaryScrollRef = useRef<HTMLDivElement>(null)
   const [document, setDocument] = useState<pdfjs.PDFDocumentProxy | null>(null)
   const [loadError, setLoadError] = useState(false)
@@ -68,7 +71,7 @@ export function PdfReader(props: Props): React.JSX.Element {
   const [secondaryPage, setSecondaryPage] = useState(1)
   const [context, setContext] = useState<ContextState | null>(null)
   const [searchMatches, setSearchMatches] = useState<Record<number, string[]>>({})
-  const viewport = useReaderViewport({ preferenceScope: props.preferenceScope, document, page: props.page, scale: props.scale, mode, onError: onLoadError, onPageChange: props.onPageChange, onScaleChange: props.onScaleChange })
+  const viewport = useReaderViewport({ autoFitWidth: props.autoFitWidth, preferenceScope: props.preferenceScope, document, page: props.page, scale: props.scale, mode, onError: onLoadError, onPageChange: props.onPageChange, onScaleChange: props.onScaleChange })
 
   useEffect(() => {
     let cancelled = false
@@ -93,6 +96,8 @@ export function PdfReader(props: Props): React.JSX.Element {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
+      // Two papers can be mounted at once; only the focused reader owns shortcuts.
+      if (!readerRoot.current?.contains(window.document.activeElement)) return
       const target = event.target
       const typing = target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || (target instanceof HTMLElement && target.isContentEditable)
       if (event.ctrlKey || event.metaKey || event.altKey || typing) return
@@ -122,12 +127,12 @@ export function PdfReader(props: Props): React.JSX.Element {
 
   const pageNumbers = document ? (mode === 'continuous' ? Array.from({ length: document.numPages }, (_, index) => index + 1) : [props.page]) : []
   const regionsFor = (page: number): RegionRecord[] => props.regions.filter((region) => region.asset.anchor.pageOrSlide === page)
-  const createTextMarkup = (kind: 'highlight' | 'underline', page: number, rect: NormalizedRect, rects: NormalizedRect[], text: string, color: AnnotationColor, tool?: EvidenceTool): void => props.onCreateMarkup({ kind, page, rect, rects, selectedText: text, color }, tool)
+  const createTextMarkup = (kind: 'highlight' | 'underline', page: number, rect: NormalizedRect, rects: NormalizedRect[], text: string, color: AnnotationColor, tool?: PersistentEvidenceTool): void => props.onCreateMarkup({ kind, page, rect, rects, selectedText: text, color }, tool)
 
   if (loadError) return <div className="welcome" role="alert"><h2>{language === 'en-US' ? 'Could not read this document' : '无法读取这份文献'}</h2><p>{language === 'en-US' ? 'Check that the file is complete and not password protected, then open it again. Your saved notes are retained.' : '请检查文件是否完整或有密码保护，再重新打开。已有笔记仍保留。'}</p><button type="button" className="button" onClick={() => props.onRetry ? props.onRetry() : setRetry(value => value + 1)}>{language === 'en-US' ? 'Retry' : '重试'}</button></div>
 
   return (
-    <section className={`reader-shell theme-${theme}`} onContextMenu={(event) => {
+    <section ref={readerRoot} tabIndex={-1} onPointerDownCapture={event => { if (!(event.target as HTMLElement).closest('button,input,textarea,select,[contenteditable],.selection-translation')) readerRoot.current?.focus({ preventScroll: true }) }} className={`reader-shell theme-${theme}`} onContextMenu={(event) => {
       event.preventDefault()
       const text = window.getSelection()?.toString().replace(/\s+/g, ' ').trim() ?? ''
       setContext({ x: Math.max(8, Math.min(event.clientX, window.innerWidth - 235)), y: Math.max(8, Math.min(event.clientY, window.innerHeight - 420)), text })

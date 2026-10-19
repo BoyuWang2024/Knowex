@@ -141,6 +141,21 @@ export function RegionPanel({ beforeLeave, draftScope, onConfigureAI, section, o
 
   useEffect(() => { if (section) setOpenSection(section); setTrashOpen(false) }, [section, active?.note.id])
 
+  /** Append original Markdown to the selected draft and persist before the chat
+   * reports success. Rejections propagate to its existing error notification. */
+  const saveExcerpt = async (message: ChatMessage): Promise<void> => {
+    const editing = editRef.current
+    if (!active || !editing || editing.region.note.id !== active.note.id) {
+      throw new Error(language === 'en-US' ? 'Select the note again.' : '请重新选择笔记。')
+    }
+    const next = { ...editing.draft, annotation: editing.draft.annotation + `\n\n[AI ${message.id}]\n${message.content}` }
+    editing.draft = next
+    setDraft(next)
+    const snapshot = serializeDraft(next)
+    await onSave(active, next, { closeEditor: false, silent: true })
+    editing.saved = snapshot
+  }
+
   const suggestTags = async (): Promise<void> => {
     if (!active || tagRequest.current) return
     const requestId = crypto.randomUUID()
@@ -246,7 +261,7 @@ export function RegionPanel({ beforeLeave, draftScope, onConfigureAI, section, o
               <ResearchSearchPanel key={active.note.id} context={exaContext} compact onConfigure={onConfigureExa} onConfigureAI={onConfigureAI} />
             </AnnotationToolAccordion>
             <AnnotationToolAccordion title={t('region.aiResearch')} icon={<Bot size={17} />} open={openSection === 'ai'} onToggle={() => setOpenSection((value) => value === 'ai' ? null : 'ai')}>
-              <AnnotationChat inference={inference.snapshot()} draftScope={draftScope} aiLabel={inference.connection?.name ?? aiLabel} key={active.note.id} onExcerpt={(message) => updateDraft(value => ({ ...value, annotation: value.annotation + `\n\n[AI ${message.id}]\n${message.content}` }))} region={active} annotationContext={draft.annotation} conversation={draft.conversation} transientImages={transientImages} questionRequest={toolRequest?.regionId === active.note.id && toolRequest.tool === 'ai' ? { id: toolRequest.requestId, question: toolRequest.initialQuestion ?? '' } : undefined} aiTransport={inference.connection?.transport ?? aiTransport} onRemoveTransientImage={onRemoveTransientImage} onConversationChange={(conversation) => { const editing = editRef.current; const current = editing?.region.note.id === active.note.id; const next = { ...(current ? editing.draft : draft), conversation }; if (current) updateDraft(() => next); void onSave(active, next, { closeEditor: false, silent: true }).catch(onMemoryError) }} onAsk={onAsk} onCancelAsk={onCancelAsk} onError={onMemoryError} />
+              <AnnotationChat inference={inference.snapshot()} draftScope={draftScope} aiLabel={inference.connection?.name ?? aiLabel} key={active.note.id} onExcerpt={saveExcerpt} region={active} annotationContext={draft.annotation} conversation={draft.conversation} transientImages={transientImages} questionRequest={toolRequest?.regionId === active.note.id && toolRequest.tool === 'ai' ? { id: toolRequest.requestId, question: toolRequest.initialQuestion ?? '' } : undefined} aiTransport={inference.connection?.transport ?? aiTransport} onRemoveTransientImage={onRemoveTransientImage} onConversationChange={(conversation) => { const editing = editRef.current; const current = editing?.region.note.id === active.note.id; const next = { ...(current ? editing.draft : draft), conversation }; if (current) updateDraft(() => next); void onSave(active, next, { closeEditor: false, silent: true }).catch(onMemoryError) }} onAsk={onAsk} onCancelAsk={onCancelAsk} onError={onMemoryError} />
             </AnnotationToolAccordion>
           </div>
           {section !== 'ai' && <><details className="note-revisions"><summary>{language === 'en-US' ? 'Note revisions' : '笔记修订记录'}</summary>{active.note.revisions?.map((revision, index) => <article key={index}><strong>v{index + 1} · {revision.updatedAt}</strong><p>{revision.title}</p><pre>{revision.annotation}</pre></article>) ?? <p>{language === 'en-US' ? 'No earlier revisions' : '暂无旧版本'}</p>}</details>

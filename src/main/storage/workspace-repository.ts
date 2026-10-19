@@ -3,6 +3,7 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { isWorkspaceId } from '../../shared/domain/memory'
 import type { DocumentRecord, LocalFolder, RegionRecord, TranscriptSegment, TrashedRegionRecord, VideoKnowledgeItem, VideoRecord, WorkspaceIdentity, WorkspaceIndex, WorkspaceIndexV1 } from '../../shared/domain/models'
+import { mutateLibrary, type LibraryFolder, type LibraryMutation } from '../../shared/domain/library'
 import { ConfigStore } from './config-store'
 import { serializeFileOperation } from './file-operation-queue'
 
@@ -114,6 +115,22 @@ export class WorkspaceRepository {
     return (await this.readIndex(pinnedPath)).regions
       .filter((region) => region.asset.anchor.documentId === documentId)
       .sort((a, b) => a.asset.createdAt.localeCompare(b.asset.createdAt))
+  }
+
+  /** Logical collections are additive index metadata, independent of authorized disk roots.
+   * Mutate under the shared write queue so concurrent windows retain unrelated edits. */
+  async listLibraryFolders(): Promise<LibraryFolder[]> {
+    const path = await this.config.getWorkspacePath()
+    return path ? (await this.readIndex(path)).libraryFolders ?? [] : []
+  }
+
+  async updateLibrary(change: LibraryMutation): Promise<LibraryFolder[]> {
+    let result: LibraryFolder[] = []
+    await this.mutate(index => {
+      result = mutateLibrary(index.libraryFolders ?? [], change, index.documents.map(document => document.id), crypto.randomUUID())
+      index.libraryFolders = result
+    })
+    return result
   }
 
   async listLocalFolders(pinnedPath?: string): Promise<LocalFolder[]> {

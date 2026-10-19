@@ -4,6 +4,7 @@ import { isYouTubeEmbed, YOUTUBE_CLIENT_REFERER } from '../shared/video/youtube-
 import { serveLocalVideo } from './video/local-video-stream'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
+import { registerWindowHandlers } from './ipc/register-window-handlers'
 import { registerIpcHandlers } from './ipc/register-handlers'
 import { registerMemoryChangeBroadcast } from './ipc/memory-change-broadcast'
 import { installApplicationMenu } from './menu/application-menu'
@@ -30,7 +31,7 @@ if (smokeTest) {
   app.setPath('userData', join(tmpdir(), `knowex-smoke-${process.pid}`))
 }
 
-function createWindow(): BrowserWindow {
+function createWindow(documentId?: string): BrowserWindow {
   const readerSmokeTest = process.env.KNOWEX_READER_SMOKE_TEST === '1'
   const window = new BrowserWindow({
     width: 1500,
@@ -38,6 +39,7 @@ function createWindow(): BrowserWindow {
     minWidth: 980,
     minHeight: 680,
     show: false,
+    frame: false,
     backgroundColor: '#f3f0e9',
     title: 'Knowex',
     webPreferences: {
@@ -137,9 +139,11 @@ function createWindow(): BrowserWindow {
   })
 
   if (process.env.ELECTRON_RENDERER_URL) {
-    void window.loadURL(process.env.ELECTRON_RENDERER_URL)
+    const url = new URL(process.env.ELECTRON_RENDERER_URL)
+    if (documentId) url.searchParams.set('document', documentId)
+    void window.loadURL(url.toString())
   } else {
-    void window.loadFile(join(__dirname, '../renderer/index.html'))
+    void window.loadFile(join(__dirname, '../renderer/index.html'), documentId ? { query: { document: documentId } } : {})
   }
 
   return window
@@ -171,12 +175,13 @@ app.whenReady().then(async () => {
     mainWindow.webContents.send(IPC_CHANNELS.languageChanged, language)
   }
 
-  const openWindow = (): BrowserWindow => {
-    const window = createWindow()
+  const openWindow = (documentId?: string): BrowserWindow => {
+    const window = createWindow(documentId)
     mainWindow = window
     installApplicationMenu({ window, language, onLanguageChange: applyLanguage })
+    window.on('focus', () => { mainWindow = window })
     window.on('closed', () => {
-      if (mainWindow === window) mainWindow = null
+      if (mainWindow === window) mainWindow = BrowserWindow.getAllWindows().find(candidate => !candidate.isDestroyed() && isTrustedRendererUrl(candidate.webContents.getURL())) ?? null
     })
     return window
   }
@@ -186,6 +191,7 @@ app.whenReady().then(async () => {
   }
 
   const services = registerIpcHandlers({ config, onLanguageChanged: applyLanguage, onAppSettingsChanged: applyAppSettings })
+  registerWindowHandlers(services, openWindow)
   const stopMemoryBroadcast = registerMemoryChangeBroadcast(services.memoryEvents)
   protocol.handle('knowex-media', request => serveLocalVideo(request, id => services.video.localVideoPath(id)))
   await services.maintenance.start()
